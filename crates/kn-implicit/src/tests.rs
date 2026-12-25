@@ -43,7 +43,7 @@ fn hinge(m: &Model, parent: usize, child: usize, at: DVec3) -> JointDesc {
     }
 }
 
-fn run(s: &mut Solver, seconds: f64) {
+pub(crate) fn run(s: &mut Solver, seconds: f64) {
     let n = (seconds / s.settings.step).round() as usize;
     for _ in 0..n {
         s.step();
@@ -500,17 +500,20 @@ fn rope_capstan_holds_within_ratio_and_slips_past_it() {
         });
         let mut s = Solver::new(&m, Settings::default());
         run(&mut s, 0.5);
-        s.body_pose(2).0.y
+        (s.body_pose(2).0.y, [0, 1].map(|k| s.rope_tension(0, k)))
     };
     // 15 kg vs 10 kg (1.5 < 1.874): holds within rope stretch (< 5 mm).
-    let y_hold = run_ratio(15.0);
+    let (y_hold, _) = run_ratio(15.0);
     assert!((y_hold - (-2.0)).abs() < 0.01, "slipped below capstan ratio: y={y_hold}");
     // 25 kg vs 10 kg (2.5 > 1.874): analytic a = (25 - 10*R)/(25 + 10*R) * g ≈ 1.402 m/s², drop ≈ 0.1753 m in 0.5 s.
-    let y_slip = run_ratio(25.0);
+    let (y_slip, pulls) = run_ratio(25.0);
     let r = kn_math::det::exp(0.2 * core::f64::consts::PI);
     let a = (25.0 - 10.0 * r) / (25.0 + 10.0 * r) * 9.806_65;
     let ideal = -2.0 - 0.5 * a * 0.25;
     assert!((y_slip - ideal).abs() < 0.015, "capstan slip mismatch: got {y_slip:.4}, ideal {ideal:.4}");
+    // Each side's rope pulls as its own load says, `m (g ± a)`, not as the two sides' mean.
+    let want = [10.0 * (9.806_65 + a), 25.0 * (9.806_65 - a)];
+    assert!(pulls.iter().zip(want).all(|(p, w)| (p / w - 1.0).abs() < 0.03), "it pulls {pulls:?} for {want:?}");
 }
 
 /// A drum that runs out of spooled rope clamps payout at zero and holds its hanging load.
@@ -646,99 +649,6 @@ fn resting_loose_box_sleeps_and_wakes_on_impact() {
     run(&mut s, 0.4);
     assert!(!s.is_asleep(1), "target should wake on impact");
     assert!(s.body_pose(1).0.x > 0.1, "target should have moved after impact: x={}", s.body_pose(1).0.x);
-}
-
-/// P5 dynamic cargo merging in `kn-implicit`: a loose crate resting on a sliding articulated bed merges into the bed's
-/// composite spatial inertia, rides with it under gentle acceleration, and splits to slide once pushed past `μ g`.
-#[test]
-fn merged_cargo_rides_on_bed_and_splits_past_mu_g() {
-    let mut m = Model::default();
-    let g = body(0.0, DVec3::ZERO, true);
-    m.bodies.push(g);
-    let mut bed = body(100.0, DVec3::new(0.0, 1.0, 0.0), false);
-    bed.shape = Shape::Box { half_extents: DVec3::new(1.0, 0.05, 0.5) };
-    bed.inertia = DVec3::splat(10.0);
-    bed.friction = 0.4;
-    bed.collides = true;
-    m.bodies.push(bed);
-    m.joints.push(JointDesc {
-        parent: 0,
-        child: 1,
-        kind: Kind::Slider,
-        anchor_parent: DVec3::new(0.0, 1.0, 0.0),
-        frame_parent: DQuat::IDENTITY,
-        anchor_child: DVec3::ZERO,
-        frame_child: DQuat::IDENTITY,
-        stiffness: 0.0,
-        damping: 0.0,
-        friction: 0.0,
-        limits: None,
-        start: 0.0,
-    });
-    let mut crate_b = body(10.0, DVec3::new(0.0, 1.202, 0.0), false);
-    crate_b.shape = Shape::Box { half_extents: DVec3::splat(0.15) };
-    crate_b.inertia = DVec3::splat(10.0 * 0.09 / 6.0);
-    crate_b.friction = 0.4;
-    crate_b.collides = true;
-    m.bodies.push(crate_b);
-    let mut s = Solver::new(&m, Settings::default());
-    // Let crate settle and merge onto bed (0.6 s).
-    run(&mut s, 0.6);
-    assert_eq!(s.cargo_counts().0, 1, "crate should have merged onto bed");
-    // Gentle drive: a = 2.0 m/s² < μg (3.92 m/s²) -> stays merged and rides with bed!
-    s.set_drive(0, 220.0, 0.0);
-    run(&mut s, 0.4);
-    assert_eq!(s.cargo_counts().0, 1, "crate should remain merged below μg");
-    // Hard drive: a ≈ 8 m/s² > 1.5 μg -> splits immediately and slides back relative to bed!
-    s.set_drive(0, 900.0, 0.0);
-    run(&mut s, 0.2);
-    let (merged, merges, splits) = s.cargo_counts();
-    assert_eq!((merged, merges, splits), (0, 1, 1), "crate should have split past μg");
-    assert!(s.body_pose(2).0.x < s.body_pose(1).0.x - 0.02, "crate should slide back after split");
-}
-
-/// P5: a stack of crates on a bed merges as soon as every crate has rested on the bed for `SETTLE_TIME`, all in one
-/// scan, bottom-up: a crate's stillness is timed against the bed through the crates under it, not from when the
-/// crate under it merged (which merged a three-high stack a quarter second a layer).
-#[test]
-fn a_resting_stack_merges_together() {
-    let mut m = Model::default();
-    m.bodies.push(body(0.0, DVec3::ZERO, true));
-    let mut bed = body(100.0, DVec3::new(0.0, 1.0, 0.0), false);
-    bed.shape = Shape::Box { half_extents: DVec3::new(1.0, 0.05, 0.5) };
-    bed.inertia = DVec3::splat(10.0);
-    bed.friction = 0.4;
-    bed.collides = true;
-    m.bodies.push(bed);
-    m.joints.push(JointDesc {
-        parent: 0,
-        child: 1,
-        kind: Kind::Slider,
-        anchor_parent: DVec3::new(0.0, 1.0, 0.0),
-        frame_parent: DQuat::IDENTITY,
-        anchor_child: DVec3::ZERO,
-        frame_child: DQuat::IDENTITY,
-        stiffness: 0.0,
-        damping: 0.0,
-        friction: 0.0,
-        limits: None,
-        start: 0.0,
-    });
-    for level in [0.0, 1.0, 2.0] {
-        let mut c = body(10.0, DVec3::new(0.0, 1.201 + 0.301 * level, 0.0), false);
-        c.shape = Shape::Box { half_extents: DVec3::splat(0.15) };
-        c.inertia = DVec3::splat(10.0 * 0.09 / 6.0);
-        c.friction = 0.4;
-        c.collides = true;
-        m.bodies.push(c);
-    }
-    let mut s = Solver::new(&m, Settings::default());
-    // Resting within a few steps, each crate is still for 0.25 s by about 0.3 s; scans come every 8 steps (1/30 s).
-    run(&mut s, 0.4);
-    assert_eq!(s.cargo_counts().0, 3, "the whole stack should have merged by 0.4 s");
-    let top = s.body_pose(4).0.y;
-    run(&mut s, 0.5);
-    assert!((s.body_pose(4).0.y - top).abs() < 1e-4, "the merged stack should hold still on its bed");
 }
 
 /// P4.4 dynamic mass update, external force, runtime body addition, and reaction-load recovery.

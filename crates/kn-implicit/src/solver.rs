@@ -460,14 +460,17 @@ impl Solver {
         }
     }
 
-    /// Kinetic energy plus gravity's potential, J.
+    /// Kinetic energy plus gravity's potential, J: each body's own, cargo merged onto a carrier counted with its own body.
     #[must_use]
     pub fn energy(&self) -> f64 {
         let g = self.settings.gravity;
         self.bodies
             .iter()
             .filter(|b| !b.fixed)
-            .map(|b| 0.5 * b.mass * b.v.length_squared() + 0.5 * b.w.dot(b.world_inertia() * b.w) - b.mass * g.dot(b.x))
+            .map(|b| {
+                let w = b.q.conjugate() * b.w;
+                0.5 * b.mass * b.v.length_squared() + 0.5 * w.dot(b.inertia * w) - b.mass * g.dot(b.x)
+            })
             .sum()
     }
 
@@ -559,9 +562,10 @@ impl Solver {
     }
 
     /// Queues an external world force `force` (N) acting at world `point` (m) on model body `body` for the next step.
+    /// On cargo merged onto a carrier it is the carrier's, through the patch the cargo stands on.
     pub fn apply_force(&mut self, body: usize, force: DVec3, point: DVec3) {
         let Some(m) = self.members.get(body) else { return };
-        let Some(b) = self.bodies.get_mut(m.group) else { return };
+        let Some(b) = self.ridden(m.group, force, |x| (point - x).cross(force)) else { return };
         if b.fixed {
             return;
         }
@@ -576,24 +580,35 @@ impl Solver {
     /// Queues an external world moment `moment` (N·m) on model body `body` for the next step.
     pub fn apply_moment(&mut self, body: usize, moment: DVec3) {
         let group = self.members.get(body).map(|m| m.group);
-        if let Some(b) = group.and_then(|g| self.bodies.get_mut(g)).filter(|b| !b.fixed && moment != DVec3::ZERO) {
+        let b = group.filter(|_| moment != DVec3::ZERO).and_then(|g| self.ridden(g, DVec3::ZERO, |_| moment));
+        if let Some(b) = b.filter(|b| !b.fixed) {
             b.ext_torque += moment;
             (b.asleep, b.still) = (false, 0.0);
         }
     }
 
-    /// Updates model body `body`'s mass (kg) and principal inertia (kg·m², in the model body's local axes).
+    /// The body that takes a push on `body`: its carrier for merged cargo, whose patch has the push to hold with it
+    /// (`moment` gives the push's moment about a point).
+    fn ridden(&mut self, body: usize, force: DVec3, moment: impl Fn(DVec3) -> DVec3) -> Option<&mut Body> {
+        let on = self.bodies.get(body)?.merged_into;
+        if let Some(at) = on.and_then(|c| self.bodies.get(c)).map(|c| c.x) {
+            self.cargo.push(body, force, moment(at));
+        }
+        self.bodies.get_mut(on.unwrap_or(body))
+    }
+
+    /// Updates model body `body`'s mass (kg) and principal inertia (kg·m², in the model body's local axes). For one welded
+    /// with others they are the whole weldment's.
     pub fn set_mass(&mut self, body: usize, mass: f64, inertia: DVec3) {
         let Some(&m) = self.members.get(body) else { return };
         let Some(b) = self.bodies.get_mut(m.group) else { return };
         let r = DMat3::from_quat(m.rot);
         b.mass = mass;
         b.inertia = r * DMat3::from_diagonal(inertia) * r.transpose();
+        (b.asleep, b.still) = (false, 0.0);
         if b.merged_into.is_some() {
-            self.cargo.reweigh();
+            self.cargo.rebuild_carriers(&mut self.bodies);
         }
-        b.asleep = false;
-        b.still = 0.0;
     }
 
     /// What slows model body `body` as it moves, until it is set again: a force `−c (v, ω)` and a moment about its centre, `c` the rows of a

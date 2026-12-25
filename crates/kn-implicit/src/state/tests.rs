@@ -142,3 +142,24 @@ fn a_body_that_lost_its_end_no_longer_collides_there() {
     let height = |i| solver.body_state(i).at.y;
     assert!(height(4) < 0.12 && height(5) > 0.4, "{} and {}", height(4), height(5));
 }
+
+/// A bed cut under a box that rests on it lets it fall: the pair's points were found on the bed as it was.
+#[test]
+fn a_box_falls_when_the_bed_under_it_is_cut() {
+    let mut model = cart();
+    let mut b = model.bodies[2];
+    b.shape = Shape::Box { half_extents: DVec3::splat(0.1) };
+    (b.position, b.group, b.mass) = (DVec3::new(0.5, 0.46, 0.0), 0, 5.0);
+    model.bodies.push(b);
+    let mut solver = Solver::new(&model, Settings { cargo: false, ..Settings::default() });
+    for _ in 0..240 {
+        solver.step();
+    }
+    assert!(solver.body_state(4).at.y > 0.4);
+    let half = Shape::Box { half_extents: DVec3::new(0.5, 0.05, 0.4) };
+    assert!(solver.set_shape(1, half, DVec3::new(-0.5, 0.0, 0.0)));
+    for _ in 0..240 {
+        solver.step();
+    }
+    assert!(solver.body_state(4).at.y < 0.12, "it stands at {}", solver.body_state(4).at.y);
+}

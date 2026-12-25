@@ -23,8 +23,15 @@ fn body(mass: f64, position: DVec3, fixed: bool) -> BodyDesc {
 
 /// 10 kg at the end of a level metre of arm asks 98.07 N·m of its brake. One of 200 N·m bears just that and the arm does
 /// not turn; eased to 50 N·m it gives its 50 as the arm sinks; put on again it stops the arm where it is.
+///
+/// It is the same arm whether its angle is given or, as for a hinge that closes a loop, read off its bodies.
 #[test]
 fn a_brake_bears_what_is_asked_and_slides_past_its_grip() {
+    braked(0.0);
+    braked(f64::NAN);
+}
+
+fn braked(start: f64) {
     // The hinge's axis, its frame's x, along z.
     let turned = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
     let hinge = JointDesc {
@@ -39,7 +46,7 @@ fn a_brake_bears_what_is_asked_and_slides_past_its_grip() {
         damping: 0.0,
         friction: 0.0,
         limits: None,
-        start: 0.0,
+        start,
     };
     let bodies = vec![body(0.0, DVec3::Y, true), body(10.0, DVec3::new(1.0, 1.0, 0.0), false)];
     let mut s = Solver::new(&Model { bodies, joints: vec![hinge], ..Model::default() }, Settings::default());

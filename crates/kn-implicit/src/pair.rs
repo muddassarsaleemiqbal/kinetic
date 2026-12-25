@@ -151,8 +151,9 @@ impl PairState {
         self.colliders = colliders_of(bodies);
     }
 
-    /// Makes body `i`'s collider again after its shape changed.
+    /// Makes body `i`'s collider again after its shape changed, and forgets the manifolds found with the one it had.
     pub(crate) fn rebuild_collider(&mut self, i: usize, bodies: &[Body]) {
+        self.kept.forget(i);
         if let (Some(c), Some(b)) = (self.colliders.get_mut(i), bodies.get(i)) {
             *c = b.pieces.iter().map(|p| collider(&p.shape)).collect();
         }

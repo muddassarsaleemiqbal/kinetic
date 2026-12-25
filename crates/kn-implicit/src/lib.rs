@@ -22,9 +22,13 @@
 //!   anchor (no creep but its compliance); a contact that pulls is released and one past its friction cone slides,
 //!   each followed by one more factorisation. Joint limits and slack rope spans are handled the same way.
 //!
-//! What the spike leaves out, stated so no result is read past it: member stresses and breaking,
-//! sleeping, contacts between moving bodies, surfaces other than static boxes' upward faces, and a rope's slip over
-//! its rims.
+//! - **Loose bodies:** a body no joint or rope holds is outside the system: its contacts, and those between moving bodies,
+//!   are solved by sweeps after it, their impulses fed back (`pair`); one at rest sleeps, or is merged into the machine it
+//!   rides on (`cargo`).
+//!
+//! What it leaves out, stated so no result is read past it: member stresses and breaking; static surfaces other than
+//! boxes' upward faces, a tilted box being taken as level at its highest corner; and contacts between cargo merged onto
+//! one machine and the parts of another.
 
 mod body;
 mod cargo;

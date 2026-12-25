@@ -50,6 +50,13 @@ pub(super) fn relative(a: &Body, b: &Body) -> (DVec3, DQuat) {
 }
 
 impl Kept {
+    /// Forgets the manifolds of body `i`'s pairs: its shape is another.
+    pub(super) fn forget(&mut self, i: usize) {
+        for p in self.pairs.iter_mut().filter(|p| p.a == i || p.b == i) {
+            p.at.0 = DVec3::NAN;
+        }
+    }
+
     /// Forgets every pair.
     pub(super) fn clear(&mut self) {
         self.pairs.clear();

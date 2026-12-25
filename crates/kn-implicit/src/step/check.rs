@@ -386,6 +386,16 @@ impl Solver {
                     n.ratio = ratio;
                     n.t_slack = t_slack;
                 }
+                if next_slip != 0 {
+                    // The one row of a sliding rope is its two spans' mean: each has its own side's tension.
+                    let (slack, tight) = (-h * t_slack, -h * t_slack * ratio);
+                    let (arriving, leaving) = if next_slip > 0 { (slack, tight) } else { (tight, slack) };
+                    for (k, impulse) in [(i - 1, arriving), (i, leaving)] {
+                        if let Some(s) = rope.spans.get_mut(k) {
+                            s.impulse = impulse;
+                        }
+                    }
+                }
                 if next_slip != was || (next_slip != 0 && (t_slack - prev_t).abs() > 1e-3 * t_slack.max(1.0)) {
                     changed = true;
                     mark(&mut self.dirty, prev.group);

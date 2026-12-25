@@ -3,9 +3,12 @@
 
 use kn_articulation::{ExternalKind, JointKind};
 use kn_math::DVec3;
-use kn_units::{KilogramMetersSquared, Kilograms};
+use kn_units::{KilogramMetersSquared, Kilograms, NewtonMeters};
 
-use crate::{BodyDesc, BodyId, JointDesc, JointId, MassProperties, Material, Pose, RowSide, Settings, Shape, World};
+use crate::{
+    BodyDesc, BodyId, JointDesc, JointFriction, JointId, MassProperties, Material, Pose, RowSide, Settings, Shape,
+    World,
+};
 
 const LONG: f64 = 2.0;
 const BAR: f64 = 40.0;
@@ -119,6 +122,24 @@ fn a_brake_holds_it_and_slips() {
         assert!((at - rests).abs() < 2e-4, "it hangs at {at}");
         let force = world.external_row_force(row).unwrap().abs();
         assert!((force - pull).abs() < 1e-2, "the brake gives {force} for {pull}");
+    }
+}
+
+/// Dry friction of 50 N·m in the hinge that closes its loop holds and stops it as a brake on a top hinge does
+/// ([`a_brake_holds_it_and_slips`]): the bar does not turn, so each of the four hinges turns by the swing's angle.
+#[test]
+fn a_hinge_that_closes_its_loop_rubs_too() {
+    for (aside, rests) in [(0.05, 0.05), (0.15, -0.0254)] {
+        let (mut world, joints, bar) = trapeze(aside);
+        world.set_machine_solver(true);
+        let rub = JointFriction { torque: NewtonMeters::new(50.0), ..JointFriction::default() };
+        world.set_joint_friction(joints[3], rub);
+        for k in 0..1_200 {
+            world.step();
+            assert!(k > 60 || world.on_machine_solver());
+        }
+        let at = angle(&world, bar);
+        assert!((at - rests).abs() < 2e-4, "it hangs at {at}");
     }
 }
 

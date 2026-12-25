@@ -90,6 +90,10 @@ pub(crate) struct CargoState {
     /// Scratch: each body's place in `merged`, and which merged bodies split this step.
     slot_of: Vec<usize>,
     cut: Vec<bool>,
+    /// The pushes put on merged bodies for the coming step, and, while it is checked, what each patch has to hold of them.
+    pushes: Vec<(usize, DVec3, DVec3)>,
+    #[serde(skip)]
+    borne: Vec<(DVec3, DVec3)>,
 }
 
 impl CargoState {
@@ -107,8 +111,10 @@ impl CargoState {
     /// Checks every merged cargo body's exact Newton-Euler support force & moment, splitting any that pull, slip, or tip.
     pub(crate) fn check(&mut self, bodies: &mut [Body], g: DVec3, h: f64) {
         if self.merged.is_empty() {
+            self.pushes.clear();
             return;
         }
+        self.gather_pushes(bodies.len());
         if self.piles.len() != self.merged.len() {
             self.pile_up(bodies);
         }
@@ -119,9 +125,32 @@ impl CargoState {
         }
     }
 
-    /// The piles are to be made again: a body's mass changed.
-    pub(crate) fn reweigh(&mut self) {
-        self.piles.clear();
+    /// Notes a push on merged body `body` for the coming step: `force` and its moment about the carrier's centre, world.
+    pub(crate) fn push(&mut self, body: usize, force: DVec3, moment: DVec3) {
+        self.pushes.push((body, force, moment));
+    }
+
+    /// Sums the step's pushes on each merged body and all that rides on it, top down, as `pile_up` sums their masses.
+    fn gather_pushes(&mut self, bodies: usize) {
+        self.borne.clear();
+        if self.pushes.is_empty() {
+            return;
+        }
+        self.index(bodies);
+        self.borne.resize(self.merged.len(), (DVec3::ZERO, DVec3::ZERO));
+        for (body, force, moment) in self.pushes.drain(..) {
+            if let Some(b) = self.slot_of.get(body).and_then(|&s| self.borne.get_mut(s)) {
+                (b.0, b.1) = (b.0 + force, b.1 + moment);
+            }
+        }
+        for idx in (0..self.merged.len()).rev() {
+            let under = self.merged.get(idx).and_then(|m| self.slot_of.get(m.support)).filter(|&&under| under < idx);
+            if let (Some(&under), Some(&(force, moment))) = (under, self.borne.get(idx))
+                && let Some(b) = self.borne.get_mut(under)
+            {
+                (b.0, b.1) = (b.0 + force, b.1 + moment);
+            }
+        }
     }
 
     /// Each body's place among the merged ones.
@@ -162,14 +191,15 @@ impl CargoState {
     /// A carrier's centre accelerating at `a` and turning at `α` and `ω` gives a pile of mass `m`, first moment `s` and
     /// inertia `J` about that centre the force `F = m (a − g) + α × s + ω × (ω × s)` and the moment about it
     /// `s × (a − g) + J α + ω × J ω` (Newton–Euler for a rigid part: Featherstone, *Rigid Body Dynamics Algorithms*,
-    /// 2008, section 2.14), all in the carrier's axes, where `m`, `s`, `J` and the patches stand still.
+    /// 2008, section 2.14), all in the carrier's axes, where `m`, `s`, `J` and the patches stand still. The patch gives what of
+    /// them the pushes put on the pile do not.
     fn evaluate_cuts(&mut self, bodies: &[Body], g: DVec3, h: f64) -> bool {
         self.cut.clear();
         self.cut.resize(self.merged.len(), false);
         let mut any_cut = false;
         let alpha_ema = (h / REACT_TIME).min(1.0);
         let mut on: Option<(usize, [DVec3; 3])> = None;
-        for ((m, pile), cut) in self.merged.iter_mut().zip(&self.piles).zip(&mut self.cut) {
+        for (idx, ((m, pile), cut)) in self.merged.iter_mut().zip(&self.piles).zip(&mut self.cut).enumerate() {
             if m.fresh {
                 m.fresh = false;
                 continue;
@@ -185,8 +215,13 @@ impl CargoState {
                     motion
                 }
             };
-            let f = a * pile.mass + alpha.cross(pile.moment) + w.cross(w.cross(pile.moment));
-            let mom = pile.moment.cross(a) + pile.inertia * alpha + w.cross(pile.inertia * w) - m.patch_local.cross(f);
+            let mut f = a * pile.mass + alpha.cross(pile.moment) + w.cross(w.cross(pile.moment));
+            let mut mom = pile.moment.cross(a) + pile.inertia * alpha + w.cross(pile.inertia * w);
+            if let (Some(&(force, moment)), Some(car)) = (self.borne.get(idx), bodies.get(m.carrier)) {
+                let back = car.q.conjugate();
+                (f, mom) = (f - back * force, mom - back * moment);
+            }
+            mom -= m.patch_local.cross(f);
             let n_dir = m.normal_local;
             let normal_push = f.dot(n_dir);
             if normal_push <= 0.0 {
@@ -359,7 +394,7 @@ impl CargoState {
     }
 
     /// Recomputes each carrier's exact `extra_mass`, `extra_moment`, and `extra_inertia` from all merged cargo.
-    fn rebuild_carriers(&mut self, bodies: &mut [Body]) {
+    pub(crate) fn rebuild_carriers(&mut self, bodies: &mut [Body]) {
         self.piles.clear();
         for b in bodies.iter_mut() {
             b.extra_mass = 0.0;
@@ -527,3 +562,6 @@ fn patch_half_width(points: &[DVec3], centre: DVec3, n: DVec3) -> f64 {
     }
     nearest
 }
+
+#[cfg(test)]
+mod tests;

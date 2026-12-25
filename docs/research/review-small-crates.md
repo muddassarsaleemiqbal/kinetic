@@ -1,4 +1,4 @@
-# A fresh review of forty-seven small crates (quality gate row W3)
+# A fresh review of forty-seven small crates and kn-implicit (quality gate row W3)
 
 Static review at 12e2142b by a session that wrote none of them (session 5), reading the code against the sources it cites and working the
 limits by hand. Locations are under each crate's `src/`.
@@ -290,3 +290,25 @@ cent over the weather's, up to about a tenth under thick decks.
 
 Checked and right: the root search's bracket and its Illinois step; a group of ports' rows, targets and what its lines give up, with the blocked inverse; Penman's evaporation with its wind at 2 m; a hailstone's speed of fall and the largest a storm holds up; the normal distribution's rank (Abramowitz and
 Stegun 26.2.17); Price and Rind's flashes by the share of land; Green and Ampt's wetting front and Stefan's frost under a blanket of snow; Gatto's thaw exponents; WEPP's rills; Manning's sheet in ruts; compaction down the elastic line; a trace's fading; least-squares slopes; a tube's frames carried along it without a twist.
+
+## The sixth round: kn-implicit
+
+Read at c3bda01d by the same session, which wrote none of it: the solver that steps a whole machine as one system, in the world and in the stress fleet. Six faults, all mended, each with a test that failed before; the first is the only one the world could meet.
+
+- **A hinge that closes a loop, with dry friction, gave no number** (`solver.rs`). Such a joint has no coordinate in the world's trees, so the solver is told to read it off its bodies, and it unwrapped the angle it read about the one it had not been given. Everything the friction's row
+  touched then had no number either; a stop on such a hinge, or a spring, did nothing or the same. It is read off its bodies now, and a trapeze whose fourth pin rubs hangs and stops as one whose first does.
+- **A push on cargo merged onto a machine was dropped** (`cargo.rs`, `solver.rs`). It goes to the machine now, and through the patch the cargo stands on, which lets go when it cannot hold it.
+- **Merged cargo that was filled or emptied kept its old mass to the machine** until some other cargo merged or came off.
+- **A body cut to another shape was still met by the old one's points** while the two bodies moved less than 2 mm (`pair/kept.rs`): a box on the end of a bed that was cut away stood on air.
+- **A rope that slides over a bar read the wrong pull on both sides** (`step/check.rs`): one side its last before it slid, the other the two sides' mean.
+- **The energy read out counted merged cargo's turning twice.**
+
+Notes, left as they are:
+
+1. A slide's rows take out the second-order drift of its bodies' turning but not that of its own travel while they turn (`h² q̇ ω` a step, `rows/joint.rs`): 9 µm a step for a boom that runs out at 0.5 m/s while it swings at 1 rad/s, which the next steps take back.
+2. Static surfaces are the level tops of fixed boxes, a tilted box's being at its highest corner, and cargo merged onto one machine does not meet another machine's parts. The crate's head says so now; the world meets neither, since there the contacts are its own.
+3. A push from a loose body on merged cargo goes to the machine and is not weighed at the cargo's patch.
+
+Checked and right: SPOOK's `Σ` and right side, a held row's spring and damper at the step's end, and a stop's sign; the hinge's second-order terms; Catto's gyroscopic step; the spatial inertia of merged cargo and its centripetal and gravity terms; the patch's Newton-Euler load, its twist and its tip; the capstan's
+ratio, its one row and the pushes that make it two tensions; the spool's layers; a rim's leaving and coming back; the ellipse's nearest point, Newton's step on `1 / size` and its tangent's stiffness; the hull and the four points a patch keeps; the box pair's fifteen axes, its clipping and its edges' closest points; the
+limit surface's scaling and the relaxing pass; the kept manifold's bound on how far a point can have moved; the elimination's fill, its updates' order, the shares' order, the partial factorisation's reach and the kept forward half; the dense kernels and where they keep the pivots' reciprocals.
