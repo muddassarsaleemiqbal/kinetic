@@ -32,7 +32,7 @@ impl World {
         let slope = libm::tan(repose) * f64_of(UNITS_PER_CELL);
         let mut here = (edge, top(edge));
         for next in (1..=HEAPED).map(at) {
-            let run = f64_of(next.x - here.0.x).hypot(f64_of(next.z - here.0.z));
+            let run = libm::hypot(f64_of(next.x - here.0.x), f64_of(next.z - here.0.z));
             let high = top(next);
             if here.1 - high <= slope * run {
                 break;

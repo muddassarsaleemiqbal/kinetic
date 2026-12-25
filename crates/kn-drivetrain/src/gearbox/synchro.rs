@@ -40,7 +40,7 @@ impl SynchroSpec {
     /// The cone's torque under a fork force of `fork`, `F μ r / sin α`.
     #[must_use]
     pub fn capacity(&self, fork: Newtons) -> NewtonMeters {
-        let sin = self.angle.value().sin();
+        let sin = libm::sin(self.angle.value());
         let f = fork.value().max(0.0);
         NewtonMeters::new(if sin > 0.0 { f * self.mu * self.radius.value() / sin } else { 0.0 })
     }

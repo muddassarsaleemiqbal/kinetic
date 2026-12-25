@@ -4,7 +4,7 @@
 //! every target. The `f64` inherent methods
 //! (`f64::sin`, `f64::exp`, ...) call the platform's maths library instead, and Windows and macOS disagree in the
 //! last bit for some inputs, which is enough to make a deterministic simulation diverge. Simulation crates use
-//! this module; the workspace's clippy configuration can ban the inherent methods outright once more crates exist.
+//! this module, and `kn-guard` finds any call of an inherent method outside the tests (`docs/decisions.md` §1512).
 //!
 //! `sqrt`, `abs`, `floor`, `ceil`, `round` and `mul_add` are exactly specified by IEEE 754, so the inherent
 //! methods are already deterministic; `sqrt` is re-exported here only so call sites can use one module.
@@ -99,6 +99,12 @@ pub fn tanh(x: f64) -> f64 {
 #[must_use]
 pub fn hypot(x: f64, y: f64) -> f64 {
     libm::hypot(x, y)
+}
+
+/// Cube root.
+#[must_use]
+pub fn cbrt(x: f64) -> f64 {
+    libm::cbrt(x)
 }
 
 /// Square root. IEEE 754 requires it to be correctly rounded, so this is identical on every platform.

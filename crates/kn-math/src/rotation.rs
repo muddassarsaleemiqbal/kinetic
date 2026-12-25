@@ -19,7 +19,8 @@ pub fn rotation_vector(q: DQuat) -> DVec3 {
     v * (2.0 * det::atan2(s, q.w) / s)
 }
 
-/// The signed angle of a rotation about `axis` (a unit vector), from its rotation vector.
+/// The signed angle, in (−π, π], that a rotation turns about `axis` (a unit vector): its twist, once the swing that tips
+/// `axis` itself is taken off. For a rotation about `axis` alone, [`rotation_vector`] along it.
 #[must_use]
 pub fn angle_about(q: DQuat, axis: DVec3) -> f64 {
     let q = if q.w < 0.0 { -q } else { q };

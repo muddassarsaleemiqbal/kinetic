@@ -24,7 +24,7 @@ const GLAZES: f64 = 80e3;
 
 /// How far the step's sliding polishes the snow under `patch`, as an exponent.
 pub(super) fn polished(state: &State, patch: &PatchQuery, step: Seconds) -> f64 {
-    let work = state.force[0].hypot(state.force[1]) * state.slip * step.value();
+    let work = kn_math::det::hypot(state.force[0], state.force[1]) * state.slip * step.value();
     let area = (patch.length.value() * patch.width.value()).max(CELL.value() * CELL.value());
     work / (area * GLAZES)
 }

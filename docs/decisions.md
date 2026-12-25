@@ -36001,3 +36001,13 @@ quarter and the time does not (16.0 ± 0.9 and 15.4 ± 0.6 s against 13.9). Newt
 the sweeps it saves there. Also a looser stop or a lower cap: §1455 and idea 26.
 
 **Left.** The 0.7 % that neither settles go to the cap as they did.
+## 1512. What is simulated never asks the platform for a sine, and the build checks it (`kn-guard` `maths.rs`, `kn-math` `det.rs`; `docs/roadmap/phase-1-gate.md` W3) (2026-12-25)
+
+**Context.** A world gives the same bits on every machine only if its sines, roots and powers come from `libm`, through `kn_math::det`. `f64`'s own methods call each platform's library, and those differ in the last bit. Nothing checked it, and a fresh
+review of `kn-math` found seventeen calls outside the tests: `hypot` five times in the contact solver, twice in a landslide's lean, and in the snow under a tyre, a rut's reach, a heap's run and the standby set's load; `cbrt` in the boulders; `sin` in a
+gearbox's synchroniser; `atan2` at the helipad.
+
+**Decision.** All seventeen go to `det` or `libm`; `det` has a cube root for it. In the solver, where it is asked at every try, the length of two numbers is the root of their squares' sum, which is exact by IEEE 754 and cheaper: those are speeds and
+impulses, far from where a square overflows. `kn-guard` now reads every module of every crate but the labs and `kn-shell`, which only draw, leaves out what is under `#[cfg(test)]`, and fails on any such call.
+
+**Not covered.** `powi` is multiplication, but Rust does not promise its rounding from one release to the next. The toolchain is pinned, so it stays.

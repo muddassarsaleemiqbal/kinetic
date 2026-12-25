@@ -87,7 +87,7 @@ impl StandbyReading {
     #[must_use]
     pub fn factor(&self) -> f64 {
         let (p, q) = self.draws;
-        let s = p.hypot(q);
+        let s = kn_math::det::hypot(p, q);
         if s > 1.0 { p / s } else { 1.0 }
     }
 }

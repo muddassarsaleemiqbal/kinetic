@@ -32,7 +32,7 @@ impl Hands<'_> {
                 self.world.pack_snow(cell, TRODDEN, 0);
                 // The berms lie a cell's middle out from either edge of the contact.
                 let [x, z] = [right.x - left.x, right.z - left.z].map(|n| i32::try_from(n).map_or(0.0, f64::from));
-                let breadth = Meters::new((x.hypot(z) - 1.0).max(1.0) * CELL.value());
+                let breadth = Meters::new((kn_math::det::hypot(x, z) - 1.0).max(1.0) * CELL.value());
                 let out = self.packing(cell, |world| world.press(cell, floor, (pressure, breadth)));
                 if out == [0; 8] {
                     return;

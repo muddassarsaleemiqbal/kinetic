@@ -60,7 +60,7 @@ impl Boulders {
         let Some(i) = self.dug.iter().position(|d| d.body == body) else { return Vec::new() };
         let Some(stone) = self.dug.get_mut(i) else { return Vec::new() };
         stone.struck += energy.value().max(0.0);
-        if stone.size() < 2.0_f64.cbrt() * LEAST || stone.struck < halving(Meters::new(stone.size())).value() {
+        if stone.size() < kn_math::det::cbrt(2.0) * LEAST || stone.struck < halving(Meters::new(stone.size())).value() {
             return Vec::new();
         }
         let whole = self.dug.remove(i);

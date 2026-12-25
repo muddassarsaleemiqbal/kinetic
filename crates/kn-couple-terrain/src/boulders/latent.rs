@@ -69,7 +69,7 @@ impl Stone {
 fn reach() -> f64 {
     let [a, b, c] = SIDES.map(|s| 0.5 * s * (1.0 + SPREAD));
     (a * a + b * b + c * c).sqrt()
-        / (SIDES[0] * SIDES[1] * SIDES[2] * ((1.0 - SPREAD) * (1.0 - SPREAD) * (1.0 - SPREAD))).cbrt()
+        / kn_math::det::cbrt(SIDES[0] * SIDES[1] * SIDES[2] * ((1.0 - SPREAD) * (1.0 - SPREAD) * (1.0 - SPREAD)))
 }
 
 /// A class of the stones: its largest are at most [`CLASS`] times its smallest.
@@ -110,7 +110,7 @@ impl Class {
         let [a, b, c] = SIDES;
         let side = |s: f64, channel: u64| s * (1.0 + SPREAD * (2.0 * draw(channel) - 1.0));
         let sides = DVec3::new(side(a, 2), side(b, 3), side(c, 4));
-        let half = sides * (0.5 * size / (sides.x * sides.y * sides.z).cbrt());
+        let half = sides * (0.5 * size / kn_math::det::cbrt(sides.x * sides.y * sides.z));
         // Anywhere in its cube that it stays inside of at any turn.
         let free = cube - 2.0 * half.length();
         let at = |k: i64, channel: u64| f64_of(k) * cube + half.length() + free * draw(channel);

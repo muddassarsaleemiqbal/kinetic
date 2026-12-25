@@ -349,7 +349,7 @@ impl Helipad {
                 let across = before.unwrap_or(out).cross(out);
                 let hub = craft.world.pose(mount.carrier)?.compose(&mount.hub).rotation * DVec3::Z;
                 let normal = across.try_normalize().map_or(hub, |n| n * n.dot(hub).signum());
-                let turned = before.map_or(0.0, |b| across.length().atan2(b.dot(out)));
+                let turned = before.map_or(0.0, |b| kn_math::det::atan2(across.length(), b.dot(out)));
                 Some(Sweep {
                     blades,
                     rate: turned * f64::from(STEPS) * across.dot(normal).signum(),

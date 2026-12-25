@@ -202,9 +202,9 @@ impl Landslide {
             let hidden = UNDER * (1.0 - deep / WHOLE).max(0.0);
             let top = DVec3::new(x, 0.25 * (a + b + c + d) - hidden, z);
             let size = DVec3::new(
-                2.0 * SQUARE.value() * leans[0].hypot(1.0),
+                2.0 * SQUARE.value() * kn_math::det::hypot(leans[0], 1.0),
                 deep + SUNK,
-                2.0 * SQUARE.value() * leans[1].hypot(1.0),
+                2.0 * SQUARE.value() * kn_math::det::hypot(leans[1], 1.0),
             );
             let lies = Pose::new(top - up * (0.5 * size.y), DQuat::from_rotation_arc(DVec3::Y, up));
             (deep > 0.0).then_some((i / 2 + j / 2 * self.count[0], lies, size))
