@@ -13,6 +13,12 @@ mod alternator;
 /// The world's step, s.
 const DT: f64 = 1.0 / 240.0;
 
+/// Annealed copper's resistivity at 20 degrees, IEC 60028, in ohm metres.
+const RHO_20: f64 = 1.7241e-8;
+
+/// Copper's temperature coefficient, IEC 60028, per kelvin.
+const ALPHA: f64 = 0.003_93;
+
 pub(super) const CASES: &[Case] = &[
     Case {
         id: "DC-01",
@@ -60,7 +66,7 @@ pub(super) const CASES: &[Case] = &[
         source: "IEC 60028",
         tier: Tier::Ci,
         run: cables,
-        outside: &[],
+        outside: &[Outside::Spice(cables_deck)],
     },
     Case {
         id: "DC-14",
@@ -375,6 +381,24 @@ quit
 
 /// Annealed copper (1.7241e-8 Ω·m, 0.003 93 /K): a 10 m pair of 6 mm² (20 m of conductor) drops 1.724 V at 30 A and
 /// 20 °C and 2.063 V at 70 °C, and of 2.5 mm² 1.379 V at 10 A.
+/// The same three cables for ngspice: a current source into a resistor of IEC 60028's copper,
+/// `rho * L / A`, each with the standard's temperature coefficient, and the hot one given its own
+/// 70 degrees so that ngspice, not this file, applies the rise.
+fn cables_deck() -> String {
+    let ohms = |mm2: f64| RHO_20 * 20.0 / (mm2 * 1e-6);
+    format!(
+        ".options tnom=20\n.temp 20\n\
+         Rsix cold 0 {six} tc1={ALPHA}\nIsix 0 cold 30\n\
+         Rhot hot 0 {six} tc1={ALPHA} temp=70\nIhot 0 hot 30\n\
+         Rsmall small 0 {small} tc1={ALPHA}\nIsmall 0 small 10\n\
+         .control\nop\n\
+         echo kn six_cold $&cold\necho kn six_hot $&hot\necho kn small_cold $&small\n\
+         quit\n.endc\n",
+        six = ohms(6.0),
+        small = ohms(2.5),
+    )
+}
+
 fn cables() -> Run {
     let drop = |mm2: f64, amps: f64, at: f64| -> Result<f64, String> {
         let mut net = Network::<f64>::default();
@@ -388,10 +412,10 @@ fn cables() -> Run {
         run(&mut net, DT, 3.0 * DT)?;
         Ok(net.potential(far))
     };
-    let r = |mm2: f64| 1.7241e-8 * 20.0 / (mm2 * 1e-6);
+    let r = |mm2: f64| RHO_20 * 20.0 / (mm2 * 1e-6);
     Ok(vec![
         near("six_cold", drop(6.0, 30.0, 20.0)?, 30.0 * r(6.0), 1e-3, "V"),
-        near("six_hot", drop(6.0, 30.0, 70.0)?, 30.0 * r(6.0) * (1.0 + 0.00393 * 50.0), 1e-3, "V"),
+        near("six_hot", drop(6.0, 30.0, 70.0)?, 30.0 * r(6.0) * (1.0 + ALPHA * 50.0), 1e-3, "V"),
         near("small_cold", drop(2.5, 10.0, 20.0)?, 10.0 * r(2.5), 1e-3, "V"),
     ])
 }

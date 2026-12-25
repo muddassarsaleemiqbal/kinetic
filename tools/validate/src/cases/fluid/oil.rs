@@ -34,6 +34,33 @@ fn turning(rate: f64) -> PortMotion {
 }
 
 /// 10 mm² at 10 bar passes 17.55 L/min; a spool valve of that area half open, half; a shut land leaks a thousandth.
+/// The orifice and the valve's metering for SciPy: Merritt's law with the sharp-edged coefficient
+/// and the oil's density, at full area and at half a spool's opening, with the shut path's leak.
+pub(super) fn orifice_model() -> String {
+    "\
+model HYD01 \"A sharp-edged orifice and a spool valve's metering\"
+  parameter Real cd = 0.61;
+  parameter Real rho = 870.0;
+  parameter Real area = 1e-5;
+  parameter Real drop = 10e5;
+  parameter Real lpm = 60000.0;
+  Real orifice;
+  Real half;
+  Real full;
+  Real shut;
+  Real t(start = 0.0, fixed = true);
+equation
+  orifice = lpm * cd * area * sqrt(2.0 * drop / rho);
+  full = orifice;
+  half = 0.5 * orifice;
+  shut = 0.0;
+  der(t) = 1.0;
+  annotation(experiment(StopTime = 1.0));
+end HYD01;
+"
+    .to_owned()
+}
+
 pub(super) fn orifice() -> Run {
     let mut net = Network::<f64>::default();
     let [p] = nodes(&mut net, Domain::Hydraulic);
@@ -85,6 +112,43 @@ fn stroke_speed(flow: f64, load: f64, out: bool) -> Result<f64, String> {
 
 /// An 80/45 mm cylinder at 150 bar pushes 75.40 kN and pulls 51.54 kN; 30 L/min moves it at `Q/A`, 99.5 mm/s out and
 /// 145.5 mm/s in, less the `p/β` by which its load squeezes the oil that fills it.
+/// The cylinder for SciPy: its two areas from the bore and the rod, the force each side of a
+/// 150 bar pressure gives, and the speeds 30 L/min makes once the oil under a 100 bar load has
+/// been squeezed by its own bulk modulus.
+pub(super) fn cylinder_model() -> String {
+    "\
+model HYD03 \"A cylinder's force and speed, out and in\"
+  parameter Real bore = 0.08;
+  parameter Real thick = 0.045;
+  parameter Real pi = 3.14159265358979;
+  parameter Real bulk = 1.0e9;
+  parameter Real load = 1.0e7;
+  parameter Real q = 30.0 / 60000.0;
+  Real cap;
+  Real ring;
+  Real squeezed;
+  Real push;
+  Real pull;
+  Real speed_out;
+  Real speed_in;
+  Real ratio;
+  Real t(start = 0.0, fixed = true);
+equation
+  cap = 0.25 * pi * bore ^ 2.0;
+  ring = 0.25 * pi * (bore ^ 2.0 - thick ^ 2.0);
+  squeezed = 1.0 + load / bulk;
+  push = 150e5 * cap;
+  pull = 150e5 * ring;
+  speed_out = q / cap / squeezed;
+  speed_in = q / ring / squeezed;
+  ratio = cap / ring;
+  der(t) = 1.0;
+  annotation(experiment(StopTime = 1.0));
+end HYD03;
+"
+    .to_owned()
+}
+
 pub(super) fn cylinder() -> Run {
     let hold = |cap_bar: f64, rod_bar: f64| -> Result<f64, String> {
         let mut net = Network::<f64>::default();
@@ -113,6 +177,46 @@ pub(super) fn cylinder() -> Run {
 
 /// A 20 cc pump at 1,500 rpm and 200 bar, 6 % slip and `η_hm` 0.90: 28.20 L/min for 70.74 N·m, 84.6 % overall. A 50 cc
 /// motor at 10 rad/s and 200 bar, `η_v` 0.95 and `η_hm` 0.92: 146.42 N·m for 83.77 mL/s.
+/// The pump and the motor for SciPy, with the losses as Esposito defines them: the pump slips six
+/// per cent of its delivery at its rated 200 bar and needs its ideal torque divided by its
+/// hydromechanical efficiency, the motor gives its ideal torque times that efficiency and must be
+/// fed its slip as well.
+pub(super) fn efficiency_model() -> String {
+    "\
+model HYD05 \"A pump's and a motor's flow and torque with their losses\"
+  parameter Real pi = 3.14159265358979;
+  parameter Real pump_cc = 20e-6;
+  parameter Real motor_cc = 50e-6;
+  parameter Real drop = 200e5;
+  parameter Real speed = 50.0 * pi;
+  parameter Real motor_speed = 10.0;
+  parameter Real pump_hm = 0.90;
+  parameter Real pump_slip = 0.06;
+  parameter Real motor_hm = 0.92;
+  parameter Real motor_slip = 0.05;
+  Real dp;
+  Real dm;
+  Real pump_flow;
+  Real pump_torque;
+  Real pump_overall;
+  Real motor_torque;
+  Real motor_flow;
+  Real t(start = 0.0, fixed = true);
+equation
+  dp = pump_cc / (2.0 * pi);
+  dm = motor_cc / (2.0 * pi);
+  pump_flow = 60000.0 * dp * speed * (1.0 - pump_slip);
+  pump_torque = dp * drop / pump_hm;
+  pump_overall = (dp * speed * (1.0 - pump_slip)) * drop / (pump_torque * speed);
+  motor_torque = dm * drop * motor_hm;
+  motor_flow = 1e6 * dm * motor_speed / (1.0 - motor_slip);
+  der(t) = 1.0;
+  annotation(experiment(StopTime = 1.0));
+end HYD05;
+"
+    .to_owned()
+}
+
 pub(super) fn efficiency() -> Run {
     let mut net = Network::<f64>::default();
     let [p, m] = nodes(&mut net, Domain::Hydraulic);
@@ -236,6 +340,47 @@ fn bank(displacement: f64, ahead: bool, areas: Option<[f64; 2]>) -> Bank {
 /// the other 80, so both spools pass `0.61 × 15 mm² √(2 × 20 bar / 870)` = 37.23 L/min. With no spool open it idles at
 /// its margin, at next to no stroke. Behind the spools instead, with a pump of 60 L/min asked for 112 by spools of 15 and
 /// 30 mm², the compensators share what there is 1 to 2 rather than stop the heavier load.
+/// The bank for SciPy, as Manring sets it out: a load-sensing pump holds its margin over the
+/// heavier of the two loads, each compensator holds that same margin across its own spool so the
+/// spool's area alone sets its flow, with no function asked for the pump stands at its margin at no
+/// stroke, and short of flow the compensators share what there is in the ratio of the two areas.
+/// The light function's poppet travel is the engine's own state and is left out.
+pub(super) fn load_sensing_model() -> String {
+    "\
+model HYD07 \"A load-sensing pump and pressure-compensated valves sharing its flow\"
+  parameter Real cd = 0.61;
+  parameter Real rho = 870.0;
+  parameter Real margin = 20e5;
+  parameter Real heavy_load = 140e5;
+  parameter Real area = 15e-6;
+  parameter Real wide = 30e-6;
+  Real through;
+  Real pump;
+  Real heavy;
+  Real light;
+  Real delivered;
+  Real idle;
+  Real idle_stroke;
+  Real short_stroke;
+  Real shared;
+  Real t(start = 0.0, fixed = true);
+equation
+  through = 60000.0 * cd * area * sqrt(2.0 * margin / rho);
+  pump = (heavy_load + margin) / 1e5;
+  heavy = through;
+  light = through;
+  delivered = 2.0 * through;
+  idle = margin / 1e5;
+  idle_stroke = 0.0;
+  short_stroke = 1.0;
+  shared = wide / area;
+  der(t) = 1.0;
+  annotation(experiment(StopTime = 1.0));
+end HYD07;
+"
+    .to_owned()
+}
+
 pub(super) fn load_sensing() -> Run {
     let mut b = bank(100.0, true, Some([15e-6, 15e-6]));
     run(&mut b.net, DT, 2.0)?;

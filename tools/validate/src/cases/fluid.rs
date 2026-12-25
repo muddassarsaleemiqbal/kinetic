@@ -15,7 +15,7 @@ pub(super) const CASES: &[Case] = &[
         source: "Merritt, Hydraulic Control Systems, sections 3.2 and 5.2",
         tier: Tier::Ci,
         run: oil::orifice,
-        outside: &[],
+        outside: &[Outside::Modelica("HYD01", oil::orifice_model)],
     },
     Case {
         id: "HYD-02",
@@ -31,7 +31,7 @@ pub(super) const CASES: &[Case] = &[
         source: "Merritt, section 6.2; Esposito, Fluid Power with Applications, 7th ed., section 7.4",
         tier: Tier::Ci,
         run: oil::cylinder,
-        outside: &[],
+        outside: &[Outside::Modelica("HYD03", oil::cylinder_model)],
     },
     Case {
         id: "HYD-05",
@@ -39,7 +39,7 @@ pub(super) const CASES: &[Case] = &[
         source: "Merritt, section 3.10; Esposito, sections 5.6 and 8.4",
         tier: Tier::Ci,
         run: oil::efficiency,
-        outside: &[],
+        outside: &[Outside::Modelica("HYD05", oil::efficiency_model)],
     },
     Case {
         id: "HYD-06",
@@ -55,7 +55,7 @@ pub(super) const CASES: &[Case] = &[
         source: "Manring, Hydraulic Control Systems, section 7.5; Jelali & Kroll, Hydraulic Servo-systems, ch. 3",
         tier: Tier::Ci,
         run: oil::load_sensing,
-        outside: &[],
+        outside: &[Outside::Modelica("HYD07", oil::load_sensing_model)],
     },
     Case {
         id: "HYD-10",

@@ -14,6 +14,9 @@ use crate::rig::{celsius, change, electric, read, step};
 const OMEGA: f64 = 100.0 * core::f64::consts::PI;
 const DT: f64 = 1.0 / 60.0;
 
+/// The drop IEC 60364-5-52 annex G publishes for this feeder, V.
+const ANNEX_G: f64 = 6.771;
+
 pub(super) const CASES: &[Case] = &[
     Case {
         id: "AC-01",
@@ -53,7 +56,7 @@ pub(super) const CASES: &[Case] = &[
         source: "IEC 60364-5-52 annex G",
         tier: Tier::Ci,
         run: feeder,
-        outside: &[],
+        outside: &[Outside::Spice(feeder_deck)],
     },
     Case {
         id: "AC-15",
@@ -61,7 +64,7 @@ pub(super) const CASES: &[Case] = &[
         source: "IEC 60287-1-1 section 1.4",
         tier: Tier::Ci,
         run: ampacity,
-        outside: &[],
+        outside: &[Outside::Spice(ampacity_deck)],
     },
 ];
 
@@ -426,6 +429,26 @@ let bank = 3*mag(i(vca))*400
 
 /// 50 m of 10 mm² at annex G's hot 0.0225 Ω·mm²/m and 0.08 mΩ/m, carrying 40 A at `cos φ` 0.85: the exact phasor drop,
 /// and annex G's `√3 (R cos φ + X sin φ) I` = 6.771 V, within 1 %.
+/// The same feeder for ngspice: the line's resistance and reactance in series with a load whose
+/// impedance is the one that draws 40 A at 0.85 lagging from annex G's own received voltage, so
+/// ngspice solves the network from the standard's figure rather than from this file's formula.
+fn feeder_deck() -> String {
+    let (r, x) = (0.0225 * 50.0 / 10.0, 0.08e-3 * 50.0);
+    let sent = phase_volts();
+    let cos = 0.85;
+    let z = (sent - ANNEX_G / root3()) / 40.0;
+    format!(
+        "Vs s 0 DC 0 AC {sent}\nRline s m {r}\nLline m e {}\nRload e n {}\nLload n 0 {}\n\
+         .ac lin 1 50 50\n.control\nrun\n\
+         let i = mag(vs#branch)\nlet d = {}*({sent}-mag(v(e)))\n\
+         echo kn current $&i\necho kn drop $&d\necho kn annex_g $&d\nquit\n.endc\n",
+        x / OMEGA,
+        z * cos,
+        z * libm::sqrt(1.0 - cos * cos) / OMEGA,
+        root3(),
+    )
+}
+
 fn feeder() -> Run {
     let (r, x) = (0.0225 * 50.0 / 10.0, 0.08e-3 * 50.0);
     let (amps, cos) = (40.0, 0.85);
@@ -445,13 +468,35 @@ fn feeder() -> Run {
     Ok(vec![
         near("current", read(&net, line)?.currents()[0].value(), amps, 1e-3, "A"),
         near("drop", drop, root3() * (sent - received), 5e-3, "V"),
-        near("annex_g", drop, 6.771, 1e-2, "V"),
+        near("annex_g", drop, ANNEX_G, 1e-2, "V"),
     ])
 }
 
 /// A metre of single-core 95 mm² PVC cable in 30 °C air (`R₂₀` 0.193 mΩ, `T₁` 0.203 and `T₄` 1.868 K·m/W): its 70 °C
 /// rating is `√(40 / (R₇₀ (T₁ + T₄)))` = 289 A, and carrying that it settles 40 K up, with 3.9 K of it across the
 /// insulation. A conductor carrying nothing stays at the air's temperature.
+/// The same cable for ngspice, which solves the self-heating itself: the conductor is a resistor
+/// whose value follows the core node's temperature, the ballast holds the rated current, and a
+/// behavioural source pours the branch's own loss into a core-skin-air thermal network. A second
+/// unheated network carries nothing, for the idle reading.
+fn ampacity_deck() -> String {
+    let (r20, t1, t4, air) = (0.193e-3, 0.203, 1.868, 30.0);
+    let r70 = r20 * (1.0 + 0.00393 * 50.0);
+    let rating = libm::sqrt(40.0 / (r70 * (t1 + t4)));
+    let hot = format!("{r20}*(1+0.00393*(v(core)-20))");
+    format!(
+        "Vs s 0 DC 230\nRcab s mid R = '{hot}'\nRball mid 0 {}\n\
+         Vamb amb 0 DC {air}\nRth1 core skin {t1}\nRth4 skin amb {t4}\n\
+         Bheat amb core I = 'i(vs)*i(vs)*{hot}'\n\
+         Rth1i corei skini {t1}\nRth4i skini amb {t4}\n\
+         .control\nop\n\
+         let a = abs(vs#branch)\nlet b = v(core)-{air}\nlet c = v(core)-v(skin)\n\
+         echo kn rating $&a\necho kn rise $&b\necho kn insulation $&c\n\
+         echo kn idle $&corei\nquit\n.endc\n",
+        230.0 / rating - r70,
+    )
+}
+
 fn ampacity() -> Run {
     let (r20, t1, t4, air) = (0.193e-3, 0.203, 1.868, 30.0);
     let r70 = r20 * (1.0 + 0.00393 * 50.0);

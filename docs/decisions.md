@@ -35158,8 +35158,6 @@ So the honest next step is not to extend it but to find which of those seven rea
 whose own load path the break did not touch needs none, and `apart` already answers that question for a tree. Until
 someone measures that, the rubble front stays paced by the step and the gate should say so.
 
-
-
 **Left.** The rubble case. The cure is to solve a path again inside the step after each break, as session 5's §1446
 does for what a blow breaks, so the step ends with the front at rest; the cost is one solve a break, and
 `BREAKS_A_STEP` stays as the cap on the work. That waits for §1446 to land, and the measurement to take first is how
@@ -35264,8 +35262,6 @@ sum of positive terms, so the series that stood in for it by a circle, and the s
 **Checked.** The linkage holds for all 121 ways, and for 25 of them in the tests. The other 27 linkages of `linkages_gain_nothing` and nine closed ones hold for nine ways each. Of 6,123 new open ones (from 4000700001) none gains.
 
 **Rejected.** To leave the curvature out: a machine that stands on a stiff closed cylinder would creep by it (§865).
-
-
 
 ## 1279. Bodies that stand apart change the ground side by side (`kn-terrain` `step/apart.rs`, `step/apply.rs`, `kn-terrain-world` `world/apart.rs`; S15, S18) (2026-12-25)
 
@@ -35434,3 +35430,92 @@ walks both ends of that range, the float either side of each, and the whole numb
 **Hashes.** New for every scene that steps on `kn-implicit`: A, B, L1, L3, L5, the cranes and lorries at LOD, C3, M1, M4 and C1. No scene of the world's own solver changes.
 
 **Tests.** `kn-implicit` `step/spin/tests.rs`: a bar swung about its end by 2 N m reaches `M t / I`; a top on a ball joint goes round at `m g l / (I ω)` and stays up; a struck shaft runs true at six speeds up to 30,000 r/min. `layout.rs`: what hangs on either side of a joint, in a ring and past it. `kn-physics`, each now on both solvers: a light chain holds 50 t, a tower falls when its lowest box is knocked out, a knocked box strikes its neighbour, a body past all numbers stops and is counted, and a weld's load does not hang on how fast it is carried. Scene A's jerked crane (issue #99) is jerked with 5 MN, not 3: joined with §1465's powers it no longer snapped its valves at 3, where 2.5, 3.5, 4 and 5 all do, each solve converged.
+
+## 1480. The outside tools' half, run whole (`kn-validate`)
+
+The quality gate's row R1 asks that every validation case be checked by an outside solver, and
+noted that this half had never been run whole. It has now, and the first finding is that it was
+closer to whole than the row thought: of the 34 cases, 22 already carried a deck or a model, and
+with ngspice and SciPy both on a cloud machine every reading of all 22 agrees. Nothing reported a
+tool missing.
+
+The other twelve had none. Seven of them can have one, and now do.
+
+- **DC-09, the cables' voltage drop.** A current source into a resistor of IEC 60028's copper,
+  `rho L / A`, each with the standard's temperature coefficient as ngspice's own `tc1`, and the hot
+  one given `temp=70` so that ngspice, not the case, applies the rise. All three readings come back
+  exact: 1.7241 V, 2.06289 V and 1.37928 V.
+- **AC-14, a feeder's drop.** The line's resistance and reactance in series with the load impedance
+  that draws 40 A at 0.85 lagging from annex G's *published* received voltage, so the deck starts
+  from the standard's figure and not from the case's own formula. ngspice's AC solve returns
+  39.998 A and a 6.790 V drop, against the case's 40 A and 6.786 V and annex G's 6.771 V.
+- **AC-15, a cable at its rated current.** This one is a real solve rather than an evaluation: the
+  conductor is a behavioural resistor whose value follows the core node's temperature, a ballast
+  holds the rated current, and a behavioural source pours the branch's own loss into a
+  core-skin-air thermal network, so ngspice finds the self-heating fixed point itself. It reads
+  289.0 A, a 39.94 K rise and 3.915 K across the insulation, against 289 A, 40 K and 3.921 K.
+- **HYD-01, HYD-03, HYD-05 and HYD-07** are flat Modelica models for SciPy, in the same subset the
+  other fluid cases use: Merritt's orifice law at full and half opening; the cylinder's two areas,
+  its forces at 150 bar and the speeds 30 L/min makes once the oil is squeezed; the pump and motor
+  losses as Esposito defines them, the pump slipping six per cent of its delivery and needing its
+  ideal torque divided by its hydromechanical efficiency, the motor giving its ideal torque times
+  that efficiency; and Manring's load-sensing bank, where the compensators hold the margin across
+  each spool so the spool's area alone sets its flow, and short of flow they share what there is in
+  the ratio of the areas. Every reading agrees, 22 of them in all.
+
+HYD-07's light poppet travel is left out of its model on purpose: it is the engine's own valve
+state, not something the published treatment states, and a model that asserted it would be the
+engine checking itself.
+
+The five that stay without one are DC-10 to DC-13 and AC-11, the blade fuse, the gG cartridge
+gates, the two breakers' releases and the discrimination between them. Their reference is a band
+published in IEC 60269 and IEC 60898, not a circuit: the standard is the answer, and there is
+nothing for a solver to solve. The row says so rather than leaving them looking unchecked.
+
+So 29 of the 34 cases now have an outside solver beside the engine, 0 fail, and 0 are skipped for
+want of a tool. The Modelica Standard Library and Rumoca are still not installed, which is why the
+flat models go to SciPy; the tool already prefers a Modelica compiler when one is present.
+
+
+## 1481. A stranger's machine, and the six places it stuck (`kn_couple_machines::tests::stranger`)
+
+The gate's row W5 asks whether somebody given only this repository can build a small machine
+through public functions alone, and whether its readings match a hand calculation. The machine is
+`crates/kn-couple-machines/tests/stranger.rs`: a hand pump, a 40 mm piston of 200 mm stroke with a
+check valve each side, drawing from a tank and delivering into a bucket that is a tank of its own,
+the bucket at the long end of an arm on a hinge with a counterweight at the short end.
+
+It is an integration test on purpose. An integration test can reach a crate's public API and nothing
+else, so the compiler, not a promise in a document, holds the machine to the row's condition.
+
+It reads what the hand calculation says. A stroke delivers 0.2492 L against the swept 0.2513 L, 0.8 %
+under, the difference being the dead volume's water compressing and the check valves' cracking
+pressure. The arm holds dead level, to four decimal places of a radian, through the four strokes
+whose water is under the counterweight's 1.125 kg, and swings the moment the fifth passes it, which
+is the stroke the arithmetic names. It comes to rest on the hinge's lower stop at 0.8700 rad, its
+set angle. A sweep that adds water a quarter of a kilogram at a time puts the tipping threshold
+between 1.00 and 1.25 kg, bracketing the hand value.
+
+The row's real output is where the repository left a newcomer guessing, and that is written up in
+`docs/research/stranger-w5.md`. Six places, of which one matters:
+
+**`Network::solve` commits nothing and says nothing.** It solves the step and returns `Ok`, but
+every element's reading stays at zero, tanks never fill, and a moving piston displaces no water.
+`Network::step` is the one to call. A newcomer reading `Network`'s own documentation picks whichever
+name sounds right, and the machine then sits there doing nothing with no error anywhere; this cost
+most of the time the row allows. The validation tool's rig wraps `step` for exactly this reason,
+which is evidence that it caught somebody before.
+
+The other five are smaller: no water among the liquids, so a water pump needs a `Fluid` written out;
+no constructor for `MassProperties`, so a body whose mass you state is a struct with three
+`KilogramMetersSquared` and a `volume` whose only reader a newcomer cannot guess; no centre-of-mass
+offset, so water in a bucket has to be its own welded-on body; no public source element for a fluid
+node, so the validation tool writes its own and a newcomer has to find that a tank serves instead;
+and the no-panic rule reaching into `tests/`, where the workspace's allowance covers only a `#[test]`
+function, so factoring the building out needs a file-level allow with a reason.
+
+What went right is worth saying too: the hinge's limits held the arm on its stop with no jitter and
+no drift, `JointKind::Fixed` welded the bucket and the counterweight on, `set_mass` with `wake`
+changed a body's mass mid-run without disturbing the tree, and the delivery matched the swept volume
+to within a per cent with no constant tuned.
+
