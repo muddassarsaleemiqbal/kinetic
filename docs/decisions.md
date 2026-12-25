@@ -36539,3 +36539,14 @@ not ship, our twelve show none, and a bench that reads a quarter low is a bug ho
 isotropic allowance of a fraction of the speed kept for a velocity that can turn within the step. The gain is in
 the five directions, so a quarter kept still saves most of it. The trailer bench is the test to hold it to, and
 the cubes are measured in the tenth session's own harness, not in ours.
+## 1554. Only the rows round deep or fast water take a tick's short steps (`kn-water-surface` `runoff/reach.rs`; idea 35 of the open engines' list; speed list S30) (2026-12-25)
+
+**The gap.** A tick of running water is cut into steps its fastest wave cannot cross half a cell in. On the shared frame's site that is two or three, and of 26,000 wet cells 60 to 540 need them, lying in one to three runs of rows round a pool. The flow is four fifths of what the surface water costs.
+
+**Decided.** A tick takes one long step over every row that allows it, and then the short ones over the others alone, each run of those with six calm rows round it (local time steps: Osher & Sanders, 1983; Sanders, 2008). The faces where two parts meet are worked out once, by the long step, from rows that all allow it. What goes through them leaves its giver and enters the other side then, in whole nanometres and whole grains, so nothing is made or lost there; the short steps feel it come evenly over the tick, pushed by the long step's mean flux. Where more than half of the running water lies in such rows, everything takes the short steps as before.
+
+**Turned down.** By the cell, or by blocks of 64 by 32: the bands and their four cells at a time run along whole rows, and a seam along x would cut every one; the count gave blocks no fewer cells than rows (14 to 46 % against 13 to 41 %). Rows of several rates, each twice the last: with two or three steps to a tick there is nothing between.
+
+**Measured.** (cloud Xeon 2.1 GHz, 4 threads, five runs of each in turn, 60 frames after 60, medians.) G1's surface water 6.8 to 4.7 ms a frame and 17.8 to 10.7 at worst, its whole frame 24.5 to 22.5 and 39.0 to 30.3. New hash, by design: any scene where water runs at two depths.
+
+**Tests.** `runoff/tests/reach.rs`: a still lake over a trench stays still to 2 nm where the parts meet; water running laden down a slope into a sloshing trench is within 0.02 mm on average and 0.2 at worst of the whole window on the short steps after four seconds, and closes to the nanometre and the grain. The crate's own, RO-1 to RO-9 among them, hold as they were.

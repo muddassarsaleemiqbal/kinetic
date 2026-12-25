@@ -130,11 +130,12 @@ fn cut(nm: f64x4, near: (f64x4, f64x4), far: (f64x4, f64x4)) -> f64x4 {
 }
 
 /// Gives a row's cells, those `on`, whose water was as it `stood`, their `water`, nm, and their velocities, `moving`, after
-/// `step` of `faces` and what `asks` took through them; what was over what a cell counts, 4.29 m of water, and has left with
+/// `step` of `faces` and what `asks` took through them, `late` of each block being still to come off them; what was over what a cell counts, 4.29 m of water, and has left with
 /// what went over the window's sides along x.
 pub(super) fn settle(
     (stood, cells, on): (&[Water], &[Cells], &[u64]),
     (faces, asks, step): (&Round<'_, Faces>, &Round<'_, Asks>, Step),
+    late: impl Fn(usize) -> f64x4,
     (water, moving): (&mut [u32], &mut [[f64; 2]]),
     grid: Grid,
 ) -> u64 {
@@ -147,7 +148,7 @@ pub(super) fn settle(
             lost += (all - after).to_array().iter().sum::<f64>();
         }
         let (own, west, north) = faces.at(i);
-        let [u, v] = pushed(block(stood, i), after / f64x4::splat(NM), (own, west, north), step);
+        let [u, v] = pushed(block(stood, i), (after + late(i)) / f64x4::splat(NM), (own, west, north), step);
         let (from, which) = ((i - 1) * LANES, cells.on.to_bitmask());
         let (water, moving) = (water.iter_mut().skip(from), moving.iter_mut().skip(from));
         let values = after.to_array().into_iter().zip(u.to_array().into_iter().zip(v.to_array())).enumerate();

@@ -8,7 +8,8 @@ use wide::f64x4;
 
 use super::band::{Band, Moves, Rings};
 use super::faces::Asks;
-use super::push::{Round, Step, gives};
+use super::push::{Round, gives};
+use super::reach::{Crossing, Part};
 use super::sheet::{Cells, Sheet, block, blocks, row};
 use super::soil::KINDS;
 use super::wide::{LANES, whole};
@@ -16,6 +17,9 @@ use super::window::Runoff;
 
 /// The rows of a band: enough that the few worked out twice are a small part of them.
 const BAND: usize = 40;
+
+/// Some rows of a part: which part, the first of them, their water and its velocities.
+type Rows<'a> = (usize, usize, &'a mut [u32], &'a mut [[f64; 2]]);
 
 /// A cell's soil going out with its water: the cell, the ticks to those before it along x and z and after it along x and z,
 /// and the parts of a tick it is then short of.
@@ -73,21 +77,44 @@ impl Laden<'_> {
 }
 
 impl Runoff {
-    /// One `step` of the water over `sheet`: through the faces where it stands and where that would leave it, and by the mean
-    /// of the two for good, its soil with it. Each band of rows works in its own of `rings`.
-    pub(super) fn pour(&mut self, sheet: &Sheet, rings: &mut Vec<Rings>, step: Step) {
+    /// A step of the water over each of `parts` of `sheet`, one after another in the window: through the faces where it stands
+    /// and where that would leave it, and by the mean of the two for good, its soil with it. Each band of rows works in its
+    /// own of `rings`. What went through the faces before and after each part, where another part takes that up.
+    pub(super) fn pour(&mut self, sheet: &Sheet, rings: &mut Vec<Rings>, parts: &[Part]) -> Vec<[Option<Crossing>; 2]> {
         let nx = self.size[0].max(1);
-        rings.resize_with(self.size[1].div_ceil(BAND), || Rings::new(sheet.grid.wide));
         let laden = Laden { load: &self.load, short: &self.short, nx };
-        let band = Band { sheet, edges: self.edges, step, laden };
-        let rows = self.water.par_chunks_mut(BAND * nx).zip(self.moving.par_chunks_mut(BAND * nx)).zip(rings);
-        let least = if sheet.many { 1 } else { usize::MAX };
-        let one = |(i, ((water, moving), rings))| band.run(rings, i * BAND + 1, water, moving);
-        let all: Vec<Moves> = rows.enumerate().with_min_len(least).map(one).collect();
-        for moves in all {
-            self.left.water += moves.lost;
-            self.carry(&moves.sent);
+        let mut bands: Vec<Rows<'_>> = Vec::new();
+        let (mut water, mut moving, mut at) = (self.water.as_mut_slice(), self.moving.as_mut_slice(), 1);
+        for (n, part) in parts.iter().enumerate() {
+            for from in part.rows.clone().step_by(BAND) {
+                let to = (from + BAND).min(part.rows.end);
+                let (before, own) = (from.saturating_sub(at) * nx, (to - from) * nx);
+                water = water.split_off_mut(before..).unwrap_or_default();
+                moving = moving.split_off_mut(before..).unwrap_or_default();
+                if let (Some(water), Some(moving)) = (water.split_off_mut(..own), moving.split_off_mut(..own)) {
+                    bands.push((n, from, water, moving));
+                }
+                at = to;
+            }
         }
+        rings.resize_with(bands.len().max(rings.len()), || Rings::new(sheet.grid.wide));
+        let least = if sheet.many { 1 } else { usize::MAX };
+        let one = |((n, from, water, moving), rings): (Rows<'_>, &mut Rings)| {
+            let part = parts.get(n)?;
+            Some((n, Band { sheet, edges: self.edges, part, laden }.run(rings, from, water, moving)))
+        };
+        let all: Vec<_> = bands.into_par_iter().zip(rings).with_min_len(least).filter_map(one).collect();
+        let mut crossed: Vec<[Option<Crossing>; 2]> = parts.iter().map(|_| [None, None]).collect();
+        for (n, moves) in all {
+            let Moves { lost, sent, crossed: [low, high] } = moves;
+            self.left.water += lost;
+            self.carry(&sent);
+            if let Some([to_low, to_high]) = crossed.get_mut(n) {
+                *to_low = low.or(to_low.take());
+                *to_high = high.or(to_high.take());
+            }
+        }
+        crossed
     }
 
     /// Moves what is `sent` from cell to cell, or out of the window.

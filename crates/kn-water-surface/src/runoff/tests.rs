@@ -6,6 +6,7 @@ use super::*;
 
 mod erosion;
 mod pond;
+mod reach;
 mod water;
 
 const CELL: f64 = 0.125;

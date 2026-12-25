@@ -7,9 +7,10 @@ use wide::f64x4;
 
 use super::faces::{Asks, Ends, Faces, Row, Slopes, asks, faces, slopes};
 use super::pour::{Laden, Sent};
-use super::push::{Round, Step, add_up, lean, over, settle, share};
+use super::push::{Round, add_up, lean, over, settle, share};
+use super::reach::{Crossing, Part};
 use super::ring::{KEPT, Ring};
-use super::sheet::{Sheet, Water};
+use super::sheet::{Sheet, Water, block, blocks};
 use super::window::Edges;
 
 /// The rows before a band's own that its first one takes something from, stage by stage; and as many after.
@@ -53,14 +54,16 @@ impl Rings {
 pub(super) struct Moves {
     pub(super) lost: u64,
     pub(super) sent: Vec<Sent>,
+    /// What went through the faces before and after its part's rows, where another part of the window takes that up.
+    pub(super) crossed: [Option<Crossing>; 2],
 }
 
-/// A step over a sheet.
+/// A step over a part of a sheet.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Band<'a> {
     pub(super) sheet: &'a Sheet,
     pub(super) edges: Edges,
-    pub(super) step: Step,
+    pub(super) part: &'a Part,
     pub(super) laden: Laden<'a>,
 }
 
@@ -91,12 +94,51 @@ impl Band<'_> {
                 share(rings.asks.kept(r), cells, [rings.asked.row(r), rings.asked.row(r + 1)]);
             }
             if r < from {
+                self.crossing(rings, r, &mut moves);
                 continue;
             }
             let Some(own) = own.next() else { break };
             self.settle(rings, r, own, &mut moves);
+            self.crossing(rings, r, &mut moves);
         }
         moves
+    }
+
+    /// Notes what goes through the faces of row `r` to the next, where that is another part's, and sends the soil that goes
+    /// with what comes out of there.
+    fn crossing(&self, rings: &Rings, r: usize, moves: &mut Moves) {
+        let (rows, last) = (&self.part.rows, self.sheet.grid.size[1]);
+        let which = if r + 1 == rows.start && r > 0 && self.part.meets[0].is_none() {
+            0
+        } else if r + 1 == rows.end && r < last && self.part.meets[1].is_none() {
+            1
+        } else {
+            return;
+        };
+        let (faces, asks) = (rings.mean.row(r), rings.asks.row(r));
+        let along: Vec<Asks> = asks.iter().map(|a| Asks { z: a.z, ..Asks::default() }).collect();
+        // The row past it, and those faces as that row has them.
+        let (past, round) = if which == 0 {
+            (r, Round { own: &along, before: &[] })
+        } else {
+            (r + 1, Round { own: &[], before: &along })
+        };
+        self.laden.sends(&round, (self.sheet.row(past), self.sheet.on(past)), past, &mut moves.sent);
+        let flux = faces.iter().map(|f| f.z).collect();
+        if let Some(crossed) = moves.crossed.get_mut(which) {
+            *crossed = Some(Crossing { flux, nm: asks.iter().map(|a| a.z).collect() });
+        }
+    }
+
+    /// Puts what is known already of row `r` of `faces`, those to the next row where another part's begin, in its place.
+    fn meet(&self, faces: &mut Ring<Faces>, r: usize, filled: &[u64]) {
+        let Some(meet) = self.part.at(r) else { return };
+        let faces = faces.kept(r);
+        for i in blocks(filled) {
+            if let Some(faces) = faces.get_mut(i) {
+                faces.z = meet.flux.get(i).copied().unwrap_or(super::flow::Flux::NONE);
+            }
+        }
     }
 
     /// The sides row `r` of faces meets, and the cells of its own row and the next that are in the sheet.
@@ -121,8 +163,18 @@ impl Band<'_> {
         let water = [before(r), r, r + 1, r + 2].map(|r| self.sheet.water(r));
         let filled = if r == 0 { on.1 } else { on.0 };
         faces(rings.first.fresh(r, filled), &self.rows(water, &rings.slopes, r), on, ends, None);
+        self.meet(&mut rings.first, r, filled);
         let round = Round { own: rings.first.row(r), before: rings.first.row(before(r)) };
-        lean(rings.then.fresh(r, on.0), (self.sheet.water(r), self.sheet.row(r), on.0), &round, self.step);
+        lean(rings.then.fresh(r, on.0), (self.sheet.water(r), self.sheet.row(r), on.0), &round, self.part.step);
+        // Beside the part's own rows the water is as it was handed over.
+        if self.part.past(r) {
+            let (then, stands) = (rings.then.kept(r), self.sheet.water(r));
+            for i in blocks(on.0) {
+                if let Some(then) = then.get_mut(i) {
+                    *then = *block(stands, i);
+                }
+            }
+        }
     }
 
     /// The second fluxes, their mean with the first and what they ask of each cell, for the rows that come to be done then.
@@ -135,7 +187,12 @@ impl Band<'_> {
         let first = Some(rings.first.row(r));
         let filled = if r == 0 { on.1 } else { on.0 };
         faces(rings.mean.fresh(r, filled), &self.rows(round(&rings.then, r), &rings.again, r), on, ends, first);
-        asks(rings.asks.fresh(r, filled), rings.mean.row(r), on, ends, self.step.r);
+        self.meet(&mut rings.mean, r, filled);
+        asks(rings.asks.fresh(r, filled), rings.mean.row(r), on, ends, self.part.step.r);
+        if self.part.at(r).is_some() {
+            // What goes through there has gone.
+            rings.asks.kept(r).iter_mut().for_each(|asks| asks.z = f64x4::ZERO);
+        }
         let round = Round { own: rings.asks.row(r), before: rings.asks.row(before(r)) };
         let over = add_up(rings.asked.fresh(r, on.0), (self.sheet.row(r), on.0), &round);
         if let Some(of_row) = rings.over.get_mut(r % KEPT) {
@@ -149,7 +206,8 @@ impl Band<'_> {
         let (cells, on) = (sheet.row(r), sheet.on(r));
         let asks = Round { own: rings.asks.row(r), before: rings.asks.row(before(r)) };
         let faces = Round { own: rings.mean.row(r), before: rings.mean.row(before(r)) };
-        moves.lost += settle((sheet.water(r), cells, on), (&faces, &asks, self.step), own, grid);
+        moves.lost +=
+            settle((sheet.water(r), cells, on), (&faces, &asks, self.part.step), |i| self.part.late(r, i), own, grid);
         if r == 1 {
             moves.lost += over(asks.before);
         }

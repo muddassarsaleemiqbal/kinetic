@@ -57,7 +57,7 @@ Ranked by what the scene gains, how sure that is, and how little it risks. "Us" 
 | 11 | **Keep the transform's sines.** Every line of every grid makes its table afresh | `kn-math` `fft.rs` | One line 3.1 to 2.0 ms (counted) | AW3, all with a sea. Session 9. **On main, §1404 and §1405**: a frame of the sea 5.1 to 2.6 ms, four transforms for seven fields besides |
 | 12 | **Work out a pressure ratio once.** `psi` takes up to four powers, two of them of constants; the turbine calls it twice at one ratio and then takes a fifth. The exhaust step has the same pattern | `kn-engine` `gas.rs`, `air/turbine.rs`, `air/path.rs`, `combustion/closed.rs` | 15–25 % of an engine's step (guess from a count of `pow`) | S16. Session 6 |
 | 13 | **Work out a cell's impedance once a step,** not three times | `kn-storage` `cell/state.rs` | About 20 exponentials a cell to 10 (counted by reading) | S23. Session 6 |
-| 14 | **Keep the list of wet cells** until one wets or dries, instead of listing, sorting and looking them up every substep (LISFLOOD-FP's papers, for a like change: 4–8 times, their code, Xeon E5-2670) | `kn-water-surface` `runoff/sheet.rs`, `runoff/step.rs` | Surface water is a quarter of G1 (sampled) | G1, W scenes. Session 8 |
+| 14 | **Keep the list of wet cells** until one wets or dries, instead of listing, sorting and looking them up every substep (LISFLOOD-FP's papers, for a like change: 4–8 times, their code, Xeon E5-2670) | `kn-water-surface` `runoff/sheet.rs`, `runoff/step.rs` | Surface water is a quarter of G1 (sampled) | G1, W scenes. Session 8. **On main in another form (`decisions.md` §1313): a bit a cell, found 64 at a time, so dry cells are never visited and nothing is listed, sorted or looked up; with the bands and four lanes 105 to 13 ms a frame of G1** |
 | 15 | **Cave only where it was shaken.** A patch marked unstable is looked at whole, and so are its neighbours: keep the box of cells touched. Chrono's terrain does the same with its moving patches | `kn-terrain-world` `cave/pass.rs`, `store.rs` | 9 × 1,024 cells to some 300 for one dig (counted by reading) | S15, S26, S28. Main build. **On main, §1272**: the look for a bank about to cave 40 % less; with the rest of §1272, T5 45 to 9 ms a frame. **§1470** keeps what changed by the cell, on the eight lines a crest looks along, and passes over faces too low to fall: T2's look 17.4 to 1.9 ms a pass |
 | 16 | **Spread a region's missed weather.** A region that comes back runs all it missed in one step | `kn-terrain` `step/stream.rs` `catch_up` | Probably T5's 2.2 s frame (guess; one sample settles it) | S21. Main build. **On main, §1272 and §1275**: each patch takes its weather in a turn of its own within the second, and what a region missed runs over five seconds; T5's worst frame was the step ten regions came back in, 262 to 60 ms on a busy machine |
 | 17 | **Look a ground column up by its place.** One dense table a region, laid out so that neighbours in the world are neighbours in memory, in place of a hash. Chrono measured 80–94 ns a look falling to 3.2–6.7 at 900,000 nodes, on its own machine | `kn-terrain-world`; the main build's new `Directory` table is half of this | Unknown on top of `Directory` | Terrain and traction. Main build. **On main, §1271 to §1273**: `Directory`, and a tyre or shoe keeps the ground it stands over; a tyre's look 54 % less |
@@ -83,7 +83,7 @@ Ranked by what the scene gains, how sure that is, and how little it risks. "Us" 
 | 32 | **Settle on fewer points.** Box3D and Jolt keep 4 points a face, we keep up to 8 (`MAX_POINTS`). §51 left this untried | `kn-contact` | **Counted 2026-12-25 and turned down (§1519).** A pile of 10,000 boxes has no pair past four points; in the collapse, 4 s in, 6.6 % of the points are past four. Dropping them loses a face's support at its edge, and with it the arch of row R3 | S1, S2. Session 5 |
 | 33 | **Solve ground contacts last in a sweep,** as Box3D does, since the ground cannot give | `kn-constraint` colouring | Unknown; a day's trial. Better footing in tall stacks at the same sweeps | S1, S2. Collapse. **Measured 2026-12-25, and it splits the two scenes**: a contact on something still given the highest free colour instead of the lowest takes H-pile from 1.472 to 1.264 ms a step and its worst step from 39.6 to 30.0, and takes G-collapse from 419.7 to 579.2 ms a frame. Not an overflow spill (G uses 26 to 37 of 48 colours, none overflowing). A tidy stack wants the immovable ground solved last; rubble wants the support it is looking for early. Left with H-pile's owner |
 | 34 | **Fold a pressing wheel into its axle's own 6×6** when it neither slips nor lifts (Drake, Pinocchio) | `kn-couple-traction` `rail_rows` | Unknown | S14. Main build |
-| 35 | **Shallow water steps by place:** deep fast cells in small steps, thin slow ones in large (GeoClaw) | `kn-water-surface` | Large only where depths differ much; the bookkeeping at the seams is hard | G1, W. Session 8, later |
+| 35 | **Shallow water steps by place:** deep fast cells in small steps, thin slow ones in large (GeoClaw) | `kn-water-surface` | Large only where depths differ much; the bookkeeping at the seams is hard | G1, W. Session 8. **Done (§1554), by rows: G1's surface water 6.8 to 4.7 ms a frame, 17.8 to 10.7 at worst, the whole frame's worst 39 to 30; the seam closes to the nanometre** |
 
 ### 2.3 Larger bets
 
@@ -197,8 +197,8 @@ Read: the parts that touch ours, in source. Opened: its documents, papers or a f
 
 ## Where the ideas stand, 2026-12-25 (gate row F5's first half)
 
-Row F5 asks that every idea here have its outcome beside it. Counted today, 19 of the 38 do, in the convention this
-file already uses: the outcome appended in bold to the idea's own row. **Nineteen do not**, and they are listed here
+Row F5 asks that every idea here have its outcome beside it. Counted today, 21 of the 38 do, in the convention this
+file already uses: the outcome appended in bold to the idea's own row. **Seventeen do not**, and they are listed here
 by whose scenes they belong to, so that each owner can see what is left rather than read the whole table. Filling
 one in is a line in its row, not a document: what was tried, what it measured, and whether it is on main, turned
 down or still open.
@@ -207,11 +207,10 @@ down or still open.
 |---|---|
 | Session 6 | 1 (a tyre's sinkage alone), 2 (step side by side what only reads), 3 (stop asking every shaft), 4 (the wheel-rail ellipse once), 12 (a pressure ratio once), 13 (a cell's impedance once), 29 (with idea 1, on S20) |
 | Session 9 | 19 (carry a straight element's stamp), 30 (on S10), 31 (two of three bands for a ship) |
-| Session 8 | 14 (keep the list of wet cells), 35 (depths that differ much, later) |
 | Main build | 34 (on S14) |
 | Person session | 25 (a person's rig rows) |
 | Each owner | 20 (load craft and vehicles side by side) |
 | Nobody, by design | 22 (all, after the rest: the last step of the speed phase), 36, 37, 38 (the larger bets and what we have decided against) |
 
-The nineteen that do have their outcome: 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 18, 21, 23, 24, 26, 27, 28, 32, 33. Of those,
-seven are on main, six were turned down with a measurement beside them, and the rest are recorded as done.
+The twenty-one that do have their outcome: 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 21, 23, 24, 26, 27, 28, 32, 33, 35. Of those,
+nine are on main, six were turned down with a measurement beside them, and the rest are recorded as done.

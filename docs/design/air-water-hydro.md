@@ -187,7 +187,7 @@ bit-identical between repeats.
    Froude number was 42. If supercritical fidelity matters later (spillways, overtopped berms), a positivity-preserving,
    well-balanced central-upwind scheme (Kurganov & Petrova 2007) costs about 2–4× more.
 4. **The rate:** 30 Hz, with deterministic CFL substeps chosen from the largest flowing depth (a max is
-   order-independent). The Courant number at 0.125 m was 0.24 at 60 Hz and 0.48 at 30 Hz; at 10 Hz it was 2.67 and the
+   order-independent), which only the rows round that water take (`decisions.md` §1554). The Courant number at 0.125 m was 0.24 at 60 Hz and 0.48 at 30 Hz; at 10 Hz it was 2.67 and the
    outflow came out 40 % wrong although mass was exact: conserving is not the same as stable. **Ponds deeper than about
    0.3 m become level pools**: one surface level per basin from its volume (the heightfield's hypsometry), a volume
    ledger, spill points and seepage (Darcy/Dupuit through the walls at the soil's `K_sat`), like `LakeDef`, so a

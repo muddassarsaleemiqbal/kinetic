@@ -4,6 +4,8 @@
 //! The rows go one past the window on its two sides along z, and one block past it along x, and nothing stands there, so a
 //! cell at the window's side has cells beside it as any other has.
 
+use core::ops::Range;
+
 use rayon::prelude::*;
 use wide::f64x4;
 
@@ -122,6 +124,8 @@ pub(super) struct Sheet {
     cells: Vec<Cells>,
     /// Whether there are cells enough for more than one thread.
     pub(super) many: bool,
+    /// The fastest anything goes in each row, m/s, as [`Sheet::take`] says.
+    fast: Vec<f64>,
     /// Whether any soil hangs in the water of each of the window's rows since the last tick; empty where that is not known.
     pub(super) muddy: Vec<bool>,
     /// What each band of rows works in.
@@ -155,7 +159,9 @@ impl Sheet {
         let words = vec![0; grid.words * grid.rows()];
         let all = grid.wide * grid.rows();
         let (water, cells) = (vec![Water::default(); all], vec![Cells::default(); all]);
-        Self { grid, on: words.clone(), wet: words, water, cells, many: false, muddy: Vec::new(), rings: Vec::new() }
+        let fast = vec![0.0; grid.rows()];
+        let (muddy, rings) = (Vec::new(), Vec::new());
+        Self { grid, on: words.clone(), wet: words, water, cells, many: false, fast, muddy, rings }
     }
 
     /// The water of row `r`; none past the last.
@@ -182,15 +188,21 @@ impl Sheet {
         if self.grid.size != run.size || self.on.is_empty() {
             *self = Self::room(run.size);
         }
-        self.find(&run.water);
-        let running: u32 = self.wet.iter().map(|w| w.count_ones()).sum();
+        self.take(run, heights, 1..self.grid.size[1] + 1)
+    }
+
+    /// [`Sheet::load`] of `rows` alone, the others left as they are.
+    pub(super) fn take(&mut self, run: &Runoff, heights: &[f64], rows: Range<usize>) -> Option<f64> {
+        self.find(&run.water, rows.start.saturating_sub(1)..rows.end + 1);
+        let running = self.running(rows.clone());
         self.many = running >= FEW;
-        let (Grid { wide, words, size: [nx, nz] }, wet) = (self.grid, &self.wet);
+        let (Grid { wide, words, size: [nx, _] }, wet) = (self.grid, &self.wet);
         // No cell past the window's sides is one of them.
         let inside: Vec<u64> = (0..words)
             .map(|i| (0..64).filter(|b| (LANES..LANES + nx).contains(&(i * 64 + b))).fold(0, |all, b| all | 1 << b))
             .collect();
-        let one = |(z, (on, (flow, cells))): (usize, Lines<'_>)| {
+        let one = |(k, (on, (flow, cells))): (usize, Lines<'_>)| {
+            let z = rows.start + k - 1;
             let were: Vec<u64> = on.to_vec();
             let (before, here, after) = (row(wet, z, words), row(wet, z + 1, words), row(wet, z + 2, words));
             let all = on.iter_mut().zip(&inside).zip(before).zip(here).zip(after).enumerate();
@@ -202,24 +214,53 @@ impl Sheet {
             take_up((flow, cells), on, (row(&run.water, z, nx), row(&run.moving, z, nx), row(heights, z, nx)))
         };
         let blocks = self.water.par_chunks_mut(wide.max(1)).zip(self.cells.par_chunks_mut(wide.max(1)));
-        let rows = self.on.par_chunks_mut(words.max(1)).zip(blocks);
+        let lines = self.on.par_chunks_mut(words.max(1)).zip(blocks).zip(&mut self.fast);
         let least = if self.many { 1 } else { usize::MAX };
-        let fastest = rows.skip(1).take(nz).enumerate().with_min_len(least).map(one).reduce(|| 0.0, f64::max);
+        let each = lines.skip(rows.start).take(rows.len()).enumerate().with_min_len(least);
+        let fastest = each.map(|(k, (lines, fast))| {
+            *fast = one((k, lines));
+            *fast
+        });
+        let fastest = fastest.reduce(|| 0.0, f64::max);
         (running > 0).then_some(fastest)
     }
 
-    /// Finds which cells `water` runs on.
-    fn find(&mut self, water: &[u32]) {
+    /// How many cells of `rows` water runs on.
+    pub(super) fn running(&self, rows: Range<usize>) -> u32 {
+        let words = self.grid.words;
+        self.wet.iter().skip(rows.start * words).take(rows.len() * words).map(|w| w.count_ones()).sum()
+    }
+
+    /// The fastest anything goes in row `r`, m/s.
+    pub(super) fn fast(&self, r: usize) -> f64 {
+        self.fast.get(r).copied().unwrap_or(0.0)
+    }
+
+    /// Changes the water of row `r`, block by block.
+    pub(super) fn alter(&mut self, r: usize, how: impl Fn(usize, &Cells, Water) -> Water) {
+        let Grid { wide, words, .. } = self.grid;
+        let (on, cells) = (row(&self.on, r, words), row(&self.cells, r, wide));
+        let water = self.water.get_mut(r * wide..(r + 1) * wide).unwrap_or_default();
+        for i in blocks(on) {
+            if let Some(water) = water.get_mut(i) {
+                *water = how(i, block(cells, i), *water);
+            }
+        }
+    }
+
+    /// Finds which cells of `rows` `water` runs on.
+    fn find(&mut self, water: &[u32], rows: Range<usize>) {
         let (words, [nx, nz]) = (self.grid.words.max(1), self.grid.size);
-        let one = |(z, wet): (usize, &mut [u64])| {
-            let water = row(water, z, nx);
+        let rows = rows.start.max(1)..rows.end.min(nz + 1);
+        let one = |(k, wet): (usize, &mut [u64])| {
+            let water = row(water, rows.start + k - 1, nx);
             // A row's first word holds four cells fewer, those before the window's first.
             let (first, rest) = water.split_at_checked(64 - LANES).unwrap_or((water, &[]));
             let bits = |cells: &[u32]| cells.iter().rev().fold(0, |all, &nm| all << 1 | u64::from(nm > FILM));
             let all = core::iter::once(bits(first) << LANES).chain(rest.chunks(64).map(bits));
             wet.iter_mut().zip(all).for_each(|(to, bits)| *to = bits);
         };
-        self.wet.par_chunks_mut(words).skip(1).take(nz).enumerate().with_min_len(64).for_each(one);
+        self.wet.par_chunks_mut(words).skip(rows.start).take(rows.len()).enumerate().with_min_len(64).for_each(one);
     }
 
     /// The longest step a flow whose [`Sheet::load`] is `fastest` allows, s, over cells `cell` m wide.
@@ -237,20 +278,27 @@ fn take_up(
 ) -> f64 {
     let mut fastest = f64x4::ZERO;
     for i in blocks(on) {
-        let from = (i - 1) * LANES;
-        let nm = f64x4::new(four(water, from).map(f64::from));
-        let ([a, b, c, d], bed) = (four(moving, from), f64x4::new(four(heights, from)));
-        let (u, v) = (f64x4::new([a[0], b[0], c[0], d[0]]), f64x4::new([a[1], b[1], c[1], d[1]]));
-        let h = nm / f64x4::splat(NM);
+        let bed = f64x4::new(four(heights, (i - 1) * LANES));
+        let (Water { h, u, v, w }, nm) = stands((water, moving), i, bed);
         let on = chosen(on.get(i * LANES / 64).copied().unwrap_or(0) >> (i * LANES % 64));
         if let (Some(flow), Some(cells)) = (flow.get_mut(i), cells.get_mut(i)) {
-            *flow = Water { h, u, v, w: h + bed };
+            *flow = Water { h, u, v, w };
             *cells = Cells { bed, nm, on };
         }
         let wave = f64x4::splat(2.0) * (f64x4::splat(G) * h).sqrt();
         fastest = fastest.fast_max(on & (u.abs() + v.abs() + wave));
     }
     fastest.to_array().into_iter().fold(0.0, f64::max)
+}
+
+/// The water on block `i` of a row, of its counts and velocities, over its `bed`; and its counts.
+pub(super) fn stands((water, moving): (&[u32], &[[f64; 2]]), i: usize, bed: f64x4) -> (Water, f64x4) {
+    let from = (i - 1) * LANES;
+    let nm = f64x4::new(four(water, from).map(f64::from));
+    let [a, b, c, d] = four(moving, from);
+    let (u, v) = (f64x4::new([a[0], b[0], c[0], d[0]]), f64x4::new([a[1], b[1], c[1], d[1]]));
+    let h = nm / f64x4::splat(NM);
+    (Water { h, u, v, w: h + bed }, nm)
 }
 
 /// The four entries of `row` from `at` on, none past its end.
