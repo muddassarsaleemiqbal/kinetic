@@ -156,6 +156,8 @@ The grid of joints needs a word: Kinetic's balls move 10⁻¹³ m, which nobody 
 
 ### Why Kinetic loses, for the owners of scenes G and H
 
+[Cause by cause](beside-the-open-engines-factors-2026-12.md) has the full measurement; this was the first look.
+
 Measured by turning Kinetic's own settings, no code changed (the build of midday, before §1514):
 
 1. **Sweeps.** `contact_sweeps` and `bias_sweeps` are 32. On the pyramid, 1, 2, 4, 8, 16 and 32 give 248, 311, 424, 586, 975 and 1,440 ms

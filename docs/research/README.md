@@ -29,6 +29,8 @@ the design is the source of truth. Each design file records the corrections it t
   ranked for trial (roadmap step 1.45), and where Kinetic is already as good (2026-12-24).
 - [beside-the-open-engines-2026-12.md](beside-the-open-engines-2026-12.md): Kinetic beside Box3D, Jolt, Rapier, MuJoCo and
   Chrono on the same scenes: accuracy and speed, won and lost (step 1.46, 2026-12-25).
+- [beside-the-open-engines-factors-2026-12.md](beside-the-open-engines-factors-2026-12.md): why Box3D is faster on loose bodies,
+  cause by cause, each measured, and what takes each away (2026-12-25).
 - [crate-audit.md](crate-audit.md): build-versus-buy audit of every subsystem against permissive crates.
 
 ## Audits

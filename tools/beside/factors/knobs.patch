@@ -1,0 +1,475 @@
+diff --git a/crates/kn-constraint/src/lone/solve.rs b/crates/kn-constraint/src/lone/solve.rs
+index 72fcbb7..b200e7c 100644
+--- a/crates/kn-constraint/src/lone/solve.rs
++++ b/crates/kn-constraint/src/lone/solve.rs
+@@ -241,6 +241,9 @@ impl Bundle {
+         sweeps: usize,
+         soft: Soft,
+     ) -> u64 {
++        if kn_math::profile::knob::quick() > 0 {
++            return self.quick::<BIAS, N>(state, h, soft);
++        }
+         let frame = self.frame();
+         let used = self.used();
+         let has: [Mask; N] = core::array::from_fn(|k| self.has(k));
+@@ -305,6 +308,77 @@ impl Bundle {
+         open.count()
+     }
+ 
++    /// One sweep and nothing else: the normals in order, then the friction.
++    fn quick<const BIAS: bool, const N: usize>(&mut self, state: &[BodyState], h: f64, soft: Soft) -> u64 {
++        let frame = self.frame();
++        let used = self.used();
++        let has: [Mask; N] = core::array::from_fn(|k| self.has(k));
++        let separations: [Wide; N] = if BIAS {
++            let mut s = [Wide::ZERO; N];
++            for (s, q) in s.iter_mut().zip(&self.points).take(used) { *s = q.s0; }
++            s
++        } else {
++            self.separations(&frame, state, used)
++        };
++        let start = Ends::load(self, &frame, state);
++        let mut e = start;
++        let Self { friction, inv_inertia, points, .. } = self;
++        let (friction, inv_inertia) = (*friction, *inv_inertia);
++        let Some(points) = points.first_chunk_mut::<N>() else { return 0 };
++        let fold = Wide::splat(if BIAS { 1.0 / h } else { 0.0 });
++        let mut p = WVec::ZERO;
++        let [n0, t1, t2] = AXES;
++        let zero = Wide::ZERO;
++        for ((q, &on), &s) in points.iter_mut().zip(&has).zip(&separations).take(used) {
++            let r = Row::new(q, n0, &inv_inertia);
++            let (bias_v, mass_scale, impulse_scale) = speculative(s, h, BIAS, soft);
++            let [l, ..] = q.lambda;
++            let [d0, ..] = q.drift;
++            let d = -q.mass * mass_scale * (e.row_velocity(&r) + d0 * fold + bias_v) - impulse_scale * l;
++            let new = Wide::select(on, (l + d).max(zero), l);
++            e.push(&r, new - l);
++            p.x = p.x + (new - l);
++            let [slot, ..] = &mut q.lambda;
++            *slot = new;
++        }
++        if kn_math::profile::knob::quick() == 1 {
++            let mut was = [[zero; 3]; N];
++            for (w, q) in was.iter_mut().zip(points.iter()).take(used) { *w = q.lambda; }
++            let mut tangents = None;
++            patch::friction(&mut e, (points, &mut tangents), &has, used, friction, fold, &inv_inertia);
++            let f = impulse(points, &was, used);
++            p = p + f;
++        } else {
++            for (q, &on) in points.iter_mut().zip(&has).take(used) {
++                let (r1, r2) = (Row::new(q, t1, &inv_inertia), Row::new(q, t2, &inv_inertia));
++                let [n, l1, l2] = q.lambda;
++                let [_, d1, d2] = q.drift;
++                let (v1, v2) = (e.row_velocity(&r1) + d1 * fold, e.row_velocity(&r2) + d2 * fold);
++                let (k11, k22) = (e.ims + r1.a.dot(&r1.ia) + r1.b.dot(&r1.ib), e.ims + r2.a.dot(&r2.ia) + r2.b.dot(&r2.ib));
++                let k12 = r1.a.dot(&r2.ia) + r1.b.dot(&r2.ib);
++                let det = k11 * k22 - k12 * k12;
++                let one = Wide::splat(1.0);
++                let inv = Wide::select(det.gt(zero), one.over(Wide::select(det.gt(zero), det, one)), zero);
++                let (a, b) = (l1 - (k22 * v1 - k12 * v2) * inv, l2 - (k11 * v2 - k12 * v1) * inv);
++                let lim = friction * n;
++                let s2 = a * a + b * b;
++                let over = s2.gt(lim * lim);
++                let scale = Wide::select(over, lim.over(Wide::select(over, s2, one).sqrt()), one);
++                let (a, b) = (Wide::select(on, a * scale, l1), Wide::select(on, b * scale, l2));
++                e.push(&r1, a - l1);
++                e.push(&r2, b - l2);
++                p.y = p.y + (a - l1);
++                p.z = p.z + (b - l2);
++                q.lambda = [n, a, b];
++            }
++        }
++        e.store(&start, p, self, &frame, state);
++        if !BIAS && kn_math::profile::knob::once() {
++            for (q, s) in self.points.iter_mut().zip(separations).take(used) { q.s0 = s; }
++        }
++        0
++    }
++
+     /// Each point's separation now: its start value plus how far the anchors have moved along the normal. An
+     /// anchor at offset `r` turned by `θ` moves by `θ × r + ½ θ × (θ × r)` (the rotation's series to second order;
+     /// its error is `|θ|³ |r| / 6`, 0.3 % of `r` at a quarter radian, the most a body turns in a substep), whose
+@@ -349,14 +423,24 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
+ ) -> (Mask, [u8; LANES]) {
+     let mut active = if BIAS { *has } else { settled(e, (points, normals), (has, separations), used, (h, soft)).1 };
+     let mut next = active;
+-    let mut coarse = Coarse::new::<BIAS>((points, normals), &active, used, (yields, ms, is));
++    let mut coarse = if kn_math::profile::knob::plain() { Coarse::blank(yields) } else { Coarse::new::<BIAS>((points, normals), &active, used, (yields, ms, is)) };
+     let mut tangents: Option<patch::Rows<N>> = None;
+     let present = has.first().copied().unwrap_or_default();
+     let mut stopped = present.not();
+     let (mut try1, mut try2) = (present, present);
+     // How many sweeps each lane is still moving in: the layout groups lanes that take alike into a bundle.
+     let mut swept = [0_u8; LANES];
++    let plain = kn_math::profile::knob::plain();
++    let points_live: u64 = if kn_math::profile::ENABLED { has.iter().take(used).map(Mask::count).sum() } else { 0 };
++    let base = if BIAS { 0 } else { 4 };
++    kn_math::profile::work(base, 1);
++    kn_math::profile::work(base + 1, points_live);
+     for iter in 0..sweeps.max(1) {
++        if kn_math::profile::ENABLED {
++            let live = stopped.not().and(present);
++            kn_math::profile::work(base + 2, 1);
++            kn_math::profile::work(base + 3, has.iter().take(used).map(|m| m.and(live).count()).sum());
++        }
+         let live = stopped.not().and(present);
+         for (i, n) in swept.iter_mut().enumerate() {
+             if live.lane(i) {
+@@ -368,12 +452,12 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
+             let changed = changed_lanes(&next, &active, used);
+             if changed.any() {
+                 active = next;
+-                coarse = Coarse::new::<false>((points, normals), &active, used, (yields, ms, is));
++                if !plain { coarse = Coarse::new::<false>((points, normals), &active, used, (yields, ms, is)); }
+                 (try1, try2) = (try1.or(changed), try2.or(changed));
+             }
+         }
+         let [push, relax] = NEWTON;
+-        if iter == if BIAS { push } else { relax } {
++        if !plain && iter == if BIAS { push } else { relax } {
+             let todo = stopped.not().and(present);
+             let targets = ssn::Targets::new::<BIAS>(points, separations, used, (h, fold, soft));
+             let ssn_solved = ssn::try_step(e, points, (has, &targets), used, (friction, inv_inertia), todo);
+@@ -386,7 +470,9 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
+                 (prev_stopped, before, kept) = (stopped, *e, snapshot_lambda(points, used));
+             }
+         }
+-        let (skip_split, partial, c_act) = if BIAS {
++        let (skip_split, partial, c_act) = if plain {
++            (Mask::default(), Mask::default(), active)
++        } else if BIAS {
+             let asked = Asked { h, soft, fold, ms, is };
+             let (rows, sides) = ((has, separations), (friction, inv_inertia));
+             let todo = stopped.not().and(present);
+@@ -446,7 +532,7 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
+ #[inline(always)]
+ fn count_sweep(bias: bool) {
+     if kn_body::profile::ENABLED {
+-        kn_body::profile::count(if bias { "packed: biased sweeps" } else { "packed: relaxing sweeps" }, 1);
++        let _ = bias;
+     }
+ }
+ 
+@@ -656,10 +742,12 @@ fn split_sweep<const BIAS: bool, const N: usize>(
+ ) {
+     let save_e = *e;
+     let save_lam = if keep_mask.any() { snapshot_lambda(points, used) } else { [[Wide::ZERO; 3]; N] };
++    if !kn_math::profile::knob::plain() {
+     coarse.apply(e, (points, normals), (active, separations), used, (h, BIAS, fold, soft, is));
+     if !BIAS {
+         coarse.warp(e, (points, normals), separations, used, (h, soft));
+     }
++    }
+     for (((q, &on), &s), r) in points.iter_mut().zip(has).zip(separations).zip(normals).take(used) {
+         let live = on.and(q.mass.ne(Wide::ZERO));
+         if !live.any() {
+diff --git a/crates/kn-constraint/src/lone/solve/coarse.rs b/crates/kn-constraint/src/lone/solve/coarse.rs
+index abcb10e..0a3617b 100644
+--- a/crates/kn-constraint/src/lone/solve/coarse.rs
++++ b/crates/kn-constraint/src/lone/solve/coarse.rs
+@@ -116,6 +116,11 @@ fn inverse(m: &[[Wide; 3]; 3]) -> ([[Wide; 3]; 3], Mask) {
+ }
+ 
+ impl<const N: usize> Coarse<N> {
++    #[inline(always)]
++    pub(super) fn blank(yields: Yield) -> Self {
++        let z = Wide::ZERO;
++        Self { c: [[z; 3]; N], kd: [z; N], gk: [[z; 3]; 3], g: [[z; 3]; 3], fit: [[z; 3]; 3], modes: [Wrench::ZERO; 3], ms: z, yields, on: Mask::default(), keep: [Mask::default(); 2] }
++    }
+     /// The coarse space of `points` (the first `used`, lane `k`'s present where `has[k]`; their normal rows `rows`), for
+     /// the sides' inverse masses `yields`, and the pass's mass and impulse scales (`m_s`, `i_s`; one mode a
+     /// lane, see [`Coarse::step`]). The relaxing pass's rows are rigid (`i_s = 0`), and it needs the fit.
+diff --git a/crates/kn-constraint/src/lone/stages.rs b/crates/kn-constraint/src/lone/stages.rs
+index 16a7cde..4a1eab9 100644
+--- a/crates/kn-constraint/src/lone/stages.rs
++++ b/crates/kn-constraint/src/lone/stages.rs
+@@ -209,7 +209,7 @@ impl<'a> Blocks<'a> {
+                     let lanes = cx.lanes.get(at).copied().unwrap_or_default();
+                     if first {
+                         c.prepare(&lanes, (cx.mass, cx.bodies), cx.points, cx.h);
+-                    } else {
++                    } else if !kn_math::profile::knob::once() {
+                         c.refresh(&lanes, (cx.mass, cx.bodies), cx.points, cx.h);
+                     }
+                     c.warm_start(cx.state);
+diff --git a/crates/kn-constraint/src/lone/substep.rs b/crates/kn-constraint/src/lone/substep.rs
+index fdfdbf4..dd56209 100644
+--- a/crates/kn-constraint/src/lone/substep.rs
++++ b/crates/kn-constraint/src/lone/substep.rs
+@@ -406,8 +406,9 @@ impl Scene<'_> {
+                 stages.push(Stage::Loose);
+             }
+             stages.extend(colours.clone().map(|colour| Stage::Warm { colour, first, free: true }));
+-            for pass in 0..PUSHES {
+-                let place = pass + 1 == PUSHES;
++            let pushes = kn_math::profile::knob::pushes();
++            for pass in 0..pushes {
++                let place = pass + 1 == pushes;
+                 stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: true, place }));
+             }
+             stages.extend(colours.map(|colour| Stage::Solve { colour, bias: false, place: false }));
+diff --git a/crates/kn-constraint/src/lone/wide.rs b/crates/kn-constraint/src/lone/wide.rs
+index 719502d..95a5be4 100644
+--- a/crates/kn-constraint/src/lone/wide.rs
++++ b/crates/kn-constraint/src/lone/wide.rs
+@@ -6,14 +6,112 @@
+ //! comparison or a bit select, never a fused multiply-add or an approximation, so a lane gives the same bits on
+ //! every machine; [`Wide::max`] is exactly `kn_math::det`'s, signed zeros and NaN included.
+ 
+-use core::ops::{Add, Mul, Neg, Sub};
++use core::ops::{Add, Sub};
+ 
+ use kn_math::DVec3;
+-use wide::f64x2;
+ 
+ /// Lanes worked at once.
+ pub(crate) const LANES: usize = 4;
+ 
++
++#[cfg(knob_single)]
++pub(crate) use single::{Mask, Wide};
++#[cfg(all(target_feature = "avx2", not(knob_single)))]
++pub(crate) use four::{Mask, Wide};
++#[cfg(all(not(target_feature = "avx2"), not(knob_single)))]
++pub(crate) use two::{Mask, Wide};
++
++#[cfg(knob_single)]
++mod single {
++    use super::LANES;
++    use core::ops::{Add, Mul, Neg, Sub};
++    use wide::f32x4;
++    #[derive(Clone, Copy, Debug, Default, PartialEq)]
++    pub(crate) struct Wide(f32x4);
++    #[derive(Clone, Copy, Debug, Default, PartialEq)]
++    pub(crate) struct Mask(f32x4);
++    const ON: f32 = f32::from_bits(u32::MAX);
++    impl Mask {
++        #[inline(always)] pub(crate) fn and(self, o: Self) -> Self { Self(self.0 & o.0) }
++        #[inline(always)] pub(crate) fn any(self) -> bool { self.0.any() }
++        #[inline(always)] pub(crate) fn or(self, o: Self) -> Self { Self(self.0 | o.0) }
++        #[inline(always)] pub(crate) fn not(self) -> Self { Self(self.0 ^ f32x4::new([ON; 4])) }
++        #[inline(always)] pub(crate) fn lane(&self, i: usize) -> bool { self.0.to_array().get(i).is_some_and(|x| x.to_bits() != 0) }
++        #[inline(always)] pub(crate) fn count(&self) -> u64 { (0..LANES).map(|i| u64::from(self.lane(i))).sum() }
++        #[inline(always)] pub(crate) fn from_flags(f: [bool; LANES]) -> Self { Self(f32x4::new(f.map(|f| if f { ON } else { 0.0 }))) }
++    }
++    impl Wide {
++        pub(crate) const ZERO: Self = Self(f32x4::ZERO);
++        #[inline(always)] pub(crate) fn splat(x: f64) -> Self { Self(f32x4::new([x as f32; 4])) }
++        #[inline(always)] pub(crate) const fn new([a, b, c, d]: [f64; LANES]) -> Self { Self(f32x4::new([a as f32, b as f32, c as f32, d as f32])) }
++        #[inline(always)] pub(crate) fn lanes(self) -> [f64; LANES] { self.0.to_array().map(f64::from) }
++        #[inline(always)] pub(crate) fn lane(&self, i: usize) -> f64 { self.lanes().get(i).copied().unwrap_or(0.0) }
++        #[inline(always)] pub(crate) fn max(self, o: Self) -> Self {
++            let (a, b) = (self.0, o.0);
++            let equal = a.simd_eq(b).bitselect(a & b, b);
++            Self((a.simd_ne(a) | b.simd_ne(b)).bitselect(f32x4::new([f32::NAN; 4]), a.simd_gt(b).bitselect(a, equal)))
++        }
++        #[inline(always)] pub(crate) fn gt(self, o: Self) -> Mask { Mask(self.0.simd_gt(o.0)) }
++        #[inline(always)] pub(crate) fn ne(self, o: Self) -> Mask { Mask(self.0.simd_ne(o.0)) }
++        #[inline(always)] pub(crate) fn select(m: Mask, a: Self, b: Self) -> Self { Self(m.0.bitselect(a.0, b.0)) }
++        #[inline(always)] pub(crate) fn over(self, o: Self) -> Self { Self(self.0 / o.0) }
++        #[inline(always)] pub(crate) fn sqrt(self) -> Self { Self(self.0.sqrt()) }
++        #[inline(always)] pub(crate) fn div(self, h: f64) -> Self { Self(self.0 / f32x4::new([h as f32; 4])) }
++    }
++    impl Add for Wide { type Output = Self; #[inline(always)] fn add(self, o: Self) -> Self { Self(self.0 + o.0) } }
++    impl Sub for Wide { type Output = Self; #[inline(always)] fn sub(self, o: Self) -> Self { Self(self.0 - o.0) } }
++    impl Mul for Wide { type Output = Self; #[inline(always)] fn mul(self, o: Self) -> Self { Self(self.0 * o.0) } }
++    impl Neg for Wide { type Output = Self; #[inline(always)] fn neg(self) -> Self { Self(-self.0) } }
++}
++
++#[cfg(target_feature = "avx2")]
++mod four {
++    use super::LANES;
++    use core::ops::{Add, Mul, Neg, Sub};
++    use wide::f64x4;
++    #[derive(Clone, Copy, Debug, Default, PartialEq)]
++    pub(crate) struct Wide(f64x4);
++    #[derive(Clone, Copy, Debug, Default, PartialEq)]
++    pub(crate) struct Mask(f64x4);
++    const ON: f64 = f64::from_bits(u64::MAX);
++    impl Mask {
++        #[inline(always)] pub(crate) fn and(self, o: Self) -> Self { Self(self.0 & o.0) }
++        #[inline(always)] pub(crate) fn any(self) -> bool { self.0.any() }
++        #[inline(always)] pub(crate) fn or(self, o: Self) -> Self { Self(self.0 | o.0) }
++        #[inline(always)] pub(crate) fn not(self) -> Self { Self(self.0 ^ f64x4::new([ON; 4])) }
++        #[inline(always)] pub(crate) fn lane(&self, i: usize) -> bool { self.0.to_array().get(i).is_some_and(|x| x.to_bits() != 0) }
++        #[inline(always)] pub(crate) fn count(&self) -> u64 { (0..LANES).map(|i| u64::from(self.lane(i))).sum() }
++        #[inline(always)] pub(crate) fn from_flags(f: [bool; LANES]) -> Self { Self(f64x4::new(f.map(|f| if f { ON } else { 0.0 }))) }
++    }
++    impl Wide {
++        pub(crate) const ZERO: Self = Self(f64x4::ZERO);
++        #[inline(always)] pub(crate) fn splat(x: f64) -> Self { Self(f64x4::new([x; 4])) }
++        #[inline(always)] pub(crate) const fn new(l: [f64; LANES]) -> Self { Self(f64x4::new(l)) }
++        #[inline(always)] pub(crate) fn lanes(self) -> [f64; LANES] { self.0.to_array() }
++        #[inline(always)] pub(crate) fn lane(&self, i: usize) -> f64 { self.lanes().get(i).copied().unwrap_or(0.0) }
++        #[inline(always)] pub(crate) fn max(self, o: Self) -> Self {
++            let (a, b) = (self.0, o.0);
++            let equal = a.simd_eq(b).bitselect(a & b, b);
++            Self((a.simd_ne(a) | b.simd_ne(b)).bitselect(f64x4::new([f64::NAN; 4]), a.simd_gt(b).bitselect(a, equal)))
++        }
++        #[inline(always)] pub(crate) fn gt(self, o: Self) -> Mask { Mask(self.0.simd_gt(o.0)) }
++        #[inline(always)] pub(crate) fn ne(self, o: Self) -> Mask { Mask(self.0.simd_ne(o.0)) }
++        #[inline(always)] pub(crate) fn select(m: Mask, a: Self, b: Self) -> Self { Self(m.0.bitselect(a.0, b.0)) }
++        #[inline(always)] pub(crate) fn over(self, o: Self) -> Self { Self(self.0 / o.0) }
++        #[inline(always)] pub(crate) fn sqrt(self) -> Self { Self(self.0.sqrt()) }
++        #[inline(always)] pub(crate) fn div(self, h: f64) -> Self { Self(self.0 / f64x4::new([h; 4])) }
++    }
++    impl Add for Wide { type Output = Self; #[inline(always)] fn add(self, o: Self) -> Self { Self(self.0 + o.0) } }
++    impl Sub for Wide { type Output = Self; #[inline(always)] fn sub(self, o: Self) -> Self { Self(self.0 - o.0) } }
++    impl Mul for Wide { type Output = Self; #[inline(always)] fn mul(self, o: Self) -> Self { Self(self.0 * o.0) } }
++    impl Neg for Wide { type Output = Self; #[inline(always)] fn neg(self) -> Self { Self(-self.0) } }
++}
++
++#[cfg(not(target_feature = "avx2"))]
++mod two {
++use super::LANES;
++use core::ops::{Add, Mul, Neg, Sub};
++use wide::f64x2;
+ /// Two `f64`s.
+ #[derive(Clone, Copy, Debug, Default, PartialEq)]
+ pub(crate) struct Wide(f64x2, f64x2);
+@@ -131,6 +229,10 @@ impl Wide {
+         Self(self.0 / o.0, self.1 / o.1)
+     }
+ 
++    /// Each lane's root.
++    #[inline(always)]
++    pub(crate) fn sqrt(self) -> Self { Self(self.0.sqrt(), self.1.sqrt()) }
++
+     /// Each lane divided by `h`.
+     #[inline(always)]
+     pub(crate) fn div(self, h: f64) -> Self {
+@@ -182,6 +284,8 @@ impl Neg for Wide {
+     }
+ }
+ 
++}
++
+ /// Two 3-vectors, one a lane, as three [`Wide`]s.
+ #[derive(Clone, Copy, Debug, Default, PartialEq)]
+ pub(crate) struct WVec {
+diff --git a/crates/kn-contact/src/broad.rs b/crates/kn-contact/src/broad.rs
+index 3e7b27b..28b543c 100644
+--- a/crates/kn-contact/src/broad.rs
++++ b/crates/kn-contact/src/broad.rs
+@@ -58,7 +58,7 @@ impl Bounds {
+     }
+ 
+     fn big(&self) -> bool {
+-        (self.max - self.min).max_element() > BIG * CELL
++        (self.max - self.min).max_element() > BIG * kn_math::profile::knob::cell()
+     }
+ 
+     /// Calls `f` with the hash of each cell this box covers (no heap allocation).
+@@ -89,7 +89,7 @@ impl Bounds {
+ /// The grid cell of a coordinate, as a whole number of cells (`+0.0` for the cell at zero, never `-0.0`). Past [`FURTHEST`],
+ /// where one more no longer makes the next, and for what is no number, it is the cell at zero.
+ fn cell(x: f64) -> f64 {
+-    let c = (x / CELL).floor() + 0.0;
++    let c = (x / kn_math::profile::knob::cell()).floor() + 0.0;
+     if c.abs() < FURTHEST { c } else { 0.0 }
+ }
+ 
+@@ -296,6 +296,13 @@ fn bounds_of(bodies: &[BodyEntry], body: usize, now: &Now, dt: f64) -> Option<Bo
+     let speed = if now.awake { now.speed() } else { 0.0 };
+     let r = DMat3::from_quat(pose.rotation);
+     let abs = DMat3::from_cols(r.x_axis.abs(), r.y_axis.abs(), r.z_axis.abs());
++    if kn_math::profile::knob::swept() && now.awake {
++        // Along the way its centre goes, and all round by what else its points may move.
++        let all = now.speed() - now.v.length();
++        let half = abs * b.shape.local_half_extents() + DVec3::splat(0.5 * MARGIN + all * dt);
++        let to = pose.position + now.v * dt;
++        return Some(Bounds { min: pose.position.min(to) - half, max: pose.position.max(to) + half });
++    }
+     let half = abs * b.shape.local_half_extents() + DVec3::splat(0.5 * MARGIN + speed * dt);
+     Some(Bounds { min: pose.position - half, max: pose.position + half })
+ }
+diff --git a/crates/kn-math/src/profile.rs b/crates/kn-math/src/profile.rs
+index f837524..d487833 100644
+--- a/crates/kn-math/src/profile.rs
++++ b/crates/kn-math/src/profile.rs
+@@ -79,3 +79,30 @@ pub fn take_counts() -> Vec<(String, u64, u64)> {
+     counts.sort_by(|a, b| a.0.cmp(&b.0));
+     counts
+ }
++
++/// Private measuring knobs (tenth session, never on main).
++pub mod knob {
++    use std::sync::OnceLock;
++    fn read(cell: &OnceLock<usize>, name: &str, own: usize) -> usize {
++        *cell.get_or_init(|| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(own))
++    }
++    /// Biased passes.
++    pub fn pushes() -> usize { static C: OnceLock<usize> = OnceLock::new(); read(&C, "KN_PUSHES", 2) }
++    /// 1: no coarse step, no coupled step, no Newton.
++    pub fn plain() -> bool { static C: OnceLock<usize> = OnceLock::new(); read(&C, "KN_PLAIN", 0) != 0 }
++    /// Quick pass: 1 with the patch's friction, 2 with each point's own.
++    pub fn quick() -> usize { static C: OnceLock<usize> = OnceLock::new(); read(&C, "KN_QUICK", 0) }
++    /// 1: rows made once a step.
++    pub fn once() -> bool { static C: OnceLock<usize> = OnceLock::new(); read(&C, "KN_ONCE", 0) != 0 }
++    /// Bounds swept along the motion only.
++    pub fn swept() -> bool { static C: OnceLock<usize> = OnceLock::new(); read(&C, "KN_SWEPT", 0) != 0 }
++    /// Grid cell, m.
++    pub fn cell() -> f64 { static C: OnceLock<usize> = OnceLock::new(); read(&C, "KN_CELL", 2) as f64 }
++    /// 1: no split for loads.
++    pub fn nosplit() -> bool { static C: OnceLock<usize> = OnceLock::new(); read(&C, "KN_NOSPLIT", 0) != 0 }
++}
++/// Work counted by the packed solver: bundle passes, bundle sweeps, point sweeps (lanes x points x sweeps), lane slots swept.
++pub static WORK: [std::sync::atomic::AtomicU64; 8] = [const { std::sync::atomic::AtomicU64::new(0) }; 8];
++/// Adds to a work count.
++#[inline(always)]
++pub fn work(i: usize, n: u64) { if ENABLED { WORK[i].fetch_add(n, std::sync::atomic::Ordering::Relaxed); } }
+diff --git a/crates/kn-physics/src/world/step.rs b/crates/kn-physics/src/world/step.rs
+index e686650..cb7fc6b 100644
+--- a/crates/kn-physics/src/world/step.rs
++++ b/crates/kn-physics/src/world/step.rs
+@@ -206,7 +206,7 @@ impl World {
+         let (turned, refind) = phase("turns", || self.substeps_needed());
+         let base = self.settings.substeps.max(1);
+         // A body pressed far above its weight splits the step too, its contacts stiffer with it (`loaded.rs`).
+-        let (loads, k) = phase("loads", || self.load_splits(MAX_SPLIT));
++        let (loads, k) = if kn_math::profile::knob::nosplit() { (vec![1; self.trees.len()], 1) } else { phase("loads", || self.load_splits(MAX_SPLIT)) };
+         let scale = f64::from(u32::try_from(k).unwrap_or(1));
+         self.substeps_now = turned.max(base * k);
+         self.contact_scale = scale;
+diff --git a/tools/beside/kinetic/Cargo.toml b/tools/beside/kinetic/Cargo.toml
+index 7b91c80..f0c72f4 100644
+--- a/tools/beside/kinetic/Cargo.toml
++++ b/tools/beside/kinetic/Cargo.toml
+@@ -11,6 +11,9 @@ kn-math = { path = "../../../crates/kn-math" }
+ kn-units = { path = "../../../crates/kn-units" }
+ mimalloc = { version = "0.1", default-features = false }
+ 
++[features]
++profile = ["kn-physics/profile", "kn-math/profile"]
++
+ [profile.release]
+ lto = "thin"
+ codegen-units = 1
+diff --git a/tools/beside/kinetic/src/main.rs b/tools/beside/kinetic/src/main.rs
+index f6115ea..60a1424 100644
+--- a/tools/beside/kinetic/src/main.rs
++++ b/tools/beside/kinetic/src/main.rs
+@@ -97,6 +97,22 @@ fn main() {
+             [x.x, x.y, x.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, spin.x, spin.y, spin.z]
+         },
+     );
++    #[cfg(feature = "profile")]
++    {
++        let n = s.frames as f64;
++        for (name, ms, calls) in kn_math::profile::take() {
++            eprintln!("{name:22} {:9.3} ms/frame {:8.1} calls/frame", ms / n, f64::from(calls) / n);
++        }
++        for (name, sum, _) in kn_math::profile::take_counts() {
++            if !name.contains("split by tree") {
++                eprintln!("{name:22} {:9.1} /frame", sum as f64 / n);
++            }
++        }
++        for (name, w) in ["bias bundle passes", "bias points", "bias bundle sweeps", "bias point sweeps", "relax bundle passes", "relax points", "relax bundle sweeps", "relax point sweeps"].iter().zip(&kn_math::profile::WORK) {
++            eprintln!("{name:22} {:12.0} /frame", w.load(std::sync::atomic::Ordering::Relaxed) as f64 / n);
++        }
++        eprintln!("counts {:?}", world.counts());
++    }
+ }
+ 
+ /// The pool's size is read from the environment by whoever starts it, so this only checks that it was given.

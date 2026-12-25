@@ -36154,6 +36154,10 @@ outside the workspace, is not in `just ci`, and nothing in it is a dependency of
 **A test that proved nothing (§1453).** `kn-physics`' card tower leans its cards the wrong way, as a V. It falls at once, and the test then finds the heap still for ten minutes. A tower built as a Λ
 falls within a second at 240 and at 960 steps, and stands at ten times the size with 1.8 mm. R3's card tower is open again until the scene is mended and stands.
 
+**The gap taken apart (same day).** `docs/research/beside-the-open-engines-factors-2026-12.md` measures ten causes, each switched off in a private copy. Two plain sweeps on 16 even substeps, contacts of 120 Hz
+found once a frame and search boxes along the motion take the pyramid from 1,606 to 138 ms and the cubes from 237 to 31, with the slope, the plate, the arch and the big card tower still right.
+Friction solved point by point and rows made once a step, as Box3D does them, are faster still and lose those cases, so they are not proposed.
+
 **What was not done.** No line of the engine was changed here. The sweeps, the split substeps and the broad phase belong to the owners of scenes G and H, and the tower and the arch to the owner of the contacts; the report tells them what was measured.
 
 ## 1525. A step's edits are not worth parting more finely than they are (kn-terrain, kn-terrain-world) (2026-12-25)

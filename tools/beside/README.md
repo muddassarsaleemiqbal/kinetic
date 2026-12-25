@@ -37,3 +37,6 @@ python3 tables.py                                         # the tables of the re
 ```
 
 `engines.py` says how each engine is set as it comes and which more careful settings are looked through.
+
+`factors/` is the second measurement, why the loose scenes are slower: `knobs.patch` (a private copy's switches, for b65ab46),
+`ladder.py` and `drive.py`. Its report is `docs/research/beside-the-open-engines-factors-2026-12.md`.
