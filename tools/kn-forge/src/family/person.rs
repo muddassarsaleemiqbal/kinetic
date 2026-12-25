@@ -8,6 +8,11 @@ use super::budget::Shape;
 use super::{Family, Opts};
 use crate::report::{Check, Line, Report, Trip};
 
+/// A scene's four-hour run, for the gate's row S3.
+fn hours(name: &str, scale: u32, want: &kn_stress::soak::Soak) -> Option<kn_stress::soak::Soaked> {
+    kn_stress::person::bench::long_run(PersonKind::by_name(name)?, scale, want)
+}
+
 /// The person family.
 pub const FAMILY: Family = Family {
     name: "person",
@@ -18,7 +23,7 @@ pub const FAMILY: Family = Family {
     // default, after the workers have set off.
     defaults: |_| (120, 240),
     measure: run,
-    soak: None,
+    soak: Some(hours),
     hashes,
     save,
 };

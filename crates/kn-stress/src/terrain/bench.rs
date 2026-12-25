@@ -61,3 +61,15 @@ pub fn determinism(kind: TerrainKind, scale: u32, frames: u32) -> [Option<u64>; 
         }))
     })
 }
+
+/// Builds `kind` at `scale` and steps it for as long as `want` says, for the quality gate's long runs (row S3),
+/// reading the whole frame (the multibody solve and every terrain phase) and whether the soil's books balanced
+/// after it, which is row R5's soil part.
+#[must_use]
+pub fn soak(kind: TerrainKind, scale: u32, want: &crate::soak::Soak) -> crate::soak::Soaked {
+    let mut site = kind.build(scale);
+    crate::soak::soak(want, || {
+        let s = site.frame();
+        crate::soak::Frame::checked(s.physics + s.terrain, site.balanced())
+    })
+}

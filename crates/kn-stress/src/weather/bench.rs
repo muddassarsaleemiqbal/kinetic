@@ -75,3 +75,15 @@ pub fn determinism(kind: WeatherKind, scale: u32, frames: u32) -> [Option<u64>; 
         }))
     })
 }
+
+/// Builds `kind` at `scale` and steps it for as long as `want` says, for the quality gate's long runs (row S3),
+/// reading the whole frame as the budget does (the weather, the multibody solve, the terrain, the grid and the
+/// offshore works).
+#[must_use]
+pub fn soak(kind: WeatherKind, scale: u32, want: &crate::soak::Soak) -> crate::soak::Soaked {
+    let mut storm = kind.build(scale);
+    crate::soak::soak(want, || {
+        let s = storm.frame();
+        crate::soak::Frame::plain(s.weather + s.physics + s.terrain + s.grid + s.offshore)
+    })
+}

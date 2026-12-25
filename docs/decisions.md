@@ -35910,3 +35910,29 @@ speed. That is a change to `kn-lod-systems`' `Screw` and to everyone who holds o
 **What moved it.** The review of the drivetrains gave a wet pack's `torque()` the oil drag its own words say it holds, and a powershift's meshes are loaded by what came through all of a stage's packs, open ones included (`gearbox/powershift.rs`, `came`). That is a newton metre or two more through each mesh, so a little more loss, so the loader meets each slab's edge a hair sooner or later than it did. Driving over a step is chaotic in that way: the bounce that follows is set by where in its roll the tyre meets the edge, so centimetres of bounce follow from a hair of drive. Nothing of the ride is wrong: the loader stays level, the slabs carry it without sinking a millimetre, and it comes back, which is what the bench is for.
 
 **What was done.** The lower bound is 0.71 m, which is 100 mm of squash on a 0.81 m centre, and the reason stands beside it. The upper bound, the sinking and the return are as they were. A bench whose answer is chaotic cannot be held to a millimetre; what can be held is that the machine does its work, and that is what the rest of the assertion says.
+## 1524. Every design's scenes can be run for four hours, not only two (`roadmap/phase-1-gate.md` row S3) (2026-12-25)
+
+Row S3 asks for four-hour runs of eight scenes across eight designs. The reader was wired for two of them, the
+core gate's and the machines', so the other six could not be run at all: the forge answered "this design's scenes
+are not wired for long runs yet" and the row could not be proved however long anyone waited. The row's note asked
+each design's owner for the two lines; a night passed and none came, while each run takes four hours of a quiet
+machine, so the wiring is the slowest thing to leave undone.
+
+So all six are wired here, by one hand and in one shape. Each design's own `bench` module gets a reader that
+builds its scene once and steps it a frame at a time, reading the whole frame exactly as that design's `measure`
+builds its `total_worst`: terrain `physics + terrain`, air-water `water + physics + edit`, damage
+`damage + physics + networks`, weather `weather + physics + terrain + grid + offshore`, person the site's own
+`person()`, and the level of detail four steps of `times().1`. Reading the frame any other way would have the long
+run judge a different number from the budget that the rest of the gate judges.
+
+Terrain's reader passes the soil site's own `balanced()` with every frame, so a four-hour terrain run proves row
+R5's soil part as well as S3's three rules; the others pass `Frame::plain` until their designs expose an account
+of their own. The person design's reader is called `long_run`, since that module already has a `soak` that
+samples a shorter run for its own purposes, and two things of the same name in one module would be read wrong by
+whoever came next. The level of detail answers only for its everything scene, which is the one row S3 names: its
+other scenes each build a different kind of scene, and inventing a common shape for them would be work the row
+does not ask for, so they still read as not wired.
+
+The alternative was to wait for the owners, or to make the reader generic over a scene trait the designs do not
+share. Waiting left six of eight rows unprovable overnight; a shared trait would mean changing six designs' scene
+types to satisfy a test, which is the test wagging the engine.

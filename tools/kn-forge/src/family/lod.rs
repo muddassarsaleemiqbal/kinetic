@@ -8,6 +8,15 @@ use super::budget::Shape;
 use super::{Family, Opts};
 use crate::report::{Check, Line, Report, Trip};
 
+/// A scene's four-hour run, for the gate's row S3: only the design's everything scene, the row's L5, since the
+/// others each build a different kind of scene.
+fn hours(name: &str, scale: u32, want: &kn_stress::soak::Soak) -> Option<kn_stress::soak::Soaked> {
+    match LodKind::by_name(name)? {
+        LodKind::Everything => Some(kn_stress::lod::bench::soak(Everything::whole(scale)?, want)),
+        _ => None,
+    }
+}
+
 /// The level-of-detail family.
 pub const FAMILY: Family = Family {
     name: "lod",
@@ -20,7 +29,7 @@ pub const FAMILY: Family = Family {
         _ => (600, 1800),
     },
     measure: run,
-    soak: None,
+    soak: Some(hours),
     hashes,
     save,
 };

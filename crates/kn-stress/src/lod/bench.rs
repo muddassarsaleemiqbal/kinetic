@@ -126,3 +126,17 @@ pub fn measure(mut scene: impl Scene, warm: u32, frames: u32) -> LodMeasure {
     (out.faults, out.notes, out.hash) = (scene.faults(), notes.collect(), scene.hash());
     out
 }
+
+/// Steps `scene` for as long as `want` says, for the quality gate's long runs (row S3), reading the whole frame
+/// as [`measure`] does: four steps, each timed whole.
+#[must_use]
+pub fn soak(mut scene: impl Scene, want: &crate::soak::Soak) -> crate::soak::Soaked {
+    crate::soak::soak(want, || {
+        let mut total = 0.0;
+        for _ in 0..4 {
+            scene.step();
+            total += scene.times().1 * 1e3;
+        }
+        crate::soak::Frame::plain(total)
+    })
+}

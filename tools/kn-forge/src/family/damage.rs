@@ -8,6 +8,11 @@ use super::budget::Shape;
 use super::{Family, Opts};
 use crate::report::{Check, Report, Trip};
 
+/// A scene's four-hour run, for the gate's row S3.
+fn hours(name: &str, scale: u32, want: &kn_stress::soak::Soak) -> Option<kn_stress::soak::Soaked> {
+    kn_stress::damage::bench::soak(DamageKind::by_name(name)?, scale, want)
+}
+
 /// The damage-and-wear family.
 pub const FAMILY: Family = Family {
     name: "damage",
@@ -16,7 +21,7 @@ pub const FAMILY: Family = Family {
     find: |s| DamageKind::by_name(s).map(DamageKind::name),
     defaults: |_| (600, 60),
     measure: run,
-    soak: None,
+    soak: Some(hours),
     hashes,
     save,
 };

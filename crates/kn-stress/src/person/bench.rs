@@ -134,6 +134,15 @@ pub fn soak(
     Some((out, site.hash()))
 }
 
+/// Builds `kind` at `scale` and steps it for as long as `want` says, for the quality gate's long runs (row S3),
+/// reading the whole frame (the controllers, the multibody solve and the crowd); `None` for a scene not built
+/// yet. Named apart from [`soak`] above, which samples a scene's own readings over a shorter run.
+#[must_use]
+pub fn long_run(kind: PersonKind, scale: u32, want: &crate::soak::Soak) -> Option<crate::soak::Soaked> {
+    let mut site = kind.build(scale).ok()?;
+    Some(crate::soak::soak(want, || crate::soak::Frame::plain(site.frame().person())))
+}
+
 #[cfg(test)]
 mod tests {
     use super::determinism;

@@ -70,3 +70,15 @@ pub fn determinism(kind: AirWaterKind, scale: u32, frames: u32) -> [Option<u64>;
         })
     })
 }
+
+/// Builds `kind` at `scale` and steps it for as long as `want` says, for the quality gate's long runs (row S3),
+/// reading the whole frame as the budget does (the water, the multibody solve and the edits); `None` for a scene
+/// not built yet.
+#[must_use]
+pub fn soak(kind: AirWaterKind, scale: u32, want: &crate::soak::Soak) -> Option<crate::soak::Soaked> {
+    let mut scene = kind.build(scale)?;
+    Some(crate::soak::soak(want, || {
+        let s = scene.frame();
+        crate::soak::Frame::plain(s.water + s.physics + s.edit)
+    }))
+}

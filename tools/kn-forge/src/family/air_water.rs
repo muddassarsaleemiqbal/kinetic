@@ -8,6 +8,11 @@ use super::budget::Shape;
 use super::{Family, Opts};
 use crate::report::{Check, Report, Trip};
 
+/// A scene's four-hour run, for the gate's row S3.
+fn hours(name: &str, scale: u32, want: &kn_stress::soak::Soak) -> Option<kn_stress::soak::Soaked> {
+    kn_stress::air_water::bench::soak(AirWaterKind::by_name(name)?, scale, want)
+}
+
 /// The air-and-water family.
 pub const FAMILY: Family = Family {
     name: "air-water",
@@ -16,7 +21,7 @@ pub const FAMILY: Family = Family {
     find: |s| AirWaterKind::by_name(s).map(AirWaterKind::name),
     defaults: |_| (600, 60),
     measure: run,
-    soak: None,
+    soak: Some(hours),
     hashes,
     save,
 };
