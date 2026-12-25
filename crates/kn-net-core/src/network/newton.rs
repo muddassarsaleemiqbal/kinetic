@@ -7,6 +7,11 @@ use super::{Network, Report};
 use crate::Scalar;
 use kn_sparse::SolveError;
 
+/// The work, elements stamped, from which the parts are shared out over the threads: under it they are done before another thread has woken.
+/// A hill's eight hundred vehicles, each with five oil lines all but one of them at rest, spent 85 µs a vehicle on waking threads
+/// for 5 of work (`docs/decisions.md` §1545).
+const SHARED: usize = 256;
+
 /// The parts solved in an order that starts the heaviest first: those handed out to change since the
 /// last solve, then by their last Newton solve's work (iterations times unknowns), one part a task, so the longest
 /// solves do not start last. Each part's solve is its own whatever thread runs it, so the answers are the same bit for
@@ -39,7 +44,12 @@ where
             (core::cmp::Reverse(c.hot), core::cmp::Reverse(cost), *i)
         });
     }
-    let done: Vec<(usize, Option<Result<Report, SolveError>>)> = if parallel && work.len() > 1 {
+    let stamps = |c: &Component<S>| {
+        let turns = usize::try_from(c.last_iterations.max(1)).unwrap_or(usize::MAX);
+        if in_solve && c.skipped { 0 } else { turns.saturating_mul(c.elements.len()) }
+    };
+    let worth = || work.iter().fold(0_usize, |all, (_, c)| all.saturating_add(stamps(c))) >= SHARED;
+    let done: Vec<(usize, Option<Result<Report, SolveError>>)> = if parallel && work.len() > 1 && worth() {
         work.into_par_iter().with_max_len(1).map(|(i, c)| (i, solve(c))).collect()
     } else {
         work.into_iter().map(|(i, c)| (i, solve(c))).collect()

@@ -37507,3 +37507,13 @@ which does without it. What it left is its test, `a_line_is_cut_into_the_cells_i
 
 **Tests.** `the_work_is_the_area_under_the_curves` adds the law's own pressures up over 2,000 slices, on every soil; the two tests of §986 hold as they were.
 
+## 1545. A network's parts are shared out only where there is work for a thread (`kn-net-core`, `network/newton.rs`) (2026-12-25, gate row F2, scene DW4)
+
+**Context.** Row F2 asks that a scene eight times as large cost at most ten times as much. DW4's vehicles, eight hundred for a hundred, took 68 ms a frame for their networks where they took 0.54. Each has five oil lines that nothing joins, five parts,
+nearly always at rest. They were handed out over the threads all the same, from a thread that is none of the pool's: it sleeps until one of those has woken, done nothing and woken it again, 85 µs a vehicle for 5 of work.
+With a hundred vehicles the pool had not gone to sleep yet from the frame's other work, so nothing showed.
+
+**Decision.** The parts are shared out where their elements' stamps, by the turns each took last time, come to 256 or more; a part that is skipped counts for none. Under that one thread does them all.
+
+**Effect.** DW4 at ×8: 68 to 5.2 ms, ten times ×1's 0.51. No answer moves: a part's solve is its own whatever thread runs it.
+
