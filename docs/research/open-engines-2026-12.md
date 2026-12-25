@@ -194,3 +194,25 @@ Read: the parts that touch ours, in source. Opened: its documents, papers or a f
   that was not read; OpenDSS, Dynawo, MBDyn, FlightGear, TORCS and Speed Dreams were not opened. One paper on splitting
   contact rows for speed (arXiv 2201.09212) could not be fetched twice.
 - **Skipped on purpose:** one project whose licence grants some readers no rights.
+
+## Where the ideas stand, 2026-12-25 (gate row F5's first half)
+
+Row F5 asks that every idea here have its outcome beside it. Counted today, 18 of the 38 do, in the convention this
+file already uses: the outcome appended in bold to the idea's own row. **Twenty do not**, and they are listed here
+by whose scenes they belong to, so that each owner can see what is left rather than read the whole table. Filling
+one in is a line in its row, not a document: what was tried, what it measured, and whether it is on main, turned
+down or still open.
+
+| Owner | Ideas with no outcome yet |
+|---|---|
+| Session 6 | 1 (a tyre's sinkage alone), 2 (step side by side what only reads), 3 (stop asking every shaft), 4 (the wheel-rail ellipse once), 12 (a pressure ratio once), 13 (a cell's impedance once), 29 (with idea 1, on S20) |
+| Session 9 | 19 (carry a straight element's stamp), 30 (on S10), 31 (two of three bands for a ship) |
+| Session 8 | 14 (keep the list of wet cells), 35 (depths that differ much, later) |
+| Session 5 | 32 (fewer rows in piles and walls) |
+| Main build | 34 (on S14) |
+| Person session | 25 (a person's rig rows) |
+| Each owner | 20 (load craft and vehicles side by side) |
+| Nobody, by design | 22 (all, after the rest: the last step of the speed phase), 36, 37, 38 (the larger bets and what we have decided against) |
+
+The eighteen that do have their outcome: 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 18, 21, 23, 24, 26, 27, 28, 33. Of those,
+seven are on main, five were turned down with a measurement beside them, and the rest are recorded as done.
