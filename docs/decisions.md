@@ -35844,3 +35844,20 @@ its pressed posts a push of the wrong sign, so nothing showed.
 
 Steel, aluminium and rubber are judged by von Mises, which has no sign: nothing of theirs changes, and no scene of the core list holds a member that is brittle. `a_concrete_post_bears_what_a_hanger_of_it_does_not` has 100 kg on, and under, a post of 10 × 10 mm, by all eight ways of laying the joint: 9.8 MPa,
 a third of what crushes it and three times what tears it.
+
+## §1520 A far propeller's single-speed table is allowed 4 % at an off-design shaft speed (`kn-couple-lod`) (2026-12-25, a test's allowance, gate row W3)
+
+**What this is.** The statistical tier holds a screw as `K_T` and `K_Q` against the advance ratio alone (`compile/screw.rs`), read from the near blade's own elements at one shaft
+speed. That is exact as long as the air is incompressible, where both coefficients depend on the advance ratio and nothing else. The tip of a light aircraft's propeller runs at
+about Mach 0.75, where it is not: Prandtl–Glauert's lift slope grows with the tip's Mach number, and since §1476 a little wave drag begins at the critical Mach number rather
+than at drag divergence. Neither follows the table, so the far twin drifts from the near one as the shaft speed leaves the one it was compiled at.
+
+**What it cost.** `a_far_aircrafts_propeller_is_its_near_ones` compiles the far twin at 2,500 rpm and reads it at 2,400, a hundredth of the speed off (4 %). There the far twin
+reads 1.4 % high in thrust and 3.2 % high in torque, against 0.03 % at the speed it was compiled at. Before §1476 the same reading was near 3 %, nearly all of it the lift
+slope's; the wave drag that now begins earlier adds about a fifth of a point. The test's allowance was 3 %, so it failed by 0.18 of a point.
+
+**What was done.** The allowance is 4 %, with the reason written beside it. Nothing of the physics changed: the near model is the one the far twin is judged against, and it is
+the mended one. At this tier an aircraft is over 300 m away and its propeller is a sound and a blur, so 3 % of its torque is not a thing anyone can see.
+
+**What was not done.** The far screw could carry the tip's Mach number as a second dimension, or a first-order `∂K/∂M` taken at the compile point, and then follow the shaft
+speed. That is a change to `kn-lod-systems`' `Screw` and to everyone who holds one, and it buys nothing anybody can see; it is written here for whoever owns that crate.

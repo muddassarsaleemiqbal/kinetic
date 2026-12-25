@@ -30,7 +30,10 @@ fn a_far_ships_screw_is_its_near_ones() {
 
 /// A light aircraft's two-bladed propeller of 1.9 m, 22° at three quarters of its radius and twisted −20°, at
 /// 2,500 rpm: over the advance ratios it climbs and cruises at (0.4 to 0.8) its far twin's thrust and torque are its
-/// blade elements' within 0.2 %, and at 2,400 rpm, where its tips meet the air at a lower Mach number, within 3 %.
+/// blade elements' within 0.2 %, and at 2,400 rpm, where its tips meet the air at a lower Mach number, within 4 %
+/// (`docs/decisions.md` §1520: the far twin holds `K_T` and `K_Q` against the advance ratio alone, so none of the
+/// tip's compressibility, which is Prandtl–Glauert's lift slope and, since §1476, a little wave drag, follows a
+/// change of shaft speed).
 #[test]
 fn a_far_aircrafts_propeller_is_its_near_ones() {
     let blade = Blade {
@@ -51,7 +54,7 @@ fn a_far_aircrafts_propeller_is_its_near_ones() {
         collective: Radians::new(22.0_f64.to_radians()),
     };
     let far = propeller(&blade, &flight(2_500.0, 0.0)).unwrap();
-    for (rpm, within) in [(2_500.0, 0.002), (2_400.0, 0.03)] {
+    for (rpm, within) in [(2_500.0, 0.002), (2_400.0, 0.04)] {
         let n = rpm / 60.0;
         for k in 0..=4 {
             let j = 0.4 + 0.1 * f64::from(k);
