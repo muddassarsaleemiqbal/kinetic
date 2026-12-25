@@ -229,3 +229,13 @@ fn a_jointed_track_grows_into_its_gaps_and_then_pushes() {
     to(&mut cold, -45.0, -120.0);
     assert!(cold.gaps().count() > 0, "the bolts held");
 }
+
+/// The module's own worked example, so that its words and its arithmetic cannot drift apart: a pair of 60E1 rails
+/// warmed 40 K above where they were laid push 1.46 MN, `2 E A α ΔT` with steel's 207 GPa, one rail's 76.7 cm² and
+/// 11.5 µm a metre a kelvin.
+#[test]
+fn a_pair_of_60e1_rails_warmed_forty_kelvin_push_one_and_a_half_meganewtons() {
+    let track = Track::concrete(Ballast::granite(NewtonsPerMeter::new(10e3)));
+    let pressed = push(&track, DeltaKelvin::new(40.0)).value();
+    assert!((pressed / 1.460_675e6 - 1.0).abs() < 1e-5, "{pressed} N");
+}

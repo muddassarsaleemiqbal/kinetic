@@ -1,7 +1,8 @@
 //! Welded track in the sun and the frost (`rail.md` §4.3): rails with no gaps to grow into, that push along themselves when they are warmer than
 //! they were laid and pull when they are colder.
 //!
-//! Warmed by `ΔT` a pair of rails held at both ends is pressed by `P = E A α ΔT`, 2.6 MN on 60E1 at 40 K. The ballast between and beyond the
+//! Warmed by `ΔT` a pair of rails held at both ends is pressed by `P = 2 E A α ΔT`, 1.46 MN on 60E1 at 40 K (`A` one
+//! rail's 76.7 cm², steel's 207 GPa and 11.5 µm a metre a kelvin). The ballast between and beyond the
 //! sleepers' ends keeps it straight, until a bend in it that the push widens gets past what the ballast holds. Then the track jumps sideways in
 //! a fraction of a second, half a metre over some fifteen, and the rail either side feeds in through its ballast as its push falls. That is a
 //! sun kink. A train sets it off sooner: between its bogies it lifts the track off its bed, and there the sleepers' undersides hold nothing.
