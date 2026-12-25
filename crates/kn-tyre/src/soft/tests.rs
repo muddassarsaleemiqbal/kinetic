@@ -76,6 +76,7 @@ fn the_modes_meet_without_a_jump_and_bedrock_stops_the_sinkage() {
     for i in 0..=200 {
         let w = 200.0 + 100.0 * f64::from(i);
         let s = t.sink(&law, Newtons::new(w), Meters::new(2.0));
+        assert_eq!(t.sinkage(&law, Newtons::new(w), Meters::new(2.0)), s.sinkage, "{w}");
         if s.mode == Mode::Rigid {
             modes.0 = true
         } else {
@@ -93,6 +94,7 @@ fn the_modes_meet_without_a_jump_and_bedrock_stops_the_sinkage() {
     assert!(modes.0 && modes.1);
     let floor = t.sink(&law, Newtons::new(6000.0), Meters::new(0.01));
     assert!(floor.sinkage.value() <= 0.01 + 1e-12);
+    assert_eq!(t.sinkage(&law, Newtons::new(6000.0), Meters::new(0.01)), floor.sinkage);
 }
 
 #[test]

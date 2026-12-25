@@ -36350,6 +36350,16 @@ A row costs the square of the two or three above it, however many ports there ar
 
 **Tests.** `a_total_splits_in_floats_as_in_integers`, `no_soil_lies_flatter_than_its_kinds_gentlest`, `a_blocks_steep_cells_are_those_found_one_by_one` (asked for both slopes now), `a_heap_slides_the_same_in_a_block_of_all_kinds`.
 
+## 1589. A tyre on soft ground is asked how deep it stands, not how far it gives (`kn-tyre` `soft/contact.rs`, `kn-couple-traction` `tyre_rows/ground/{rut,far}.rs`; ideas 1 and 29 of `docs/research/open-engines-2026-12.md`) (2026-12-25)
+
+**The gap.** `SoftTyre::sink` has the sinkage in closed form and then halves sixty times over a sum of 33 pressures for the deflection that carries the load. Both places in the game that ask it read the sinkage alone.
+
+**Decision.** `SoftTyre::sinkage` stops there; `sink` goes on from the same numbers. The same bits.
+
+**What it buys.** Nothing that a scene shows: since a tyre stands on its lugs (§1429) the wheels of M4 and C4 are found rigid at that ask, where the halvings never ran. A tyre that stands flat on soft ground is spared some 2,000 powers a step. The fewer and better placed samples of idea 29 are turned down with it: only the flat-belt bench and the tests ask for the deflection now.
+
+**Tests.** `the_modes_meet_without_a_jump_and_bedrock_stops_the_sinkage` compares the two over both modes and at the bedrock.
+
 ## 1520. A far propeller's single-speed table is allowed 4 % at an off-design shaft speed (`kn-couple-lod`) (2026-12-25, a test's allowance, gate row W3)
 
 **What this is.** The statistical tier holds a screw as `K_T` and `K_Q` against the advance ratio alone (`compile/screw.rs`), read from the near blade's own elements at one shaft

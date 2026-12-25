@@ -79,7 +79,7 @@ impl GroundTyre {
         let size = self.tyre.size;
         let soft = soft(&size, Pascals::new(self.tyre.pressure));
         let law = found.sample.bekker.law;
-        let alone = soft.sink(&law, Newtons::new(self.bore), found.sample.bedrock_clearance).sinkage;
+        let alone = soft.sinkage(&law, Newtons::new(self.bore), found.sample.bedrock_clearance);
         deeper(depth, (alone, found.sample.slip_sinkage_k, size.free.value()), self.slipping(world, found))
     }
 

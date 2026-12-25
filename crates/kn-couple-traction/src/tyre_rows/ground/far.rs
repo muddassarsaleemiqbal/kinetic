@@ -2,7 +2,7 @@
 //! under its middle in place of its patch's sixteen, and nothing pressed into the ground.
 //!
 //! It stands where the same laws put it (Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §2.5.2): as deep as its load sinks it
-//! ([`SoftTyre::sink`]), on down where the soil gives way there ([`carried`]), and as deep again as its slip digs it
+//! ([`SoftTyre::sinkage`]), on down where the soil gives way there ([`carried`]), and as deep again as its slip digs it
 //! (`crate::dig`). The rows are the tyre's own, so it shears that soil, pays its compaction and is held by its rut's walls as it is
 //! near by, and goes from one to the other with its state. Its rut is only its own: how deep it stands goes with it, and it comes up out
 //! of what it dug as it rolls its patch's length on to fresh ground.
@@ -128,7 +128,7 @@ impl GroundTyre {
         (soft, load): (&SoftTyre, f64),
     ) -> f64 {
         let deepest = found.bedrock_clearance.value().min(self.tyre.size.free.value());
-        let sunk = soft.sink(&found.bekker.law, Newtons::new(load), Meters::new(deepest)).sinkage.value();
+        let sunk = soft.sinkage(&found.bekker.law, Newtons::new(load), Meters::new(deepest)).value();
         // The soil beside a tyre that deep is a surcharge its failure must lift, as it is in a rut it pressed (Das 2010, ch. 3).
         let (footing, shear) = (Footing::new(query.width, query.length), found.shear);
         let holds = |z: f64| {

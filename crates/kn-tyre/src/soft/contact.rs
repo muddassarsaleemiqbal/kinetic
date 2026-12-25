@@ -117,9 +117,8 @@ fn bisect(mut lo: f64, mut hi: f64, f: impl Fn(f64) -> f64) -> f64 {
 }
 
 impl SoftTyre {
-    /// How the tyre sits under `load` in soil `law`, no deeper than `floor` (the bedrock's clearance).
-    #[must_use]
-    pub fn sink(&self, law: &Bekker, load: Newtons, floor: Meters) -> Sunk {
+    /// How it sits under `load` in soil `law`, no deeper than `floor`, and how deep, with the pressure under its middle where it is rigid.
+    fn stands(&self, law: &Bekker, load: Newtons, floor: Meters) -> (Mode, f64, Pascals) {
         let (r, b, w) = (self.free.value().max(1e-6), self.tread, load.value().max(0.0));
         let deepest = floor.value().clamp(0.0, r);
         let n = law.n;
@@ -130,20 +129,37 @@ impl SoftTyre {
             deepest
         };
         let z_rigid = rigid.min(deepest);
+        let soil = law.pressure(b, Meters::new(z_rigid));
+        if soil <= self.ground || w <= 0.0 {
+            return (Mode::Rigid, z_rigid, soil);
+        }
+        (Mode::Elastic, law.sinkage(b, self.ground).value().min(deepest), self.ground)
+    }
+
+    /// How deep the tyre stands under `load` in soil `law`, no deeper than `floor` (the bedrock's clearance): [`Self::sink`]'s sinkage alone, which its
+    /// deflection has no part in.
+    #[must_use]
+    pub fn sinkage(&self, law: &Bekker, load: Newtons, floor: Meters) -> Meters {
+        Meters::new(self.stands(law, load, floor).1)
+    }
+
+    /// How the tyre sits under `load` in soil `law`, no deeper than `floor` (the bedrock's clearance).
+    #[must_use]
+    pub fn sink(&self, law: &Bekker, load: Newtons, floor: Meters) -> Sunk {
+        let (r, b, w) = (self.free.value().max(1e-6), self.tread, load.value().max(0.0));
         let pg = self.ground.value();
-        let soil = law.pressure(b, Meters::new(z_rigid)).value();
-        if soil <= pg || w <= 0.0 {
-            let xe = libm::sqrt((2.0 * r * z_rigid - z_rigid * z_rigid).max(0.0));
+        let (mode, z0, peak) = self.stands(law, load, floor);
+        if mode == Mode::Rigid {
+            let xe = libm::sqrt((2.0 * r * z0 - z0 * z0).max(0.0));
             return Sunk {
-                mode: Mode::Rigid,
-                sinkage: Meters::new(z_rigid),
+                mode,
+                sinkage: Meters::new(z0),
                 deflection: Meters::new(0.0),
                 entry: Meters::new(xe),
                 flat: Meters::new(0.0),
-                peak: Pascals::new(soil),
+                peak,
             };
         }
-        let z0 = law.sinkage(b, self.ground).value().min(deepest);
         // The flat at z₀ with the centre r₀ − δ above it: its half-length, and the arc ahead to the surface.
         let geometry = |d: f64| {
             let c = r - d;
@@ -159,12 +175,12 @@ impl SoftTyre {
         let d = bisect(0.0, r, |d| elastic_load(d) - w);
         let (_, xf, xe) = geometry(d);
         Sunk {
-            mode: Mode::Elastic,
+            mode,
             sinkage: Meters::new(z0),
             deflection: Meters::new(d),
             entry: Meters::new(xe),
             flat: Meters::new(xf),
-            peak: self.ground,
+            peak,
         }
     }
 }
