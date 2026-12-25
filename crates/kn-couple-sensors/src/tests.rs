@@ -90,6 +90,20 @@ fn a_pickup_counts_teeth_and_is_blind_at_a_crawl() {
     assert!((low - 5.0).abs() < 0.3 && reads.iter().any(|r| (r - 10.0).abs() < 1e-6), "{low}");
 }
 
+/// Rings of any count of teeth read a rolling wheel to the last digits, turn after turn. Taken from the wheel's angle, the
+/// tooth after the eleventh of sixteen was the eleventh again, for ever, and so with two rings in three past fifteen teeth.
+#[test]
+fn a_ring_of_any_teeth_is_counted_round() {
+    for teeth in 1..=200 {
+        let mut p = Pickup::active(teeth);
+        (0..240).for_each(|_| _ = p.step(20.0, 1.0 / 240.0));
+        for _ in 0..240 {
+            let read = p.step(20.0, 1.0 / 240.0);
+            assert!((read - 20.0).abs() < 1e-6, "{read} by {teeth} teeth");
+        }
+    }
+}
+
 /// Under an open sky a plain receiver is a metre or two off and its fixes a second apart agree within a few decimetres; a
 /// base station's corrections bring it to centimetres after 20 s; a roof over it takes the fix away, and it settles again.
 #[test]

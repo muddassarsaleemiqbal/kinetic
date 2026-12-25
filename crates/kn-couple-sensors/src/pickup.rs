@@ -14,8 +14,10 @@ pub struct Pickup {
     pub least: f64,
     /// Whether a tooth is broken off.
     pub broken: bool,
-    /// The wheel's angle within its turn, rad; the time since a tooth last passed, s; and its reading, rad/s.
-    angle: f64,
+    /// The teeth passed since the ring's first, and how far the wheel has turned past the last of them, rad; the time since
+    /// a tooth last passed, s; and its reading, rad/s.
+    passed: u32,
+    into: f64,
     waited: f64,
     speed: f64,
 }
@@ -24,7 +26,7 @@ impl Pickup {
     /// A coil on a magnet by a ring of `teeth`.
     #[must_use]
     pub const fn coil(teeth: u32) -> Self {
-        Self { teeth, least: 25.0, broken: false, angle: 0.0, waited: 0.0, speed: 0.0 }
+        Self { teeth, least: 25.0, broken: false, passed: 0, into: 0.0, waited: 0.0, speed: 0.0 }
     }
 
     /// A Hall or magnetoresistive one.
@@ -41,21 +43,19 @@ impl Pickup {
 
     /// Follows the wheel turning at `rate` over `dt` s.
     pub fn step(&mut self, rate: f64, dt: f64) -> f64 {
-        let turn = core::f64::consts::TAU;
-        let (gap, rate) = (turn / f64::from(self.teeth.max(1)), rate.abs());
+        let (gap, rate) = (core::f64::consts::TAU / f64::from(self.teeth.max(1)), rate.abs());
         let mut left = dt;
         // Tooth by tooth to the step's end; the first of the ring is the one that breaks.
         while rate > 0.0 && left > 0.0 {
-            let next = ((self.angle / gap).floor() + 1.0) * gap;
-            let time = (next - self.angle) / rate;
+            let time = (gap - self.into).max(0.0) / rate;
             if time > left {
                 break;
             }
             left -= time;
             self.waited += time;
-            let whole = next > turn - 0.5 * gap;
-            self.angle = if whole { 0.0 } else { next };
-            if whole && self.broken {
+            // Counted and not read off the angle, whose rounding can put it back before the tooth just passed for ever.
+            (self.passed, self.into) = ((self.passed + 1) % self.teeth.max(1), 0.0);
+            if self.passed == 0 && self.broken {
                 continue;
             }
             // One tooth's angle, however long the gap was.
@@ -63,7 +63,7 @@ impl Pickup {
             self.waited = 0.0;
         }
         self.waited += left;
-        self.angle += rate * left;
+        self.into += rate * left;
         // No tooth yet for longer than the last gap: it is no faster than that, and past its least it is lost.
         self.speed = self.speed.min(gap / self.waited.max(1e-9));
         if self.speed < self.least * gap {

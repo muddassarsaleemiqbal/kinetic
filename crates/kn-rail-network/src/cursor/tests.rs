@@ -65,6 +65,12 @@ fn a_trailing_wheel_runs_through_and_buffers_stop_it() {
     assert_eq!(net.switch(sw).map(|s| s.state), Some(SwitchState::Damaged));
     let (_, e) = at(0, 45.0, Heading::Up).roll(&net, m(10.0));
     assert_eq!(e, Some(Event::Split(sw)));
+    // Run through and at the buffer stop beyond in one roll: the switch is told of, the stop at the next roll.
+    let (mut net, sw) = yard();
+    let (c, e) = at(2, 5.0, Heading::Down).roll(&net, m(80.0));
+    assert!(near(c, at(0, 0.0, Heading::Down)) && e == Some(Event::RanThrough(sw)), "{c:?} {e:?}");
+    assert_eq!(c.roll(&net, m(1.0)).1, Some(Event::Buffer));
+    net.damage(sw);
     // A buffer stop.
     let (c, e) = at(0, 3.0, Heading::Down).roll(&net, m(10.0));
     assert!(near(c, at(0, 0.0, Heading::Down)) && e == Some(Event::Buffer));

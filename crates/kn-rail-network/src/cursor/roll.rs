@@ -42,8 +42,8 @@ pub struct Cursor {
 const CROSSINGS: u32 = 64;
 
 impl Cursor {
-    /// The cursor having rolled `distance` forwards (backwards when negative) on `network`, and what it met; a roll
-    /// that stops early stops at the end it met.
+    /// The cursor having rolled `distance` forwards (backwards when negative) on `network`, and what it met: the first
+    /// switch it ran through, or else what stopped it. A roll that stops early stops at the end it met.
     #[must_use]
     pub fn roll(self, network: &Network, distance: Meters) -> (Cursor, Option<Event>) {
         let (mut here, mut left) =
@@ -72,8 +72,9 @@ impl Cursor {
             };
             here.station = Meters::new(if end == End::Finish { length } else { 0.0 });
             let (next, met) = cross(network, EdgeEnd { edge: here.edge, end });
-            if met.is_some() {
-                event = met;
+            // A stop is met again at the next roll; a switch run through is told of once.
+            if !matches!(event, Some(Event::RanThrough(_))) {
+                event = met.or(event);
             }
             match next {
                 Some(entry) => here = entry,
