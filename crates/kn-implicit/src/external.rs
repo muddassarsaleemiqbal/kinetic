@@ -4,7 +4,7 @@
 
 use kn_math::DVec3;
 
-use crate::rows::{Joints, Rows, Unit};
+use crate::rows::{Few, Joints, Rows, Unit};
 use crate::solver::{Owner, Solver, moving};
 
 /// One side of an external row: what a force of one along the row puts there.
@@ -145,10 +145,10 @@ impl Solver {
         let mut groups = Vec::with_capacity(self.units.len());
         for (ui, unit) in self.units.iter_mut().enumerate() {
             let list = moving(&unit.named(&self.externals, &self.members, joints), &self.bodies);
-            unit.base = Rows::new(&list, unit.count());
+            unit.base = Few::new(&list);
             unit.group = (list.len() > 1).then_some(groups.len());
             if unit.group.is_some() {
-                groups.push((unit.base.clone(), Owner::External(ui)));
+                groups.push((Rows::new(&list, unit.count()), Owner::External(ui)));
             }
         }
         groups

@@ -5,6 +5,7 @@
 //! is computed on.
 
 use kn_units::{Kelvin, KilogramsPerCubicMeter};
+use rayon::prelude::*;
 
 use super::ring::count;
 use super::step::{Around, advance};
@@ -14,6 +15,8 @@ use super::{Archetype, Blows, Ring, Route, Soft, StatAgent};
 const GROUPS: u64 = 24;
 /// The master clock's rate, Hz.
 pub(super) const RATE: f64 = 240.0;
+/// Vehicles stepped per task on the thread pool: one takes a microsecond or two.
+const TASK: usize = 32;
 /// The longest step a skipped vehicle's own dynamics take, s.
 const SKIP_INNER: f64 = 0.5;
 
@@ -33,7 +36,14 @@ pub struct StatWorld {
     place: Vec<usize>,
     /// Which vehicles are near: simulated as whole vehicles by the caller, each keeping its place in its lane.
     near: Vec<bool>,
+    /// The vehicles that step on each of the clock's ticks, by their index: a tick looks at its own alone.
+    groups: [Vec<usize>; 24],
     next: Vec<(usize, StatAgent)>,
+}
+
+/// The tick of the clock's round that vehicle or tick `n` falls on.
+fn group(n: u64) -> usize {
+    usize::try_from(n % GROUPS).unwrap_or(0)
 }
 
 impl StatWorld {
@@ -49,6 +59,7 @@ impl StatWorld {
             lanes: Vec::new(),
             place: Vec::new(),
             near: Vec::new(),
+            groups: core::array::from_fn(|_| Vec::new()),
             next: Vec::new(),
         }
     }
@@ -115,6 +126,9 @@ impl StatWorld {
         let index = self.agents.len();
         let at = kn_units::Meters::new(self.route(agent.lane).ring.wrap(agent.at.value()));
         self.agents.push(StatAgent { at, ..agent });
+        if let Some(g) = self.groups.get_mut(group(u64::from(agent.id))) {
+            g.push(index);
+        }
         let agents = &self.agents;
         let at = |k: usize| agents.get(k).map_or(0.0, |a| a.at.value());
         let order = self.lanes.get_mut(lane)?;
@@ -149,7 +163,7 @@ impl StatWorld {
         let at = kn_units::Meters::new(self.route(agent.lane).ring.wrap(agent.at.value()));
         match self.agents.get_mut(k) {
             Some(a) if a.archetype == agent.archetype && a.lane == agent.lane => {
-                *a = StatAgent { at, ..agent };
+                *a = StatAgent { at, id: a.id, ..agent };
                 true
             }
             _ => false,
@@ -164,16 +178,20 @@ impl StatWorld {
 
     /// Steps the vehicles whose phase falls on master tick `now`, each over the ticks since it last stepped.
     pub fn tick(&mut self, now: u64) {
-        let phase = now % GROUPS;
-        self.next.clear();
-        for (k, a) in self.agents.iter().enumerate() {
-            if u64::from(a.id) % GROUPS == phase && now > a.last && !self.is_near(k) {
-                let h = count(usize::try_from(now - a.last).unwrap_or(usize::MAX)) / RATE;
-                if let Some(b) = self.stepped(k, h) {
-                    self.next.push((k, StatAgent { last: now, ..b }));
-                }
+        let mut next = core::mem::take(&mut self.next);
+        next.clear();
+        // Each from the state before the tick, so side by side.
+        let one = |&k: &usize| {
+            let last = self.agents.get(k)?.last;
+            if now <= last || self.is_near(k) {
+                return None;
             }
-        }
+            let h = count(usize::try_from(now - last).unwrap_or(usize::MAX)) / RATE;
+            Some((k, StatAgent { last: now, ..self.stepped(k, h)? }))
+        };
+        let due = self.groups.get(group(now)).map_or(&[][..], Vec::as_slice);
+        next.par_extend(due.par_iter().with_min_len(TASK).filter_map(one));
+        self.next = next;
         self.write();
     }
 

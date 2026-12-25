@@ -4,7 +4,7 @@ use libm::sqrt;
 use rayon::prelude::*;
 
 use super::sheet::row;
-use super::soil::{Erodible, KINDS, Moved, Over, splashed, splashes};
+use super::soil::{Erodible, KINDS, Moved, Over, reach, splashed};
 use super::wide::LANES;
 use super::window::{FILM, Ground, NM, Runoff, Top};
 
@@ -22,6 +22,8 @@ struct Wet {
     v: [f64; 2],
     fed: f64,
     rain: f64,
+    /// How deep that reaches, m.
+    reach: f64,
     /// Whether its soil may be loosened: water ran on it as the tick began, or films loosen soil too.
     ran: bool,
 }
@@ -48,8 +50,11 @@ impl Runoff {
         let bed = Bed { ground, size: self.size, dt, cell: self.cell, tick: self.tick };
         let nx = self.size[0].max(1);
         let (water, moving, fed) = (&self.water, &self.moving, &self.fed);
+        let slow = Over::slow(ground.least, ground.roughness);
         let one = |(z, (load, owed)): (usize, Soils<'_>)| {
             let (mut moved, mut muddy, ran) = (Vec::new(), false, ran(z));
+            // The rain is much the same from cell to cell, and how deep it reaches takes a power.
+            let mut falls = (0.0, 0.0);
             let row = row(water, z, nx).iter().zip(row(moving, z, nx)).zip(row(fed, z, nx));
             for (x, ((((&nm, &v), &fed), load), owed)) in row.zip(load).zip(owed).enumerate() {
                 let i = z * nx + x;
@@ -68,7 +73,15 @@ impl Runoff {
                     continue;
                 }
                 let rain = ground.rain.get(i).copied().unwrap_or(0.0);
-                bed.settle(i, Wet { nm, v, fed, rain, ran }, (load, owed), &mut moved);
+                if rain != falls.0 {
+                    falls = (rain, reach(rain));
+                }
+                let reach = falls.1;
+                if clear && nm > FILM && f64::from(nm) / NM >= reach && v[0] * v[0] + v[1] * v[1] < slow {
+                    // Clear water too slow to cut and too deep for the rain to loosen anything under.
+                    continue;
+                }
+                bed.settle(i, Wet { nm, v, fed, rain, reach, ran }, (load, owed), &mut moved);
                 muddy |= load.iter().any(|&t| t > 0);
             }
             (moved, muddy)
@@ -86,7 +99,7 @@ impl Bed<'_> {
     fn settle(
         &self,
         i: usize,
-        Wet { nm, v: [u, v], fed, rain, ran }: Wet,
+        Wet { nm, v: [u, v], fed, rain, reach, ran }: Wet,
         (load, owed): (&mut [u32; KINDS], &mut [f64; KINDS]),
         moved: &mut Vec<Moved>,
     ) {
@@ -95,12 +108,12 @@ impl Bed<'_> {
         let over = Over::of(f64::from(nm) / NM, sqrt(u * u + v * v), ground.roughness);
         let density = if nm > 0 { held / (over.h * area) } else { f64::MAX };
         // The soil is asked for only where something may loosen it: most water stands, or runs too slowly to.
-        let splashes = splashes(rain, over.h);
+        let splashes = over.h < reach;
         let cuts = over.shear > ground.least && over.takes(density);
         let top = if ran && (splashes || cuts) { (ground.soils)(i, cuts) } else { None };
         let splash = if splashes {
             let of = top.and_then(|t| ground.kinds.get(t.kind)).copied().unwrap_or_default();
-            splashed(of, (rain, self.slope(i), over.h))
+            splashed(of, (rain, self.slope(i), over.h / reach))
         } else {
             0.0
         };

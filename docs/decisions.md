@@ -36207,3 +36207,17 @@ made to work over what has moved rather than over all that is awake.
 **Found.** On four cores, main at df685302 against it, 360 frames: G-collapse 419 to 266 ms a frame, its worst 1,163 to 766, the same hash. A-machine, B-pickups and F-everything are the same within the noise (medians of five runs each in turn, 0.94 to 0.98).
 
 **Tests.** `the_smaller_pool_has_four_threads_at_least`, `people_standing_apart_step_on_every_thread`.
+## 1326. Rain water, the choice of detail and the rows of brakes and tyres: the same answers for less (speed list S30, S43) (2026-12-25)
+
+**Question.** After §1313 the surface water was still the largest single part of G1's frame, and in the town choosing each entity's tier took a tenth of the work. What of it buys nothing?
+
+**Decided.** Each of these gives the same result to the last bit.
+- **Clear water too slow to cut is not asked what it cuts.** The bed's shear is `ρ g n² U² / h^(1/3)`, so over water of any depth that runs (over a millimetre) there is a speed under which no soil of the ground gives way. Clear water slower than that, and deeper than the rain's drops reach, is left out before its shear is worked out; how deep the drops reach takes a power, and is found once for as long as the rain is the same from cell to cell.
+- **A row of cells none of which is asked for more than it holds shares nothing out.** That is nearly every row at every step; it is known from the sum already made (`push.rs`, `add_up`).
+- **An entity's inputs are looked up once an evaluation** (`kn-lod-manager`). The plan searched the whole list for each entity, twice, so 1,000 cost a hundred times what 100 did. The inputs are copied and sorted only where they do not come sorted, the distance's root is taken in 64 bits where it fits, and an entity's priority with the player looking at it is worked out only for one with something built to let go.
+- **A brake's, clutch's or tyre's rows carry two rows' room, not six** (`kn-implicit` `rows/external.rs`, `Few`): 850 bytes for 2,000, cleared, filled and read at every step.
+- **Far traffic's steps go side by side** (`kn-lod-systems` `stat/world.rs`): each reads the state before the tick and is written after it, as the module's note has always said, and now they are shared out, 32 vehicles a task. A tick looks at its own twenty-fourth of the vehicles, kept in a list, not at all of them for whose turn it is.
+
+**Measured.** (cloud Xeon 2.8 GHz, 4 threads, five runs of each in turn, 60 frames after 60, medians, with §1327.) G1's surface water 14.1 to 10.8 ms a frame, its level of detail 1.31 to 0.41 (the budget is 0.3), the whole frame 61.0 to 56.6; by these alone L1 went from 10.1 to 8.8. On one thread G1's 24 frames take 5.4 % fewer instructions, the plan 11 million for 175. The smaller rows changed no scene's time that could be told (M1 126.9 to 126.6, B 18.0 to 17.8).
+
+**Tests.** The crates' own, which ask for the same numbers as before; the scenes' hashes are the same.

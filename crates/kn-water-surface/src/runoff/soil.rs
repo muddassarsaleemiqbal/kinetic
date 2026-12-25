@@ -46,20 +46,19 @@ fn drop(rain: f64) -> f64 {
     3.67 / 4.1 * libm::pow(rain * 3.6e6, 0.21) * 1e-3
 }
 
-/// Whether raindrops in rain of `rain` m/s reach the bed through water `deep` m deep.
-pub(super) fn splashes(rain: f64, deep: f64) -> bool {
-    // Water a decimetre deep is past any rain's three diameters, so the power is not asked for.
-    rain > 0.0 && deep < 0.1 && deep < 3.0 * drop(rain)
+/// How deep raindrops in rain of `rain` m/s reach, m: three of their diameters, and no deeper than a decimetre, which no rain's are.
+pub(super) fn reach(rain: f64) -> f64 {
+    if rain > 0.0 { (3.0 * drop(rain)).min(0.1) } else { 0.0 }
 }
 
-/// The soil raindrops keep hanging in water `deep` m deep over `soil`, on a slope whose angle's sine is `slope`, in rain of
-/// `rain` m/s: kg a m³.
-pub(super) fn splashed(soil: Erodible, (rain, slope, deep): (f64, f64, f64)) -> f64 {
+/// The soil raindrops keep hanging in water that is `share` as deep as they [`reach`] over `soil`, on a slope whose angle's sine is
+/// `slope`, in rain of `rain` m/s: kg a m³.
+pub(super) fn splashed(soil: Erodible, (rain, slope, share): (f64, f64, f64)) -> f64 {
     if rain <= 0.0 {
         return 0.0;
     }
     let steep = 1.05 - 0.85 * libm::exp(-4.0 * slope);
-    soil.drops * rain * steep * (1.0 - deep / (3.0 * drop(rain))).max(0.0)
+    soil.drops * rain * steep * (1.0 - share).max(0.0)
 }
 
 /// A grain's fall speed in still water, m/s, for its diameter in m and its material's density in kg/m³ (Ferguson &
@@ -106,6 +105,13 @@ impl Over {
         let q = h * speed;
         let holds = if q <= 0.0 { 0.0 } else { TRANSPORT * shear * libm::sqrt(shear) / q };
         Self { h, shear, holds }
+    }
+
+    /// The speed, squared, under which water of any depth that runs shears a bed of roughness `n` by less than `least` Pa, by the
+    /// thinnest of it, a millimetre.
+    pub(super) fn slow(least: f64, n: f64) -> f64 {
+        let by_speed = WATER * super::flow::G * n * n / 0.0999;
+        if by_speed > 0.0 { least / by_speed } else { 0.0 }
     }
 
     /// Whether it can take up more soil than the `load` kg a m³ it carries.

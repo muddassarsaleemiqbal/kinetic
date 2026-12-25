@@ -20,25 +20,11 @@ pub struct Seen {
 /// 1.0 in Q10.
 const ONE: u128 = 1024;
 
-/// The integer square root, the largest `r` with `r² ≤ n` (bit by bit, exact).
+/// The integer square root, the largest `r` with `r² ≤ n`.
 #[must_use]
 pub fn isqrt(n: u128) -> u128 {
-    let mut root = 0u128;
-    let mut bit = 1u128 << 126;
-    while bit > n {
-        bit >>= 2;
-    }
-    let mut rest = n;
-    while bit != 0 {
-        if rest >= root + bit {
-            rest -= root + bit;
-            root = (root >> 1) + bit;
-        } else {
-            root >>= 1;
-        }
-        bit >>= 2;
-    }
-    root
+    // Two things in one world are near enough for half the bits, which divide many times faster.
+    u64::try_from(n).map_or_else(|_| n.isqrt(), |n| n.isqrt().into())
 }
 
 /// The distance between two points, mm, exact to the millimetre below.
@@ -69,6 +55,10 @@ pub fn priority(anchor: [i64; 3], seen: &Seen) -> u32 {
     let d = distance(anchor, seen.position);
     let [vis, size, work, approaching] = weights(seen);
     let product = (vis * size * work * approaching).max(1);
-    let score = d.saturating_mul(ONE * ONE * ONE * ONE) / product;
+    let over = d.saturating_mul(ONE * ONE * ONE * ONE);
+    let score = match (u64::try_from(over), u64::try_from(product)) {
+        (Ok(over), Ok(product)) => (over / product).into(),
+        _ => over / product,
+    };
     u32::try_from(score).unwrap_or(u32::MAX)
 }

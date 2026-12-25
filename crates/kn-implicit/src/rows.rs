@@ -10,7 +10,7 @@ mod stand;
 
 pub(crate) use contact::{Contact, State, Surface, find_contacts, rims};
 pub(crate) use coupling::coupling_rows;
-pub(crate) use external::{Joints, Unit};
+pub(crate) use external::{Few, Joints, Unit};
 pub(crate) use joint::{Frames, Joint, joint_rows};
 pub(crate) use stand::Stand;
 

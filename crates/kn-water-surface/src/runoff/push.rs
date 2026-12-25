@@ -77,14 +77,18 @@ pub(super) fn gives(asks: &Round<'_, Asks>, i: usize) -> [f64x4; 4] {
     [less(back(west.x, own.x)), less(north.z), own.x.fast_max(none), own.z.fast_max(none)]
 }
 
-/// Fills `out` with what `asks` take from each of a row's cells, those `on`.
-pub(super) fn add_up(out: &mut [f64x4], on: &[u64], asks: &Round<'_, Asks>) {
+/// Fills `out` with what `asks` take from each of a row's `cells`, those `on`; whether that is more than one of them holds.
+pub(super) fn add_up(out: &mut [f64x4], (cells, on): (&[Cells], &[u64]), asks: &Round<'_, Asks>) -> bool {
+    let mut over = f64x4::ZERO;
     for i in blocks(on) {
         let [west, north, east, south] = gives(asks, i);
+        let all = west + north + east + south;
+        over |= all.simd_gt(block(cells, i).nm);
         if let Some(out) = out.get_mut(i) {
-            *out = west + north + east + south;
+            *out = all;
         }
     }
+    over.any()
 }
 
 /// Cuts what the far faces of a row's cells take, in `asks`, to the share of what their givers hold, rounded down: `cells`

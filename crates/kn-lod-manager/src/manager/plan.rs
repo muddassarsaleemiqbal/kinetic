@@ -11,13 +11,14 @@ impl Manager {
     /// The plan for this evaluation, with `inputs` sorted by entity.
     pub(super) fn plan(&self, tick: u64, anchor: [i64; 3], inputs: &[(SimEntityId, Inputs)]) -> Plan {
         let (mut prefetch, mut evicted) = (Vec::new(), Vec::new());
-        let mut slots: Vec<Slot> = Vec::new();
+        let mut slots: Vec<Slot> = Vec::with_capacity(self.entries.len());
         for (index, e) in self.entries.iter().enumerate() {
             let Ok(at) = inputs.binary_search_by_key(&e.id, |(id, _)| *id) else { continue };
             let Some((_, i)) = inputs.get(at) else { continue };
             let p = priority(anchor, &i.seen);
             slots.push(Slot {
                 index,
+                input: at,
                 priority: p,
                 pinned: false,
                 route: i.route,
@@ -31,7 +32,7 @@ impl Manager {
             .enumerate()
             .filter_map(|(k, s)| {
                 let e = self.entries.get(s.index)?;
-                let (_, i) = inputs.iter().find(|(id, _)| *id == e.id)?;
+                let (_, i) = inputs.get(s.input)?;
                 i.pins.any().then_some((s.priority, e.id, k))
             })
             .collect();
@@ -43,7 +44,7 @@ impl Manager {
         }
         for s in &mut slots {
             let Some(e) = self.entries.get(s.index) else { continue };
-            let Some((_, i)) = inputs.iter().find(|(id, _)| *id == e.id) else { continue };
+            let Some((_, i)) = inputs.get(s.input) else { continue };
             (s.to, s.urgency) = self.propose(e, s, i, tick);
             let ready = if e.prepared <= SimLod::Reduced { SimLod::Full } else { e.prepared };
             if s.urgency != Urgency::Now && s.to < e.current && needs_prep(e.current, s.to) {
@@ -65,11 +66,11 @@ impl Manager {
             }
             // What was built for it as it came near, and it went by. A look away lets nothing go.
             let built = e.prepared.max(SimLod::Reduced);
-            let looked_at = priority(anchor, &Seen { in_frustum: true, ..i.seen });
+            let looked_at = || priority(anchor, &Seen { in_frustum: true, ..i.seen });
             if !s.pinned
                 && e.current != SimLod::Asleep
                 && built < e.current
-                && EDGES.get(built.index()).is_some_and(|&edge| looked_at > evict_edge(edge))
+                && EDGES.get(built.index()).is_some_and(|&edge| looked_at() > evict_edge(edge))
             {
                 evicted.push(e.id);
             }
@@ -125,14 +126,15 @@ impl Manager {
         let cost = |s: &Slot, tier: SimLod| self.entries.get(s.index).map_or(WorkUnits(0), |e| e.costs.at(tier));
         let current = |s: &Slot| self.entries.get(s.index).map_or(s.to, |e| e.current);
         let mut total = WorkUnits(0);
-        let mut order: Vec<usize> = (0..slots.len()).collect();
-        order.sort_by_key(|&k| slots.get(k).map(|s| (s.priority, self.entries.get(s.index).map(|e| e.id))));
+        // The nearest first; of two as near, the one of the lower id, as the slots stand by id.
+        let mut order: Vec<(u32, usize)> = slots.iter().enumerate().map(|(k, s)| (s.priority, k)).collect();
+        order.sort_unstable();
         for s in slots.iter() {
             let held = if s.to < current(s) && !s.pinned && s.urgency != Urgency::Now { current(s) } else { s.to };
             total += cost(s, held);
         }
         let fill = WorkUnits(self.budget.0 / 100 * PROMOTION_FILL);
-        for &k in &order {
+        for &(_, k) in &order {
             let Some(s) = slots.get_mut(k) else { continue };
             let now = current(s);
             if s.to >= now || s.pinned || s.urgency == Urgency::Now {
@@ -148,7 +150,7 @@ impl Manager {
         for (from, to) in
             [(SimLod::Full, SimLod::Reduced), (SimLod::Reduced, SimLod::Lumped), (SimLod::Lumped, SimLod::Statistical)]
         {
-            for &k in order.iter().rev() {
+            for &(_, k) in order.iter().rev() {
                 if total <= self.budget {
                     return;
                 }

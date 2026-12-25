@@ -23,7 +23,7 @@
 use kn_math::{DVec3, det};
 
 use super::stand::Stand;
-use super::{OFF, Rows, dot6};
+use super::{BODIES, OFF, Rows, dot6};
 use crate::body::{Body, Light, Member};
 use crate::external::{External, Given, Law, Side};
 use crate::model::Kind;
@@ -35,12 +35,39 @@ const CALM: f64 = 0.01;
 /// Its velocities, by body.
 type Velocities<'a> = &'a [(DVec3, DVec3)];
 
+/// A unit's rows on the bodies they move: two rows at the most, where a whole [`Rows`] has room for six and three quarters of a unit was
+/// that, unused, and cleared and carried about at every step.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Few {
+    /// The bodies, static ones left out, and how many.
+    pub(crate) bodies: [usize; BODIES],
+    pub(crate) nb: usize,
+    /// Each row on each body: linear then angular, world.
+    pub(crate) jac: [[[f64; 6]; BODIES]; 2],
+}
+
+impl Few {
+    /// Empty rows over `list`.
+    pub(crate) fn new(list: &[usize]) -> Self {
+        let mut bodies = [0; BODIES];
+        bodies.iter_mut().zip(list).for_each(|(slot, &i)| *slot = i);
+        Self { bodies, nb: list.len().min(BODIES), jac: [[[0.0; 6]; BODIES]; 2] }
+    }
+
+    /// Adds `lin, ang` to row `r` on body `i` (nothing for a body it does not move).
+    fn add(&mut self, r: usize, i: usize, lin: DVec3, ang: DVec3) {
+        let Some(slot) = self.bodies.iter().take(self.nb).position(|&b| b == i) else { return };
+        let more = [lin.x, lin.y, lin.z, ang.x, ang.y, ang.z];
+        self.jac[r][slot].iter_mut().zip(more).for_each(|(j, more)| *j += more);
+    }
+}
+
 /// A unit, a row or a pair, as the system takes it.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Unit {
     pub(crate) on: Stand,
     /// Its rows on the bodies they move, at this step's start.
-    pub(crate) base: Rows,
+    pub(crate) base: Few,
     /// Its row group, where it joins more than one body.
     pub(crate) group: Option<usize>,
 }
@@ -56,8 +83,7 @@ impl Unit {
         // Room for all at once: each is some hundreds of bytes, and a growing list would carry them along.
         let mut all = Vec::with_capacity(rows.len());
         all.extend(Stand::all(rows.len(), |i| rows.get(i)?.partner).map(|on| {
-            let base = Rows::new(&[], on.n);
-            Self { on, base, group: None }
+            Self { on, base: Few::new(&[]), group: None }
         }));
         all
     }
@@ -90,7 +116,9 @@ impl Unit {
         (bodies, members, light): (&[Body], &[Member], &[Light]),
         (joints, frames): (Joints<'_>, &[Frames]),
     ) {
-        self.base.clear();
+        for row in self.base.jac.iter_mut().take(self.on.n) {
+            row.iter_mut().take(self.base.nb).for_each(|j| *j = [0.0; 6]);
+        }
         for r in 0..self.on.n {
             let Some(e) = externals.get(self.on.rows[r]) else { continue };
             for side in e.sides.iter().flatten() {

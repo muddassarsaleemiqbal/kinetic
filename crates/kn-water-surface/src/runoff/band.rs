@@ -8,7 +8,7 @@ use wide::f64x4;
 use super::faces::{Asks, Ends, Faces, Row, Slopes, asks, faces, slopes};
 use super::pour::{Laden, Sent};
 use super::push::{Round, Step, add_up, lean, over, settle, share};
-use super::ring::Ring;
+use super::ring::{KEPT, Ring};
 use super::sheet::{Sheet, Water};
 use super::window::Edges;
 
@@ -28,6 +28,8 @@ pub(super) struct Rings {
     /// The whole nanometres through the faces, and how much each cell is asked for by them.
     asks: Ring<Asks>,
     asked: Ring<f64x4>,
+    /// Whether some cell of each row kept is asked for more than it holds.
+    over: [bool; KEPT],
 }
 
 impl Rings {
@@ -41,6 +43,7 @@ impl Rings {
             mean: Ring::new(wide),
             asks: Ring::new(wide),
             asked: Ring::new(wide),
+            over: [false; KEPT],
         }
     }
 }
@@ -83,7 +86,10 @@ impl Band<'_> {
             self.second(rings, lead, from);
             let Some(r) = lead.checked_sub(LEAD).filter(|r| r + 1 >= from) else { continue };
             let cells = [self.sheet.row(r), self.sheet.row(r + 1)];
-            share(rings.asks.kept(r), cells, [rings.asked.row(r), rings.asked.row(r + 1)]);
+            // Few rows are asked for more than they hold.
+            if [r, r + 1].into_iter().any(|r| rings.over.get(r % KEPT).is_some_and(|&over| over)) {
+                share(rings.asks.kept(r), cells, [rings.asked.row(r), rings.asked.row(r + 1)]);
+            }
             if r < from {
                 continue;
             }
@@ -131,7 +137,10 @@ impl Band<'_> {
         faces(rings.mean.fresh(r, filled), &self.rows(round(&rings.then, r), &rings.again, r), on, ends, first);
         asks(rings.asks.fresh(r, filled), rings.mean.row(r), on, ends, self.step.r);
         let round = Round { own: rings.asks.row(r), before: rings.asks.row(before(r)) };
-        add_up(rings.asked.fresh(r, on.0), on.0, &round);
+        let over = add_up(rings.asked.fresh(r, on.0), (self.sheet.row(r), on.0), &round);
+        if let Some(of_row) = rings.over.get_mut(r % KEPT) {
+            *of_row = over;
+        }
     }
 
     /// Pours row `r`'s water into its `own` cells.

@@ -114,9 +114,13 @@ impl Manager {
     /// One 60 Hz evaluation at master tick `tick`, the player at `anchor` (mm), with each entity's inputs in any
     /// order (an entity given none is left where it is). Applies and gives the changes the frame allows.
     pub fn evaluate(&mut self, tick: u64, anchor: [i64; 3], inputs: &[(SimEntityId, Inputs)]) -> Evaluation {
-        let mut inputs = inputs.to_vec();
-        inputs.sort_by_key(|(id, _)| *id);
-        let plan = self.plan(tick, anchor, &inputs);
+        let plan = if inputs.is_sorted_by_key(|(id, _)| *id) {
+            self.plan(tick, anchor, inputs)
+        } else {
+            let mut inputs = inputs.to_vec();
+            inputs.sort_by_key(|(id, _)| *id);
+            self.plan(tick, anchor, &inputs)
+        };
         let mut out = Evaluation { prefetch: plan.prefetch, evicted: plan.evicted, ..Evaluation::default() };
         for e in self.entries.iter_mut().filter(|e| out.evicted.binary_search(&e.id).is_ok()) {
             e.prepared = e.current;
@@ -150,6 +154,8 @@ struct Plan {
 #[derive(Clone, Copy)]
 struct Slot {
     index: usize,
+    /// Its place among the inputs.
+    input: usize,
     priority: u32,
     pinned: bool,
     route: bool,

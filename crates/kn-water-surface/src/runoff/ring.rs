@@ -5,7 +5,7 @@ use super::sheet::{blocks, row};
 use super::wide::LANES;
 
 /// The rows kept.
-const KEPT: usize = 4;
+pub(super) const KEPT: usize = 4;
 
 /// Rows of blocks of cells by their place in the window.
 #[derive(Clone, Debug)]
