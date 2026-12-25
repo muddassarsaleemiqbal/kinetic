@@ -6,7 +6,7 @@ use std::time::Instant;
 use kn_couple_lod::TieredSpot;
 use kn_fatigue::{Detail, HotSpot};
 use kn_lod_core::SimLod;
-use kn_lod_mech::Locker;
+use kn_lod_mech::{Locker, Pace};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyDesc, BodyId, Material, Pose, Settings, Shape, World};
 use kn_units::{NewtonMeters, Pascals, Seconds};
@@ -28,8 +28,11 @@ const FLOOR: f64 = 60.0;
 const SHIFT: u64 = 40 * 240;
 /// Until its jacks are down, s (its operator's start), no crane is parked.
 const SET_UP: f64 = 6.5;
-/// Steps between looks at its joints: 60 Hz.
+/// Ticks between looks at its joints: 60 Hz.
 const EVERY: u64 = 4;
+/// Ticks between its steps while no gauge is on it: 120 Hz. Over a 45 s lift its boom's tip then stays within 0.14 m of where it is
+/// at 240. At 60 it is no further off, but its oil peaks 1.6 times as high and the weld at its boom's foot is counted 4.6 times as tired.
+const SLOW: u32 = 2;
 /// The stress at its boom foot's weld for each pascal in its lift cylinder: 120 MPa at 20 MPa of oil (an estimate); and the weld's category, Pa.
 const FOOT: f64 = 6.0;
 const WELD: Pascals = Pascals::new(71e6);
@@ -56,6 +59,8 @@ pub(super) struct Crane {
     /// Its boom foot's weld, counted in whichever tier it is.
     pub(super) foot: TieredSpot,
     joints: usize,
+    /// Its own clock: with a gauge on it, it is stepped on every tick.
+    pub(super) pace: Pace,
 }
 
 impl Crane {
@@ -77,7 +82,8 @@ impl Crane {
         let locker = Locker::new(&joints);
         let foot = TieredSpot::new(HotSpot::new(Detail::welded(WELD)));
         let joints = joints.len();
-        Some(Self { island, machine, locks, locker, movers, k, gauged: false, parked: false, foot, joints })
+        let pace = Pace::new(u64::from(k), 0);
+        Some(Self { island, machine, locks, locker, movers, k, gauged: false, parked: false, foot, joints, pace })
     }
 
     /// Whether it is lifting now, not parked.
@@ -85,12 +91,19 @@ impl Crane {
         !self.parked
     }
 
-    /// One step, the site's `steps`: its operator, its world and its oil; and the time its locks took, s.
+    /// The site's step from tick `steps` on, where one of its own falls due at its end: its operator, its world and its oil;
+    /// and the time its locks took, s.
     pub(super) fn step(&mut self, steps: u64) -> f64 {
-        let t = time_of(steps, DT_COUPLED);
-        let looks = steps.is_multiple_of(EVERY);
+        self.pace.every(if self.gauged { 1 } else { SLOW });
+        let from = self.pace.at();
+        let now = steps + 1;
+        let Some(h) = self.pace.due(now) else { return 0.0 };
+        self.island.set_step(h.value());
+        let t = time_of(from, DT_COUPLED);
+        // Whether a look falls due in it.
+        let looks = now.div_ceil(EVERY) > from.div_ceil(EVERY);
         // Odd ones work the first shift.
-        let parked = t >= SET_UP && (u64::from(self.k) + steps / SHIFT).is_multiple_of(2);
+        let parked = t >= SET_UP && (u64::from(self.k) + from / SHIFT).is_multiple_of(2);
         let mut standing = Standing { island: &mut self.island, locks: &mut self.locks };
         if looks && parked != self.parked {
             for &(shaft, torque) in self.machine.brakes() {

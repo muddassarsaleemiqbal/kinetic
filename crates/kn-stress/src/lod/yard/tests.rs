@@ -35,6 +35,32 @@ fn a_parked_crane_locks_and_a_gauge_reads_it_live() {
     assert_eq!((crane.faults(), crane.solve_faults()), (0, (0, 0)));
 }
 
+/// A crane nobody measures steps half as often as one with a gauge on it, and lifts, slews and lowers its load beside it for 20 s: its
+/// boom's tip stays within 0.15 m of the other's, 14 m up a 60 m boom, and its lift cylinder's mean pressure within 0.4 MPa of up to 6.
+#[test]
+fn a_far_crane_works_as_its_gauged_twin() {
+    let [mut near, mut far] = [Crane::new(1).unwrap(), Crane::new(1).unwrap()];
+    near.gauged = true;
+    let tip = |c: &Crane| c.movers().map(|m| m.2.position).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+    let mut oil = [0.0; 2];
+    for s in 0..20 * 240 {
+        rayon::join(|| near.step(s), || far.step(s));
+        // The oil over the half second before, for a valve's jolt falls some steps earlier in one than in the other.
+        if s % 600 >= 480 {
+            for (sum, crane) in oil.iter_mut().zip([&near, &far]) {
+                *sum += crane.lift_pressure() / 120.0;
+            }
+        }
+        if s % 600 == 599 {
+            let apart = (tip(&near) - tip(&far)).length();
+            println!("{} s: tips {apart:.3} m apart, {oil:.3?} Pa", (s + 1) / 240);
+            assert!(apart < 0.15 && (oil[0] - oil[1]).abs() < 4e5, "{apart} m, {oil:?} Pa");
+            oil = [0.0; 2];
+        }
+    }
+    assert_eq!((far.faults(), far.solve_faults()), (0, (0, 0)));
+}
+
 /// Three seconds of the site's ground: the excavator digs its trench and the dozer pushes its heap with every tick of
 /// soil accounted for, the hauler covers its 15 m of road within a tenth, the two sets hold their bus at 50 Hz within
 /// 2 %, and nothing faults.

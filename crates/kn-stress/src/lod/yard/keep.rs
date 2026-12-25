@@ -2,7 +2,7 @@
 
 use kn_lod_core::{SimEntityId, SimLod};
 use kn_lod_manager::Kept;
-use kn_lod_mech::Locker;
+use kn_lod_mech::{Locker, Pace};
 
 use super::Yard;
 use super::locks::Locks;
@@ -10,8 +10,9 @@ use crate::implicit::scene::SavedIsland;
 use crate::save::Whole;
 use crate::save::part::{read, same, write};
 
-/// A crane's save: its bodies and its oil, its locks and their watch, whether a gauge is on it and whether it is parked, and its boom foot's count.
-type KeptCrane = (SavedIsland, Locks, Locker, bool, bool, kn_couple_lod::TieredSpot);
+/// A crane's save: its bodies and its oil, its locks and their watch, whether a gauge is on it, whether it is parked and its clock, and
+/// its boom foot's count.
+type KeptCrane = (SavedIsland, Locks, Locker, (bool, bool, Pace), kn_couple_lod::TieredSpot);
 /// The site's: its cranes, the ground's world and works, the sets, the manager's entities, its changes and the steps, and who watches.
 type KeptYard = (Vec<KeptCrane>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<(u64, usize, u64, usize)>, [u64; 2], Watched);
 /// Who watches it: the camera set down on it and the flow view.
@@ -28,7 +29,7 @@ impl Whole for Yard {
 
     fn save(&self) -> Result<Vec<u8>, String> {
         let crane = |c: &super::Crane| {
-            Ok((c.island.saved()?, c.locks.clone(), c.locker.clone(), c.gauged, c.parked, c.foot.clone()))
+            Ok((c.island.saved()?, c.locks.clone(), c.locker.clone(), (c.gauged, c.parked, c.pace), c.foot.clone()))
         };
         let cranes = self.cranes.iter().map(crane).collect::<Result<Vec<KeptCrane>, String>>()?;
         let world = self.world.save().map_err(|e| format!("saving the site's ground's world: {e}"))?;
@@ -44,9 +45,10 @@ impl Whole for Yard {
             read(bytes, "the construction site")?;
         let tier = |i: usize| SimLod::ALL.get(i).copied().ok_or("no such tier");
         same("the cranes", cranes.len(), self.cranes.len())?;
-        for (c, (island, locks, locker, gauged, parked, foot)) in self.cranes.iter_mut().zip(cranes) {
+        for (c, (island, locks, locker, (gauged, parked, pace), foot)) in self.cranes.iter_mut().zip(cranes) {
             c.island.set_saved(island)?;
-            (c.locks, c.locker, c.gauged, c.parked, c.foot) = (locks, locker, gauged, parked, foot);
+            (c.locks, c.locker, c.foot) = (locks, locker, foot);
+            (c.gauged, c.parked, c.pace) = (gauged, parked, pace);
         }
         self.world = kn_physics::World::restore(&world).map_err(|e| format!("reading the site's ground: {e}"))?;
         self.works.load(&works)?;

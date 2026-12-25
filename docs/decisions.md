@@ -36305,7 +36305,7 @@ made to work over what has moved rather than over all that is awake.
 
 **Decided.** A site crane keeps its own clock (`kn_lod_mech::Pace`): every tick with a gauge on it, every second tick without, odd and even cranes by turns. Its joints are still looked at 60 times a second.
 
-**Why not 60**, `lod.md`'s rate for a machine at LOD1: that table keeps moving hydraulics at 240 unless they are shown to bear less. Over a 45 s lift the slew, against the same crane at 240, is 0.1 m off at the boom's tip at 120 Hz and 5 m at 60, where its lift cylinder read 21 MPa for 4. The weld at the boom's foot is counted 23 % more tired at 120, on the safe side.
+**Why not 60**, `lod.md`'s rate for a machine at LOD1: that table keeps moving hydraulics at 240 unless they are shown to bear less. Over a 45 s lift, against the same crane at 240, the boom's tip is 0.14 m off at most at 120 Hz and 0.19 m at 60 (5 m before §1516). But its oil jolts harder the longer the step: the lift cylinder's peaks are up to 1.15 times as high at 120 and 1.6 at 60, and the weld at the boom's foot is counted 1.5 times as tired at 120 and 4.6 at 60, on the safe side but too far from it at 60.
 
 **Tests.** `lod/yard/tests.rs`: a far crane works as its gauged twin for 20 s.
 
