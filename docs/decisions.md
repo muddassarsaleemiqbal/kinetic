@@ -34994,3 +34994,37 @@ owns the harness, and with it G's worst frame drops a quarter for the cost writt
 pass needs four times the sweeps at all. Its residual is measured against a moving target, so a constraint may never
 read as settled; a convergence test made relative to the bias would cut the sweeps without capping them, and that is
 the better cure if it holds up.
+
+## 1457. A collapse front keeps its own clock, except where the one-break-a-step cap binds (`kn_physics::tests::break_step`; `world/breaks.rs`; §436; gate row R7) (2026-12-25)
+
+**Context.** A member past its ultimate is checked at the end of its step, and only the worst of each load path breaks
+in one step, the rest waiting for the next solve (§436, and the review findings written beside `break_members`). That
+rule raises a fair fear: a front running down a structure would advance one member a step, so a world stepped four
+times as finely would bring the structure down four times as fast in wall-clock time, which is the step rate deciding
+the physics.
+
+Measured, it does not. A wall of twenty 0.3 m steel blocks, each welded to the one below by a 6 mm square weld with
+two tonnes on top, comes down at 240, 480 and 960 Hz with its first weld going at 0.1875, 0.1875 and 0.1885 s, and the
+last of its twenty at 0.9167, 0.9104 and 1.0010 s. That is 0.5 % apart on the first break and 9.2 % on the whole
+collapse across a fourfold change of rate. What paces this front is not the step but the time the stack above takes to
+overload the next weld, and that is the physics doing the pacing.
+
+Where the fear is real is the other shape of collapse. Session 5 measured scene G at two rates (`bug-claims.md`,
+2026-12-25): eighty welds go in its first 0.05 s at both rates, but after a second 248 are gone at 240 Hz and 486 at
+960. G is rubble, where many members of one path stand past their ultimate at the same moment, so the cap binds every
+step and the count a second follows the rate.
+
+**Decision.** `a_front_down_a_wall_keeps_its_own_clock_at_any_step_rate` holds the measurement above as a check, since
+it is the gate's question about breaking asked of a structure rather than of one weld (R7 asks it of a ram). The rule
+in `break_members` stands as it is: it is right wherever one member of a path is overloaded at a time, which is most
+structures.
+
+**Rejected.** Breaking every overloaded member of a path in one step, which was tried before and is why the rule
+exists: it broke members whose load the first break had already taken away. Also pacing a front by a crack speed,
+which sounds physical and is not: load crosses a few metres of steel in tens of microseconds, far inside a 240 Hz
+step, so a front that completes within one step is the honest answer where the loads really are there.
+
+**Left.** The rubble case. The cure is to solve a path again inside the step after each break, as session 5's §1446
+does for what a blow breaks, so the step ends with the front at rest; the cost is one solve a break, and
+`BREAKS_A_STEP` stays as the cap on the work. That waits for §1446 to land, and the measurement to take first is how
+often the cap actually binds in G, since if it binds only in the opening frames the fix need only hold there.

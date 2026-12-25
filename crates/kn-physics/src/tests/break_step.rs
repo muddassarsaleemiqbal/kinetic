@@ -69,3 +69,73 @@ fn a_break_costs_the_ram_the_same_at_either_rate() {
         100.0 * off
     );
 }
+
+/// A wall of twenty steel blocks, each 0.3 m square and welded to the one below by a 6 mm square weld, with a 2 t
+/// block on top, stepped at `hertz` for one second. Returns how many of its welds have broken. The welds are far too
+/// weak for the load, so a front runs down the wall from the top.
+fn a_wall_coming_down(hertz: f64) -> (usize, Vec<f64>) {
+    let mut w = World::new(Settings { step: Seconds::new(1.0 / hertz), substeps: 1, ..Settings::default() });
+    let (side, blocks) = (0.3, 20_u32);
+    let shape = Shape::cuboid(DVec3::splat(side / 2.0));
+    w.add_body(&BodyDesc::fixed(
+        Shape::cuboid(DVec3::new(4.0, 0.2, 4.0)),
+        Material::CONCRETE,
+        Pose::at(DVec3::new(0.0, -0.2, 0.0)),
+    ))
+    .unwrap();
+    let member = Member {
+        section: Section::Rectangle { y: Meters::new(0.006), z: Meters::new(0.006) },
+        material: Material::STEEL,
+    };
+    let (mut below, mut welds) = (None, Vec::new());
+    for k in 0..blocks {
+        let at = DVec3::new(0.0, side * (f64::from(k) + 0.5), 0.0);
+        let body = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(at))).unwrap();
+        if let Some(under) = below {
+            let half = DVec3::Y * (side / 2.0);
+            let desc = JointDesc::new(JointKind::Fixed, half, -half, DVec3::Y).with_member(member);
+            welds.push(w.add_joint(under, body, &desc).unwrap());
+        }
+        below = Some(body);
+    }
+    let top = DVec3::new(0.0, side * f64::from(blocks) + 0.4, 0.0);
+    let heavy = Shape::cuboid(DVec3::new(0.4, 0.4, 0.4));
+    let lump = w.add_body(&BodyDesc::dynamic(heavy, Material::STEEL, Pose::at(top))).unwrap();
+    if let Some(under) = below {
+        let desc =
+            JointDesc::new(JointKind::Fixed, DVec3::Y * (side / 2.0), -DVec3::Y * 0.4, DVec3::Y).with_member(member);
+        welds.push(w.add_joint(under, lump, &desc).unwrap());
+    }
+    let (mut steps, mut gone, mut when) = (0_u32, 0, Vec::new());
+    while f64::from(steps) < hertz * 2.0 {
+        w.step();
+        steps += 1;
+        let now = welds.iter().filter(|&&j| w.is_broken(j)).count();
+        for _ in gone..now {
+            when.push(f64::from(steps) / hertz);
+        }
+        gone = now;
+        if gone == welds.len() {
+            break;
+        }
+    }
+    (gone, when)
+}
+
+/// A front down a wall of welded blocks keeps its own clock: at 240, 480 and 960 Hz the first weld goes at 0.1875,
+/// 0.1875 and 0.1885 s (0.5 % apart) and the last of twenty at 0.9167, 0.9104 and 1.0010 s (9.2 % apart), measured on
+/// 2026-12-25. A member breaking is checked at the end of its step and only the worst of a load path goes in one
+/// (`world/breaks.rs`, §436), so a step-paced front was the thing to fear here; what paces this one instead is the
+/// time the stack above takes to load the next weld, which is the physics. Where many members of ONE path are past
+/// their ultimate at once, as in the rubble of scene G, the cap does bind and the count a second does follow the rate
+/// (decision §1457).
+#[test]
+fn a_front_down_a_wall_keeps_its_own_clock_at_any_step_rate() {
+    let (slow, quick) = (a_wall_coming_down(240.0), a_wall_coming_down(960.0));
+    assert_eq!((slow.0, quick.0), (20, 20), "welds gone at 240 Hz and at 960 Hz");
+    let first = |w: &(usize, Vec<f64>)| w.1.first().copied().unwrap_or(f64::NAN);
+    let last = |w: &(usize, Vec<f64>)| w.1.last().copied().unwrap_or(f64::NAN);
+    let apart = |a: f64, b: f64| (a / b - 1.0).abs();
+    assert!(apart(first(&slow), first(&quick)) < 0.02, "first break {} s then {} s", first(&slow), first(&quick));
+    assert!(apart(last(&slow), last(&quick)) < 0.15, "last break {} s then {} s", last(&slow), last(&quick));
+}
