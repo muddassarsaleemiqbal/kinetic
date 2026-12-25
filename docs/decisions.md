@@ -35256,7 +35256,8 @@ say.
 - `libm::sqrt` and `libm::fabs` there are the processor's own, exact by IEEE 754.
 - The tables come from Python's `decimal` at 60 digits.
 
-**Effect.** A `pow` is 107 instructions, an `exp` 34, an `ln` 54. Beside 50 digits, 12,000 numbers each: a power is within 0.54 of the last place of the true one, an `exp` within 0.51, an `ln` within 0.75, where `libm`'s are within one. Scene M1 takes 840 million instructions a frame where it took 918, AW1 231 for 241, M4 132 for 138; AW1's own share of a frame 6.9 to 6.4 ms, M4's whole frame 12.5 to 11.0, C1's 21.4 to 20.6 (cloud Xeon, four threads, twice in turn, with §1427 and §1466 in). Every scene that asks for one gets a new hash.
+**Effect.** A `pow` is 107 instructions, an `exp` 34, an `ln` 54. Beside 50 digits, 12,000 numbers each: a power is within 0.54 of the last place of the true one, an `exp` within 0.51, an `ln` within 0.75 (0.96 just beside one), where `libm`'s are within one.
+- *Read afresh for gate row W3:* an exponent multiplies what the logarithm is out by, so `1.0001` to 60,000 was a hundred places off and `1 − 6e-16` to 10¹⁸ twelve hundred. Powers steeper than 64 are `libm`'s to answer now. Nothing in the engine asks for one. Scene M1 takes 840 million instructions a frame where it took 918, AW1 231 for 241, M4 132 for 138; AW1's own share of a frame 6.9 to 6.4 ms, M4's whole frame 12.5 to 11.0, C1's 21.4 to 20.6 (cloud Xeon, four threads, twice in turn, with §1427 and §1466 in). Every scene that asks for one gets a new hash.
 
 **Rejected.** The platform's own (not the same everywhere). Fused products (a call to a function on processors without them). A shorter `pow` good to seven digits for the engines alone: two kinds of the same function, and the check of the energy accounts asks for more.
 

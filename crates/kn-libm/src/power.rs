@@ -9,7 +9,8 @@
 //! series yet.
 //!
 //! Only sums and products, in a fixed order and none fused, so the bits are the same everywhere. What is not ordinary, a negative
-//! base, nought, the infinite, what is not a number or a result past the ends of the range, is `libm`'s to answer.
+//! base, nought, the infinite, what is not a number, a result past the ends of the range or a power steeper than any law of nature's,
+//! is `libm`'s to answer.
 #![expect(clippy::indexing_slicing, reason = "every place is a number's seven bits in a table of 128")]
 
 mod table;
@@ -26,6 +27,10 @@ const WHOLE: u64 = 0x4330_0000_0000_0000;
 const ROUND: f64 = 6_755_399_441_055_744.0;
 /// The largest whole power of `e` taken here: all but the range's ends.
 const MOST: f64 = 700.0;
+
+/// The steepest power taken here: an exponent multiplies what the logarithm is out by, some `2⁻⁶¹`, and past this the answer would be more than an
+/// eighth of the last place further off for it. `libm` keeps the logarithm of a steeper one to more digits.
+const STEEP: f64 = 64.0;
 
 /// The place in a table that the last seven bits of `i` say.
 fn place(i: u64) -> usize {
@@ -96,7 +101,7 @@ pub fn pow(base: f64, exponent: f64) -> f64 {
     let small = exponent * rest;
     let near = exponent * whole + small;
     // What is not a number is not less than anything.
-    if near.abs() <= MOST && exponent.abs() <= f64::MAX {
+    if near.abs() <= MOST && exponent.abs() <= STEEP {
         // The exponent in two halves, each short enough for its product with the logarithm's whole part to be exact.
         let short = f64::from_bits(exponent.to_bits() & (u64::MAX << 26));
         let long = exponent - short;

@@ -11,7 +11,8 @@ fn spread() -> impl Iterator<Item = f64> {
     (1..200_000_u32).map(|k| (f64::from(k) * 0.618_033_988_749_894_9).fract())
 }
 
-/// `libm`'s are within one of the last place of the true ones and these within 0.54, 0.75 for `ln` (found beside 50 digits, decision §1465), so the two
+/// `libm`'s are within one of the last place of the true ones and these within 0.6, and 0.96 for `ln` just beside one
+/// (found beside 45 and 50 digits, decision §1465), so the two
 /// are no more than one number apart, but for a few of 200,000 where `libm`'s own is off.
 #[test]
 fn they_are_the_library_s_to_the_last_place() {
@@ -33,6 +34,17 @@ fn they_are_the_library_s_to_the_last_place() {
         }
     }
     assert!(off < 100, "{off} are two apart");
+}
+
+/// Steep powers of what is nearly one: what the logarithm is out by is not multiplied up.
+#[test]
+fn steep_powers_are_the_library_s_to_the_last_place() {
+    for (k, u) in (1_u32..).zip(spread().take(50_000)) {
+        let near = 1.0 + (u - 0.5) * libm::exp(-0.000_6 * f64::from(k));
+        let y = (600.0 * (u * 7.0).fract() - 300.0) / libm::log(near);
+        let (ours, theirs) = (pow(near, y), libm::pow(near, y));
+        assert!(steps_apart(ours, theirs) <= 2, "{near} to {y}: {ours:e} against {theirs:e}");
+    }
 }
 
 /// Exact answers are exact, and one's logarithm is nought.
