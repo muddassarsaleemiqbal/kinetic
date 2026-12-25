@@ -1,0 +1,6 @@
+box3d       804557e  2026-12-15  github.com/erincatto/box3d
+joltphysics f1b2b0a  2026-12-23  github.com/jrouwe/joltphysics
+rapier3d    0.36.1               crates.io (rapier/Cargo.lock has the rest)
+mujoco      4.2.0                pypi.org, mujoco and mujoco-core, without what they draw with
+chrono      7d1f3b5  2026-12-23  github.com/projectchrono/chrono
+eigen       3.4.0                Ubuntu 24.04's libeigen3-dev

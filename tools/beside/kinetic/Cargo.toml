@@ -1,0 +1,18 @@
+# Kinetic's own runner for tools/beside. Outside the workspace, like everything here.
+[package]
+name = "beside-kinetic"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kn-physics = { path = "../../../crates/kn-physics" }
+kn-math = { path = "../../../crates/kn-math" }
+kn-units = { path = "../../../crates/kn-units" }
+mimalloc = { version = "0.1", default-features = false }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[workspace]

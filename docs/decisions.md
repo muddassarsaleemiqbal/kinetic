@@ -36124,3 +36124,22 @@ does not ask for, so they still read as not wired.
 The alternative was to wait for the owners, or to make the reader generic over a scene trait the designs do not
 share. Waiting left six of eight rows unprovable overnight; a shared trait would mean changing six designs' scene
 types to satisfy a test, which is the test wagging the engine.
+
+## 1560. Kinetic beside five open engines: how they were compared, and what it showed (`tools/beside/`; roadmap step 1.46, gate rows R6, F4 and R3) (2026-12-25)
+
+**What was decided.** Kinetic, Box3D, Jolt, Rapier, MuJoCo and Project Chrono read the same scene files, each by a small program of its own in `tools/beside/`. That folder is
+outside the workspace, is not in `just ci`, and nothing in it is a dependency of Kinetic: the owner said yes to installing the five on one cloud machine, and to no more. Its rules:
+
+1. **One judge.** The programs write down where every body is, and one sum in Python judges all six. No engine reports its own error.
+2. **Three settings.** As it comes; with finer steps; and, for the three whose contacts are springs of a stiffness of one's choosing (Kinetic, Box3D, Rapier, all 30 Hz as they come),
+   stiffer too. The third was added late and turned a finding round: without it no setting of Box3D's reached Kinetic's error on the pyramid, and with it Box3D is 270 times faster at equal error.
+3. **Cubes for hulls.** F4 names a pile of mixed hulls. Kinetic has no body of any corners, so 5,120 cubes tumble in their place. The hulls still ran in Box3D, to check the harness against its own benchmark.
+4. **Knife edges are told, not hidden.** The card tower meets edge on edge, and small changes of any engine's settings drop or hold it.
+
+**What it showed.** F4 fails on every loose scene, by far more than single against double precision can explain. R6 holds everywhere but on the card tower. The report,
+`docs/research/beside-the-open-engines-2026-12.md`, has the tables, the reasons and what should follow.
+
+**A test that proved nothing (§1453).** `kn-physics`' card tower leans its cards the wrong way, as a V. It falls at once, and the test then finds the heap still for ten minutes. A tower built as a Λ
+falls within a second at 240 and at 960 steps, and stands at ten times the size with 1.8 mm. R3's card tower is open again until the scene is mended and stands.
+
+**What was not done.** No line of the engine was changed here. The sweeps, the split substeps and the broad phase belong to the owners of scenes G and H, and the tower and the arch to the owner of the contacts; the report tells them what was measured.

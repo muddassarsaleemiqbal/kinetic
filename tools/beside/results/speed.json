@@ -1,0 +1,4437 @@
+[
+ {
+  "scene": "pyramid",
+  "engine": "kinetic",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=240",
+  "got": {
+   "ms a frame": 2034.44,
+   "runs": [
+    2034.44
+   ],
+   "first": 97.8116,
+   "worst": 4266.71,
+   "frames": 120,
+   "error": 0.0718701,
+   "mean": 0.0171667,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "box3d",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=60 substeps=4",
+  "got": {
+   "ms a frame": 2.17401,
+   "runs": [
+    2.17401,
+    2.13214,
+    2.27736
+   ],
+   "first": 12.8431,
+   "worst": 7.05593,
+   "frames": 120,
+   "error": 0.900452,
+   "mean": 0.39648,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "jolt",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=60",
+  "got": {
+   "ms a frame": 14.1158,
+   "runs": [
+    14.1158,
+    13.9984,
+    14.1496
+   ],
+   "first": 13.2951,
+   "worst": 17.2784,
+   "frames": 120,
+   "error": 1.31315,
+   "mean": 0.587206,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "rapier",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=60",
+  "got": {
+   "ms a frame": 4.18861,
+   "runs": [
+    4.18861,
+    4.29412,
+    4.18739
+   ],
+   "first": 27.6947,
+   "worst": 5.31655,
+   "frames": 120,
+   "error": 0.829653,
+   "mean": 0.379468,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "mujoco",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=480",
+  "got": {
+   "ms a frame": 10098.7,
+   "runs": [
+    10098.7
+   ],
+   "first": 631.117,
+   "worst": 17860.1,
+   "frames": 10,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "chrono",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=240",
+  "got": {
+   "ms a frame": 2203.81,
+   "runs": [
+    2203.81
+   ],
+   "first": 1505.7,
+   "worst": 2819.97,
+   "frames": 42,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=8",
+  "got": {
+   "ms a frame": 2.84323,
+   "runs": [
+    2.84323
+   ],
+   "first": 13.6799,
+   "worst": 5.03573,
+   "frames": 120,
+   "error": 0.704767,
+   "mean": 0.363437,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16",
+  "got": {
+   "ms a frame": 5.80814,
+   "runs": [
+    5.80814
+   ],
+   "first": 17.7643,
+   "worst": 9.17407,
+   "frames": 120,
+   "error": 0.684912,
+   "mean": 0.362052,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=32",
+  "got": {
+   "ms a frame": 7.77579,
+   "runs": [
+    7.77579
+   ],
+   "first": 24.2496,
+   "worst": 10.5732,
+   "frames": 120,
+   "error": 0.691584,
+   "mean": 0.367928,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=64",
+  "got": {
+   "ms a frame": 14.5424,
+   "runs": [
+    14.5424
+   ],
+   "first": 34.5163,
+   "worst": 19.4579,
+   "frames": 120,
+   "error": 0.694677,
+   "mean": 0.372848,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=120 substeps=4",
+  "got": {
+   "ms a frame": 4.1226,
+   "runs": [
+    4.1226
+   ],
+   "first": 14.8744,
+   "worst": 6.0215,
+   "frames": 120,
+   "error": 0.703552,
+   "mean": 0.362723,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4",
+  "got": {
+   "ms a frame": 8.51549,
+   "runs": [
+    8.51549
+   ],
+   "first": 21.1537,
+   "worst": 10.988,
+   "frames": 120,
+   "error": 0.68351,
+   "mean": 0.360937,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8",
+  "got": {
+   "ms a frame": 13.1456,
+   "runs": [
+    13.1456
+   ],
+   "first": 24.014,
+   "worst": 17.7496,
+   "frames": 120,
+   "error": 0.685428,
+   "mean": 0.366627,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8",
+  "got": {
+   "ms a frame": 22.7415,
+   "runs": [
+    22.7415
+   ],
+   "first": 45.1068,
+   "worst": 25.1313,
+   "frames": 120,
+   "error": 0.691046,
+   "mean": 0.371786,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8",
+  "got": {
+   "ms a frame": 47.1244,
+   "runs": [
+    47.1244
+   ],
+   "first": 65.4372,
+   "worst": 58.6246,
+   "frames": 120,
+   "error": 0.677428,
+   "mean": 0.365874,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16 stiff=120",
+  "got": {
+   "ms a frame": 4.47964,
+   "runs": [
+    4.47964
+   ],
+   "first": 31.6834,
+   "worst": 8.57409,
+   "frames": 120,
+   "error": 0.046252,
+   "mean": 0.0229691,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4 stiff=120",
+  "got": {
+   "ms a frame": 7.88217,
+   "runs": [
+    7.88217
+   ],
+   "first": 21.0294,
+   "worst": 9.82288,
+   "frames": 120,
+   "error": 0.0462367,
+   "mean": 0.0230049,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8 stiff=240",
+  "got": {
+   "ms a frame": 12.7637,
+   "runs": [
+    12.7637
+   ],
+   "first": 27.2869,
+   "worst": 16.8683,
+   "frames": 120,
+   "error": 0.0110135,
+   "mean": 0.00559659,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8 stiff=480",
+  "got": {
+   "ms a frame": 22.3456,
+   "runs": [
+    22.3456
+   ],
+   "first": 41.1731,
+   "worst": 23.6725,
+   "frames": 120,
+   "error": 0.00340957,
+   "mean": 0.00149714,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8 stiff=960",
+  "got": {
+   "ms a frame": 43.8663,
+   "runs": [
+    43.8663
+   ],
+   "first": 59.7709,
+   "worst": 48.8221,
+   "frames": 120,
+   "error": 0.00586396,
+   "mean": 0.000671331,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 iters=20 position=4",
+  "got": {
+   "ms a frame": 19.4823,
+   "runs": [
+    19.4823
+   ],
+   "first": 20.1562,
+   "worst": 22.1592,
+   "frames": 120,
+   "error": 0.186667,
+   "mean": 0.101756,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 iters=40 position=8",
+  "got": {
+   "ms a frame": 31.5661,
+   "runs": [
+    31.5661
+   ],
+   "first": 34.984,
+   "worst": 34.3306,
+   "frames": 120,
+   "error": 0.134654,
+   "mean": 0.0672904,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 iters=80 position=16",
+  "got": {
+   "ms a frame": 56.5059,
+   "runs": [
+    56.5059
+   ],
+   "first": 59.7173,
+   "worst": 72.2597,
+   "frames": 120,
+   "error": 0.0774511,
+   "mean": 0.0360278,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=120 iters=10 position=2",
+  "got": {
+   "ms a frame": 27.0186,
+   "runs": [
+    27.0186
+   ],
+   "first": 27.0021,
+   "worst": 35.0584,
+   "frames": 120,
+   "error": 0.0956547,
+   "mean": 0.0533597,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 iters=10 position=2",
+  "got": {
+   "ms a frame": 52.8969,
+   "runs": [
+    52.8969
+   ],
+   "first": 56.7242,
+   "worst": 63.7073,
+   "frames": 120,
+   "error": 0.0381444,
+   "mean": 0.0158051,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 iters=20 position=4",
+  "got": {
+   "ms a frame": 76.0959,
+   "runs": [
+    76.0959
+   ],
+   "first": 80.3126,
+   "worst": 82.1181,
+   "frames": 120,
+   "error": 0.02188,
+   "mean": 0.0100769,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 iters=20 position=4",
+  "got": {
+   "ms a frame": 154.045,
+   "runs": [
+    154.045
+   ],
+   "first": 156.703,
+   "worst": 182.083,
+   "frames": 120,
+   "error": 0.00766032,
+   "mean": 0.00256943,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 iters=20 position=4",
+  "got": {
+   "ms a frame": 306.854,
+   "runs": [
+    306.854
+   ],
+   "first": 310.346,
+   "worst": 345.871,
+   "frames": 120,
+   "error": 0.00429425,
+   "mean": 0.00101042,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=8",
+  "got": {
+   "ms a frame": 5.86729,
+   "runs": [
+    5.86729
+   ],
+   "first": 27.7506,
+   "worst": 7.86645,
+   "frames": 120,
+   "error": 0.661491,
+   "mean": 0.348202,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16",
+  "got": {
+   "ms a frame": 9.54869,
+   "runs": [
+    9.54869
+   ],
+   "first": 31.1631,
+   "worst": 13.0541,
+   "frames": 120,
+   "error": 0.64347,
+   "mean": 0.343618,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=32",
+  "got": {
+   "ms a frame": 17.2215,
+   "runs": [
+    17.2215
+   ],
+   "first": 39.8995,
+   "worst": 21.2908,
+   "frames": 120,
+   "error": 0.646767,
+   "mean": 0.351102,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=64",
+  "got": {
+   "ms a frame": 31.7829,
+   "runs": [
+    31.7829
+   ],
+   "first": 54.4009,
+   "worst": 38.9653,
+   "frames": 120,
+   "error": 0.646879,
+   "mean": 0.352512,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=120 substeps=4",
+  "got": {
+   "ms a frame": 8.39737,
+   "runs": [
+    8.39737
+   ],
+   "first": 35.2643,
+   "worst": 9.71968,
+   "frames": 120,
+   "error": 0.661791,
+   "mean": 0.347969,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4",
+  "got": {
+   "ms a frame": 16.6858,
+   "runs": [
+    16.6858
+   ],
+   "first": 42.0588,
+   "worst": 21.5549,
+   "frames": 120,
+   "error": 0.642577,
+   "mean": 0.342904,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8",
+  "got": {
+   "ms a frame": 23.629,
+   "runs": [
+    23.629
+   ],
+   "first": 47.3494,
+   "worst": 26.3038,
+   "frames": 120,
+   "error": 0.644425,
+   "mean": 0.350064,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8",
+  "got": {
+   "ms a frame": 47.4963,
+   "runs": [
+    47.4963
+   ],
+   "first": 70.8877,
+   "worst": 54.258,
+   "frames": 120,
+   "error": 0.648799,
+   "mean": 0.353768,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8",
+  "got": {
+   "ms a frame": 94.358,
+   "runs": [
+    94.358
+   ],
+   "first": 127.393,
+   "worst": 131.223,
+   "frames": 120,
+   "error": 0.626463,
+   "mean": 0.340157,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16 stiff=120",
+  "got": {
+   "ms a frame": 11.7375,
+   "runs": [
+    11.7375
+   ],
+   "first": 33.633,
+   "worst": 14.7374,
+   "frames": 120,
+   "error": 0.0441117,
+   "mean": 0.0221601,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4 stiff=120",
+  "got": {
+   "ms a frame": 16.3362,
+   "runs": [
+    16.3362
+   ],
+   "first": 42.1582,
+   "worst": 18.8317,
+   "frames": 120,
+   "error": 0.0440437,
+   "mean": 0.0221548,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8 stiff=240",
+  "got": {
+   "ms a frame": 24.918,
+   "runs": [
+    24.918
+   ],
+   "first": 50.1436,
+   "worst": 35.4932,
+   "frames": 120,
+   "error": 0.0125792,
+   "mean": 0.0056742,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8 stiff=480",
+  "got": {
+   "ms a frame": 50.4605,
+   "runs": [
+    50.4605
+   ],
+   "first": 79.8613,
+   "worst": 58.8399,
+   "frames": 120,
+   "error": 0.016587,
+   "mean": 0.00220015,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8 stiff=960",
+  "got": {
+   "ms a frame": 102.033,
+   "runs": [
+    102.033
+   ],
+   "first": 123.427,
+   "worst": 129.541,
+   "frames": 120,
+   "error": 0.0394301,
+   "mean": 0.0038087,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "box3d",
+  "kind": "equal",
+  "threads": 4,
+  "settings": "hz=60 substeps=16 stiff=120",
+  "got": {
+   "ms a frame": 7.43705,
+   "runs": [
+    7.6081,
+    7.43705,
+    7.03812
+   ],
+   "first": 23.5224,
+   "worst": 11.5498,
+   "frames": 120,
+   "error": 0.046252,
+   "mean": 0.0229691,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "jolt",
+  "kind": "equal",
+  "threads": 4,
+  "settings": "hz=240 iters=10 position=2",
+  "got": {
+   "ms a frame": 60.0411,
+   "runs": [
+    61.6043,
+    60.0411,
+    57.0117
+   ],
+   "first": 64.1668,
+   "worst": 76.6296,
+   "frames": 120,
+   "error": 0.0381444,
+   "mean": 0.0158051,
+   "said": ""
+  }
+ },
+ {
+  "scene": "pyramid",
+  "engine": "rapier",
+  "kind": "equal",
+  "threads": 4,
+  "settings": "hz=60 substeps=16 stiff=120",
+  "got": {
+   "ms a frame": 12.3906,
+   "runs": [
+    12.5365,
+    11.7173,
+    12.3906
+   ],
+   "first": 34.2327,
+   "worst": 16.6812,
+   "frames": 120,
+   "error": 0.0441117,
+   "mean": 0.0221601,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "kinetic",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=240",
+  "got": {
+   "ms a frame": 479.402,
+   "runs": [
+    479.402
+   ],
+   "first": 3323.01,
+   "worst": 1942.25,
+   "frames": 100,
+   "error": 5.50671e-14,
+   "mean": 4.9388e-15,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "box3d",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=60 substeps=4",
+  "got": {
+   "ms a frame": 3.54358,
+   "runs": [
+    4.52825,
+    3.54358,
+    3.1511
+   ],
+   "first": 4.705,
+   "worst": 5.6364,
+   "frames": 100,
+   "error": 0.258499,
+   "mean": 0.185644,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "jolt",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=60",
+  "got": {
+   "ms a frame": 8.49339,
+   "runs": [
+    8.60566,
+    8.40754,
+    8.49339
+   ],
+   "first": 8.65669,
+   "worst": 15.6679,
+   "frames": 100,
+   "error": 0.949715,
+   "mean": 0.646778,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "rapier",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=60",
+  "got": {
+   "ms a frame": 4.53366,
+   "runs": [
+    4.50423,
+    4.53366,
+    4.59369
+   ],
+   "first": 29.5369,
+   "worst": 6.53935,
+   "frames": 100,
+   "error": 0.0691223,
+   "mean": 0.0579381,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "mujoco",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=480",
+  "got": {
+   "ms a frame": 2266.22,
+   "runs": [
+    2266.22
+   ],
+   "first": 1963.83,
+   "worst": 3193.8,
+   "frames": 40,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "chrono",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=240",
+  "got": {
+   "ms a frame": 547.371,
+   "runs": [
+    547.371
+   ],
+   "first": 475.094,
+   "worst": 857.651,
+   "frames": 100,
+   "error": 0.0198258,
+   "mean": 0.0113098,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=8",
+  "got": {
+   "ms a frame": 5.91904,
+   "runs": [
+    5.91904
+   ],
+   "first": 7.43374,
+   "worst": 9.83598,
+   "frames": 100,
+   "error": 0.31897,
+   "mean": 0.221409,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16",
+  "got": {
+   "ms a frame": 9.62839,
+   "runs": [
+    9.62839
+   ],
+   "first": 13.6883,
+   "worst": 11.0403,
+   "frames": 100,
+   "error": 0.342979,
+   "mean": 0.236337,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=32",
+  "got": {
+   "ms a frame": 19.4905,
+   "runs": [
+    19.4905
+   ],
+   "first": 25.5431,
+   "worst": 24.7341,
+   "frames": 100,
+   "error": 0.379875,
+   "mean": 0.259529,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=64",
+  "got": {
+   "ms a frame": 49.1219,
+   "runs": [
+    49.1219
+   ],
+   "first": 66.3005,
+   "worst": 65.2417,
+   "frames": 100,
+   "error": 0.442017,
+   "mean": 0.298703,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=120 substeps=4",
+  "got": {
+   "ms a frame": 6.62997,
+   "runs": [
+    6.62997
+   ],
+   "first": 9.16495,
+   "worst": 9.77766,
+   "frames": 100,
+   "error": 0.318977,
+   "mean": 0.221411,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4",
+  "got": {
+   "ms a frame": 12.3447,
+   "runs": [
+    12.3447
+   ],
+   "first": 12.6583,
+   "worst": 14.2202,
+   "frames": 100,
+   "error": 0.342964,
+   "mean": 0.236331,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8",
+  "got": {
+   "ms a frame": 22.1874,
+   "runs": [
+    22.1874
+   ],
+   "first": 23.5315,
+   "worst": 28.2424,
+   "frames": 100,
+   "error": 0.379883,
+   "mean": 0.259532,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8",
+  "got": {
+   "ms a frame": 46.1883,
+   "runs": [
+    46.1883
+   ],
+   "first": 54.0948,
+   "worst": 52.7037,
+   "frames": 100,
+   "error": 0.442001,
+   "mean": 0.298695,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8",
+  "got": {
+   "ms a frame": 104.304,
+   "runs": [
+    104.304
+   ],
+   "first": 87.6477,
+   "worst": 140.159,
+   "frames": 100,
+   "error": 0.529732,
+   "mean": 0.353984,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16 stiff=120",
+  "got": {
+   "ms a frame": 12.5493,
+   "runs": [
+    12.5493
+   ],
+   "first": 13.5107,
+   "worst": 16.9849,
+   "frames": 100,
+   "error": 0.161079,
+   "mean": 0.106558,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4 stiff=120",
+  "got": {
+   "ms a frame": 12.2169,
+   "runs": [
+    12.2169
+   ],
+   "first": 15.7529,
+   "worst": 15.3739,
+   "frames": 100,
+   "error": 0.161072,
+   "mean": 0.106554,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8 stiff=240",
+  "got": {
+   "ms a frame": 22.8258,
+   "runs": [
+    22.8258
+   ],
+   "first": 22.305,
+   "worst": 29.0058,
+   "frames": 100,
+   "error": 0.0511246,
+   "mean": 0.0334804,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8 stiff=480",
+  "got": {
+   "ms a frame": 42.6521,
+   "runs": [
+    42.6521
+   ],
+   "first": 41.8584,
+   "worst": 54.1122,
+   "frames": 100,
+   "error": 0.0101242,
+   "mean": 0.00669645,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8 stiff=960",
+  "got": {
+   "ms a frame": 97.0134,
+   "runs": [
+    97.0134
+   ],
+   "first": 88.643,
+   "worst": 142.499,
+   "frames": 100,
+   "error": 0.00263977,
+   "mean": 0.00174487,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 iters=20 position=4",
+  "got": {
+   "ms a frame": 13.8938,
+   "runs": [
+    13.8938
+   ],
+   "first": 13.2291,
+   "worst": 18.2784,
+   "frames": 100,
+   "error": 0.290421,
+   "mean": 0.202166,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 iters=40 position=8",
+  "got": {
+   "ms a frame": 22.4804,
+   "runs": [
+    22.4804
+   ],
+   "first": 40.2816,
+   "worst": 30.2169,
+   "frames": 100,
+   "error": 0.496582,
+   "mean": 0.320893,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 iters=80 position=16",
+  "got": {
+   "ms a frame": 44.2328,
+   "runs": [
+    44.2328
+   ],
+   "first": 38.6682,
+   "worst": 72.7777,
+   "frames": 100,
+   "error": 0.163132,
+   "mean": 0.105413,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=120 iters=10 position=2",
+  "got": {
+   "ms a frame": 16.8119,
+   "runs": [
+    16.8119
+   ],
+   "first": 15.6204,
+   "worst": 19.3332,
+   "frames": 100,
+   "error": 0.549881,
+   "mean": 0.35526,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 iters=10 position=2",
+  "got": {
+   "ms a frame": 33.3283,
+   "runs": [
+    33.3283
+   ],
+   "first": 31.6041,
+   "worst": 42.8882,
+   "frames": 100,
+   "error": 0.0642242,
+   "mean": 0.0423675,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 iters=20 position=4",
+  "got": {
+   "ms a frame": 51.7261,
+   "runs": [
+    51.7261
+   ],
+   "first": 48.6898,
+   "worst": 59.6453,
+   "frames": 100,
+   "error": 0.0565186,
+   "mean": 0.0362662,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 iters=20 position=4",
+  "got": {
+   "ms a frame": 102.101,
+   "runs": [
+    102.101
+   ],
+   "first": 99.2273,
+   "worst": 110.827,
+   "frames": 100,
+   "error": 0.0086441,
+   "mean": 0.00556631,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 iters=20 position=4",
+  "got": {
+   "ms a frame": 207.369,
+   "runs": [
+    207.369
+   ],
+   "first": 199.512,
+   "worst": 226.572,
+   "frames": 100,
+   "error": 0.00270844,
+   "mean": 0.00164925,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=8",
+  "got": {
+   "ms a frame": 7.20527,
+   "runs": [
+    7.20527
+   ],
+   "first": 31.032,
+   "worst": 9.74422,
+   "frames": 100,
+   "error": 0.0350342,
+   "mean": 0.0272499,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16",
+  "got": {
+   "ms a frame": 11.7616,
+   "runs": [
+    11.7616
+   ],
+   "first": 37.0881,
+   "worst": 13.6335,
+   "frames": 100,
+   "error": 0.0172729,
+   "mean": 0.0123996,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=32",
+  "got": {
+   "ms a frame": 22.2222,
+   "runs": [
+    22.2222
+   ],
+   "first": 49.5277,
+   "worst": 31.3603,
+   "frames": 100,
+   "error": 0.00772858,
+   "mean": 0.00525621,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=64",
+  "got": {
+   "ms a frame": 42.9089,
+   "runs": [
+    42.9089
+   ],
+   "first": 66.6183,
+   "worst": 55.2189,
+   "frames": 100,
+   "error": 0.00312042,
+   "mean": 0.0020818,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=120 substeps=4",
+  "got": {
+   "ms a frame": 8.5449,
+   "runs": [
+    8.5449
+   ],
+   "first": 32.2614,
+   "worst": 10.1143,
+   "frames": 100,
+   "error": 0.0350342,
+   "mean": 0.0272499,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4",
+  "got": {
+   "ms a frame": 16.6489,
+   "runs": [
+    16.6489
+   ],
+   "first": 42.2613,
+   "worst": 23.4007,
+   "frames": 100,
+   "error": 0.0172729,
+   "mean": 0.0123996,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8",
+  "got": {
+   "ms a frame": 26.3624,
+   "runs": [
+    26.3624
+   ],
+   "first": 49.4767,
+   "worst": 30.103,
+   "frames": 100,
+   "error": 0.00772858,
+   "mean": 0.00525621,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8",
+  "got": {
+   "ms a frame": 54.1942,
+   "runs": [
+    54.1942
+   ],
+   "first": 76.854,
+   "worst": 81.9202,
+   "frames": 100,
+   "error": 0.00312042,
+   "mean": 0.0020818,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8",
+  "got": {
+   "ms a frame": 102.456,
+   "runs": [
+    102.456
+   ],
+   "first": 127.578,
+   "worst": 113.451,
+   "frames": 100,
+   "error": 0.000816345,
+   "mean": 0.000539727,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16 stiff=120",
+  "got": {
+   "ms a frame": 12.0534,
+   "runs": [
+    12.0534
+   ],
+   "first": 38.2406,
+   "worst": 13.9017,
+   "frames": 100,
+   "error": 0.0172729,
+   "mean": 0.0123996,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4 stiff=120",
+  "got": {
+   "ms a frame": 17.0374,
+   "runs": [
+    17.0374
+   ],
+   "first": 42.2963,
+   "worst": 21.2541,
+   "frames": 100,
+   "error": 0.0172729,
+   "mean": 0.0123996,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8 stiff=240",
+  "got": {
+   "ms a frame": 27.3924,
+   "runs": [
+    27.3924
+   ],
+   "first": 55.2303,
+   "worst": 40.1277,
+   "frames": 100,
+   "error": 0.00772858,
+   "mean": 0.00525621,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8 stiff=480",
+  "got": {
+   "ms a frame": 54.6742,
+   "runs": [
+    54.6742
+   ],
+   "first": 79.602,
+   "worst": 66.4055,
+   "frames": 100,
+   "error": 0.00312042,
+   "mean": 0.0020818,
+   "said": ""
+  }
+ },
+ {
+  "scene": "grid of joints",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8 stiff=960",
+  "got": {
+   "ms a frame": 110.822,
+   "runs": [
+    110.822
+   ],
+   "first": 136.381,
+   "worst": 155.636,
+   "frames": 100,
+   "error": 0.000816345,
+   "mean": 0.000539727,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "kinetic",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=240",
+  "got": {
+   "ms a frame": 3.74126,
+   "runs": [
+    3.74126
+   ],
+   "first": 8.8272,
+   "worst": 7.4674,
+   "frames": 300,
+   "error": 0.000124737,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "box3d",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=60 substeps=4",
+  "got": {
+   "ms a frame": 0.310737,
+   "runs": [
+    0.310646,
+    0.310737,
+    0.324497
+   ],
+   "first": 0.454862,
+   "worst": 0.414305,
+   "frames": 300,
+   "error": 5.52356,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "jolt",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=60",
+  "got": {
+   "ms a frame": 0.519986,
+   "runs": [
+    0.519986,
+    0.51763,
+    0.548631
+   ],
+   "first": 0.801006,
+   "worst": 1.85353,
+   "frames": 300,
+   "error": 25.8146,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "rapier",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=60",
+  "got": {
+   "ms a frame": 0.432664,
+   "runs": [
+    0.430754,
+    0.432664,
+    0.438634
+   ],
+   "first": 1.67956,
+   "worst": 1.08545,
+   "frames": 300,
+   "error": 3.2407,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "mujoco",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=480",
+  "got": {
+   "ms a frame": 2.35975,
+   "runs": [
+    2.35975
+   ],
+   "first": 1.81847,
+   "worst": 3.3883,
+   "frames": 300,
+   "error": 0.0349297,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "chrono",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=240",
+  "got": {
+   "ms a frame": 13.3239,
+   "runs": [
+    13.3239
+   ],
+   "first": 16.9206,
+   "worst": 14.4049,
+   "frames": 300,
+   "error": 0.00240819,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=8",
+  "got": {
+   "ms a frame": 0.522128,
+   "runs": [
+    0.522128
+   ],
+   "first": 0.665665,
+   "worst": 1.59075,
+   "frames": 300,
+   "error": 0.988703,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16",
+  "got": {
+   "ms a frame": 0.916486,
+   "runs": [
+    0.916486
+   ],
+   "first": 1.12323,
+   "worst": 1.67941,
+   "frames": 300,
+   "error": 0.395288,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=32",
+  "got": {
+   "ms a frame": 1.72543,
+   "runs": [
+    1.72543
+   ],
+   "first": 1.87526,
+   "worst": 2.48351,
+   "frames": 300,
+   "error": 0.533621,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=64",
+  "got": {
+   "ms a frame": 3.34364,
+   "runs": [
+    3.34364
+   ],
+   "first": 3.43764,
+   "worst": 3.66353,
+   "frames": 300,
+   "error": 1.03447,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=120 substeps=4",
+  "got": {
+   "ms a frame": 0.614286,
+   "runs": [
+    0.614286
+   ],
+   "first": 0.721578,
+   "worst": 0.776345,
+   "frames": 300,
+   "error": 0.963311,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4",
+  "got": {
+   "ms a frame": 1.17709,
+   "runs": [
+    1.17709
+   ],
+   "first": 1.267,
+   "worst": 1.55493,
+   "frames": 300,
+   "error": 0.360953,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8",
+  "got": {
+   "ms a frame": 1.96904,
+   "runs": [
+    1.96904
+   ],
+   "first": 2.09604,
+   "worst": 2.20686,
+   "frames": 300,
+   "error": 0.491724,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8",
+  "got": {
+   "ms a frame": 3.94329,
+   "runs": [
+    3.94329
+   ],
+   "first": 4.00984,
+   "worst": 5.19534,
+   "frames": 300,
+   "error": 0.999625,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8",
+  "got": {
+   "ms a frame": 8.07395,
+   "runs": [
+    8.07395
+   ],
+   "first": 7.64811,
+   "worst": 10.7883,
+   "frames": 300,
+   "error": 1.78517,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16 stiff=120",
+  "got": {
+   "ms a frame": 1.01696,
+   "runs": [
+    1.01696
+   ],
+   "first": 1.27068,
+   "worst": 1.51926,
+   "frames": 300,
+   "error": 0.0175062,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4 stiff=120",
+  "got": {
+   "ms a frame": 1.49226,
+   "runs": [
+    1.49226
+   ],
+   "first": 1.44022,
+   "worst": 4.3166,
+   "frames": 300,
+   "error": 0.017127,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8 stiff=240",
+  "got": {
+   "ms a frame": 2.31308,
+   "runs": [
+    2.31308
+   ],
+   "first": 5.16727,
+   "worst": 5.42466,
+   "frames": 300,
+   "error": 0.00220627,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8 stiff=480",
+  "got": {
+   "ms a frame": 5.09835,
+   "runs": [
+    5.09835
+   ],
+   "first": 4.30806,
+   "worst": 10.0463,
+   "frames": 300,
+   "error": 0.00145572,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8 stiff=960",
+  "got": {
+   "ms a frame": 8.39759,
+   "runs": [
+    8.39759
+   ],
+   "first": 7.67512,
+   "worst": 10.9217,
+   "frames": 300,
+   "error": 0.000741267,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 iters=20 position=4",
+  "got": {
+   "ms a frame": 0.788337,
+   "runs": [
+    0.788337
+   ],
+   "first": 0.851214,
+   "worst": 1.13066,
+   "frames": 300,
+   "error": 21.0628,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 iters=40 position=8",
+  "got": {
+   "ms a frame": 1.28776,
+   "runs": [
+    1.28776
+   ],
+   "first": 1.36299,
+   "worst": 1.51163,
+   "frames": 300,
+   "error": 0.841785,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 iters=80 position=16",
+  "got": {
+   "ms a frame": 2.40572,
+   "runs": [
+    2.40572
+   ],
+   "first": 2.57351,
+   "worst": 3.01117,
+   "frames": 300,
+   "error": 18.0192,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=120 iters=10 position=2",
+  "got": {
+   "ms a frame": 0.927505,
+   "runs": [
+    0.927505
+   ],
+   "first": 1.6324,
+   "worst": 1.83424,
+   "frames": 300,
+   "error": 16.6813,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 iters=10 position=2",
+  "got": {
+   "ms a frame": 1.71896,
+   "runs": [
+    1.71896
+   ],
+   "first": 2.42317,
+   "worst": 3.68184,
+   "frames": 300,
+   "error": 11.4031,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 iters=20 position=4",
+  "got": {
+   "ms a frame": 2.21834,
+   "runs": [
+    2.21834
+   ],
+   "first": 4.08172,
+   "worst": 4.6755,
+   "frames": 300,
+   "error": 15.9014,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 iters=20 position=4",
+  "got": {
+   "ms a frame": 2.56733,
+   "runs": [
+    2.56733
+   ],
+   "first": 7.53056,
+   "worst": 9.04024,
+   "frames": 300,
+   "error": 10.3061,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 iters=20 position=4",
+  "got": {
+   "ms a frame": 5.7352,
+   "runs": [
+    5.7352
+   ],
+   "first": 14.7325,
+   "worst": 18.5113,
+   "frames": 300,
+   "error": 7.38442,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=8",
+  "got": {
+   "ms a frame": 0.597935,
+   "runs": [
+    0.597935
+   ],
+   "first": 1.98121,
+   "worst": 1.13254,
+   "frames": 300,
+   "error": 1.62042,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16",
+  "got": {
+   "ms a frame": 0.969513,
+   "runs": [
+    0.969513
+   ],
+   "first": 2.27141,
+   "worst": 1.56886,
+   "frames": 300,
+   "error": 0.0201755,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=32",
+  "got": {
+   "ms a frame": 1.66648,
+   "runs": [
+    1.66648
+   ],
+   "first": 2.91535,
+   "worst": 2.32871,
+   "frames": 300,
+   "error": 0.0233525,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=64",
+  "got": {
+   "ms a frame": 3.03492,
+   "runs": [
+    3.03492
+   ],
+   "first": 4.38197,
+   "worst": 4.60737,
+   "frames": 300,
+   "error": 0.00519236,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=120 substeps=4",
+  "got": {
+   "ms a frame": 0.83219,
+   "runs": [
+    0.83219
+   ],
+   "first": 1.99856,
+   "worst": 1.0507,
+   "frames": 300,
+   "error": 1.62054,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4",
+  "got": {
+   "ms a frame": 2.03384,
+   "runs": [
+    2.03384
+   ],
+   "first": 2.816,
+   "worst": 4.16167,
+   "frames": 300,
+   "error": 0.020192,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8",
+  "got": {
+   "ms a frame": 2.22257,
+   "runs": [
+    2.22257
+   ],
+   "first": 3.47473,
+   "worst": 3.21053,
+   "frames": 300,
+   "error": 0.0233768,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8",
+  "got": {
+   "ms a frame": 4.45516,
+   "runs": [
+    4.45516
+   ],
+   "first": 5.71361,
+   "worst": 5.94064,
+   "frames": 300,
+   "error": 0.00417653,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8",
+  "got": {
+   "ms a frame": 8.64,
+   "runs": [
+    8.64
+   ],
+   "first": 10.2173,
+   "worst": 10.1055,
+   "frames": 300,
+   "error": 0.0203146,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16 stiff=120",
+  "got": {
+   "ms a frame": 0.938615,
+   "runs": [
+    0.938615
+   ],
+   "first": 2.4288,
+   "worst": 1.15233,
+   "frames": 300,
+   "error": 0.0201837,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4 stiff=120",
+  "got": {
+   "ms a frame": 1.57026,
+   "runs": [
+    1.57026
+   ],
+   "first": 2.77514,
+   "worst": 2.49467,
+   "frames": 300,
+   "error": 0.0203133,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8 stiff=240",
+  "got": {
+   "ms a frame": 2.34578,
+   "runs": [
+    2.34578
+   ],
+   "first": 3.57687,
+   "worst": 3.22881,
+   "frames": 300,
+   "error": 0.0233978,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8 stiff=480",
+  "got": {
+   "ms a frame": 4.50737,
+   "runs": [
+    4.50737
+   ],
+   "first": 6.18909,
+   "worst": 6.4577,
+   "frames": 300,
+   "error": 0.0044825,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8 stiff=960",
+  "got": {
+   "ms a frame": 8.58998,
+   "runs": [
+    8.58998
+   ],
+   "first": 11.2307,
+   "worst": 10.1163,
+   "frames": 300,
+   "error": 0.0128811,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "mujoco",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 cone=1 impratio=10",
+  "got": {
+   "ms a frame": 1.81742,
+   "runs": [
+    1.81742
+   ],
+   "first": 1.79328,
+   "worst": 2.77322,
+   "frames": 300,
+   "error": 0.0349297,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "mujoco",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 cone=1 impratio=10",
+  "got": {
+   "ms a frame": 3.59616,
+   "runs": [
+    3.59616
+   ],
+   "first": 3.57409,
+   "worst": 3.86616,
+   "frames": 300,
+   "error": 0.0348691,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "mujoco",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=1920 cone=1 impratio=100",
+  "got": {
+   "ms a frame": 8.38447,
+   "runs": [
+    8.38447
+   ],
+   "first": 7.26919,
+   "worst": 13.1884,
+   "frames": 300,
+   "error": 0.0348372,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "mujoco",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 integrator=1",
+  "got": {
+   "ms a frame": 7.35988,
+   "runs": [
+    7.35988
+   ],
+   "first": 7.3869,
+   "worst": 11.9001,
+   "frames": 300,
+   "error": 0.0348047,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "mujoco",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 integrator=1",
+  "got": {
+   "ms a frame": 14.4571,
+   "runs": [
+    14.4571
+   ],
+   "first": 14.4843,
+   "worst": 16.607,
+   "frames": 300,
+   "error": 0.0348043,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "chrono",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 iters=200 warm=1",
+  "got": {
+   "ms a frame": 51.4913,
+   "runs": [
+    51.4913
+   ],
+   "first": 50.8418,
+   "worst": 111.883,
+   "frames": 300,
+   "error": 6.46115,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "chrono",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 iters=100 warm=1",
+  "got": {
+   "ms a frame": 56.6963,
+   "runs": [
+    56.6963
+   ],
+   "first": 52.2293,
+   "worst": 91.7151,
+   "frames": 300,
+   "error": 6.37556,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "chrono",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 iters=200 warm=1",
+  "got": {
+   "ms a frame": 207.307,
+   "runs": [
+    207.307
+   ],
+   "first": 193.897,
+   "worst": 486.461,
+   "frames": 300,
+   "error": 3.29895,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "chrono",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 solver=1 iters=200",
+  "got": {
+   "ms a frame": 214.397,
+   "runs": [
+    214.397
+   ],
+   "first": 149.345,
+   "worst": 421.276,
+   "frames": 300,
+   "error": 0.000137291,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "chrono",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 solver=3",
+  "got": {
+   "ms a frame": 105992.0,
+   "runs": [
+    105992.0
+   ],
+   "first": 105992.0,
+   "worst": null,
+   "frames": 1,
+   "said": ""
+  }
+ },
+ {
+  "scene": "200 four-bars",
+  "engine": "chrono",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 solver=3",
+  "got": {
+   "ms a frame": 213133.0,
+   "runs": [
+    213133.0
+   ],
+   "first": 213133.0,
+   "worst": null,
+   "frames": 1,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "kinetic",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=240",
+  "got": {
+   "ms a frame": 328.183,
+   "runs": [
+    328.183
+   ],
+   "first": 15.6766,
+   "worst": 723.744,
+   "frames": 500,
+   "error": 0.0219515,
+   "deepest": 0.419892,
+   "speed left": 8.11584,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "box3d",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=60 substeps=4",
+  "got": {
+   "ms a frame": 2.63713,
+   "runs": [
+    2.79843,
+    2.63713,
+    2.56059
+   ],
+   "first": 1.31512,
+   "worst": 6.06044,
+   "frames": 500,
+   "error": 0.027171,
+   "deepest": 0.449693,
+   "speed left": 7.82254,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "jolt",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=60",
+  "got": {
+   "ms a frame": 7.37638,
+   "runs": [
+    8.22402,
+    7.23546,
+    7.37638
+   ],
+   "first": 1.70665,
+   "worst": 22.6431,
+   "frames": 500,
+   "error": 0.149269,
+   "deepest": 1.68986,
+   "speed left": 4.56277,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "rapier",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=60",
+  "got": {
+   "ms a frame": 5.47247,
+   "runs": [
+    5.43983,
+    5.47247,
+    5.99712
+   ],
+   "first": 6.89372,
+   "worst": 14.2311,
+   "frames": 500,
+   "error": 0.0201305,
+   "deepest": 0.18827,
+   "speed left": 8.13474,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "mujoco",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=480",
+  "got": {
+   "ms a frame": 292.994,
+   "runs": [
+    292.994
+   ],
+   "first": 19.2144,
+   "worst": 6828.56,
+   "frames": 321,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "chrono",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=240",
+  "got": {
+   "ms a frame": 207.628,
+   "runs": [
+    207.628
+   ],
+   "first": 30.0686,
+   "worst": 838.47,
+   "frames": 436,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=8",
+  "got": {
+   "ms a frame": 3.05967,
+   "runs": [
+    3.05967
+   ],
+   "first": 1.40172,
+   "worst": 5.76107,
+   "frames": 500,
+   "error": 0.0242025,
+   "deepest": 0.196905,
+   "speed left": 7.42591,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16",
+  "got": {
+   "ms a frame": 3.97495,
+   "runs": [
+    3.97495
+   ],
+   "first": 1.46149,
+   "worst": 9.77138,
+   "frames": 500,
+   "error": 0.026194,
+   "deepest": 0.284389,
+   "speed left": 7.79009,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=32",
+  "got": {
+   "ms a frame": 6.72051,
+   "runs": [
+    6.72051
+   ],
+   "first": 1.68535,
+   "worst": 22.8856,
+   "frames": 500,
+   "error": 0.0248193,
+   "deepest": 0.279028,
+   "speed left": 7.50042,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=64",
+  "got": {
+   "ms a frame": 9.44863,
+   "runs": [
+    9.44863
+   ],
+   "first": 2.41055,
+   "worst": 19.6051,
+   "frames": 500,
+   "error": 0.0275028,
+   "deepest": 0.357133,
+   "speed left": 7.75309,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=120 substeps=4",
+  "got": {
+   "ms a frame": 4.69697,
+   "runs": [
+    4.69697
+   ],
+   "first": 1.89823,
+   "worst": 9.73797,
+   "frames": 500,
+   "error": 0.0193822,
+   "deepest": 0.186354,
+   "speed left": 7.62629,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4",
+  "got": {
+   "ms a frame": 8.18508,
+   "runs": [
+    8.18508
+   ],
+   "first": 2.49156,
+   "worst": 17.2944,
+   "frames": 500,
+   "error": 0.0195864,
+   "deepest": 0.275094,
+   "speed left": 7.71582,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8",
+  "got": {
+   "ms a frame": 11.0944,
+   "runs": [
+    11.0944
+   ],
+   "first": 2.64509,
+   "worst": 23.6906,
+   "frames": 500,
+   "error": 0.0183308,
+   "deepest": 0.237541,
+   "speed left": 7.63362,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8",
+  "got": {
+   "ms a frame": 18.4516,
+   "runs": [
+    18.4516
+   ],
+   "first": 4.37781,
+   "worst": 37.8024,
+   "frames": 500,
+   "error": 0.0212894,
+   "deepest": 0.280756,
+   "speed left": 7.6938,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8",
+  "got": {
+   "ms a frame": 34.6443,
+   "runs": [
+    34.6443
+   ],
+   "first": 7.77091,
+   "worst": 70.6404,
+   "frames": 500,
+   "error": 0.0212858,
+   "deepest": 0.274506,
+   "speed left": 7.53558,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16 stiff=120",
+  "got": {
+   "ms a frame": 3.9799,
+   "runs": [
+    3.9799
+   ],
+   "first": 1.38905,
+   "worst": 9.26803,
+   "frames": 500,
+   "error": 0.0208712,
+   "deepest": 0.169516,
+   "speed left": 8.29619,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4 stiff=120",
+  "got": {
+   "ms a frame": 8.05792,
+   "runs": [
+    8.05792
+   ],
+   "first": 2.5898,
+   "worst": 18.6365,
+   "frames": 500,
+   "error": 0.0146126,
+   "deepest": 0.289837,
+   "speed left": 8.00534,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8 stiff=240",
+  "got": {
+   "ms a frame": 10.6891,
+   "runs": [
+    10.6891
+   ],
+   "first": 2.6437,
+   "worst": 26.287,
+   "frames": 500,
+   "error": 0.0139532,
+   "deepest": 0.173217,
+   "speed left": 7.66493,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8 stiff=480",
+  "got": {
+   "ms a frame": 19.2105,
+   "runs": [
+    19.2105
+   ],
+   "first": 4.86652,
+   "worst": 40.8921,
+   "frames": 500,
+   "error": 0.0174959,
+   "deepest": 0.232511,
+   "speed left": 7.98099,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8 stiff=960",
+  "got": {
+   "ms a frame": 41.0318,
+   "runs": [
+    41.0318
+   ],
+   "first": 7.71179,
+   "worst": 101.556,
+   "frames": 500,
+   "error": 0.0176264,
+   "deepest": 0.259109,
+   "speed left": 7.7916,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 iters=20 position=4",
+  "got": {
+   "ms a frame": 7.2994,
+   "runs": [
+    7.2994
+   ],
+   "first": 1.56723,
+   "worst": 19.0055,
+   "frames": 500,
+   "error": 0.0310309,
+   "deepest": 0.345042,
+   "speed left": 6.14357,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 iters=40 position=8",
+  "got": {
+   "ms a frame": 8.97444,
+   "runs": [
+    8.97444
+   ],
+   "first": 1.65497,
+   "worst": 26.0615,
+   "frames": 500,
+   "error": 0.0195953,
+   "deepest": 0.26515,
+   "speed left": 7.09195,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 iters=80 position=16",
+  "got": {
+   "ms a frame": 12.7703,
+   "runs": [
+    12.7703
+   ],
+   "first": 1.7547,
+   "worst": 34.1658,
+   "frames": 500,
+   "error": 0.0184906,
+   "deepest": 0.243266,
+   "speed left": 7.53757,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=120 iters=10 position=2",
+  "got": {
+   "ms a frame": 10.6518,
+   "runs": [
+    10.6518
+   ],
+   "first": 3.35525,
+   "worst": 25.5383,
+   "frames": 500,
+   "error": 0.0164109,
+   "deepest": 0.184043,
+   "speed left": 6.79383,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 iters=10 position=2",
+  "got": {
+   "ms a frame": 19.0176,
+   "runs": [
+    19.0176
+   ],
+   "first": 6.73517,
+   "worst": 42.2496,
+   "frames": 500,
+   "error": 0.00960694,
+   "deepest": 0.0523457,
+   "speed left": 7.63855,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 iters=20 position=4",
+  "got": {
+   "ms a frame": 21.9217,
+   "runs": [
+    21.9217
+   ],
+   "first": 6.90456,
+   "worst": 50.7713,
+   "frames": 500,
+   "error": 0.00950041,
+   "deepest": 0.056541,
+   "speed left": 7.58443,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 iters=20 position=4",
+  "got": {
+   "ms a frame": 41.2341,
+   "runs": [
+    41.2341
+   ],
+   "first": 13.6096,
+   "worst": 88.3021,
+   "frames": 500,
+   "error": 0.00840599,
+   "deepest": 0.0481861,
+   "speed left": 7.73668,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 iters=20 position=4",
+  "got": {
+   "ms a frame": 77.0237,
+   "runs": [
+    77.0237
+   ],
+   "first": 26.6812,
+   "worst": 178.696,
+   "frames": 500,
+   "error": 0.00763713,
+   "deepest": 0.0269817,
+   "speed left": 7.56802,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=8",
+  "got": {
+   "ms a frame": 6.40868,
+   "runs": [
+    6.40868
+   ],
+   "first": 7.66186,
+   "worst": 17.8102,
+   "frames": 500,
+   "error": 0.0201356,
+   "deepest": 0.197426,
+   "speed left": 7.63384,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16",
+  "got": {
+   "ms a frame": 7.59195,
+   "runs": [
+    7.59195
+   ],
+   "first": 8.65624,
+   "worst": 16.2758,
+   "frames": 500,
+   "error": 0.0192515,
+   "deepest": 0.188206,
+   "speed left": 7.82875,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=32",
+  "got": {
+   "ms a frame": 12.2518,
+   "runs": [
+    12.2518
+   ],
+   "first": 11.0921,
+   "worst": 29.4213,
+   "frames": 500,
+   "error": 0.0206912,
+   "deepest": 0.201942,
+   "speed left": 7.81501,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=64",
+  "got": {
+   "ms a frame": 19.8776,
+   "runs": [
+    19.8776
+   ],
+   "first": 15.032,
+   "worst": 57.0262,
+   "frames": 500,
+   "error": 0.0202475,
+   "deepest": 0.271117,
+   "speed left": 8.02513,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=120 substeps=4",
+  "got": {
+   "ms a frame": 9.59308,
+   "runs": [
+    9.59308
+   ],
+   "first": 9.6394,
+   "worst": 23.5067,
+   "frames": 500,
+   "error": 0.00853194,
+   "deepest": 0.097936,
+   "speed left": 7.76033,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4",
+  "got": {
+   "ms a frame": 16.8296,
+   "runs": [
+    16.8296
+   ],
+   "first": 13.366,
+   "worst": 33.9161,
+   "frames": 500,
+   "error": 0.00674651,
+   "deepest": 0.0920456,
+   "speed left": 7.83724,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8",
+  "got": {
+   "ms a frame": 19.361,
+   "runs": [
+    19.361
+   ],
+   "first": 17.6066,
+   "worst": 41.3755,
+   "frames": 500,
+   "error": 0.00673825,
+   "deepest": 0.0823246,
+   "speed left": 7.82337,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8",
+  "got": {
+   "ms a frame": 36.9775,
+   "runs": [
+    36.9775
+   ],
+   "first": 24.3794,
+   "worst": 86.0755,
+   "frames": 500,
+   "error": 0.00601304,
+   "deepest": 0.0658227,
+   "speed left": 7.90769,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8",
+  "got": {
+   "ms a frame": 73.9155,
+   "runs": [
+    73.9155
+   ],
+   "first": 50.509,
+   "worst": 176.848,
+   "frames": 500,
+   "error": 0.00524175,
+   "deepest": 0.0550671,
+   "speed left": 7.74937,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16 stiff=120",
+  "got": {
+   "ms a frame": 9.11977,
+   "runs": [
+    9.11977
+   ],
+   "first": 9.12176,
+   "worst": 24.4167,
+   "frames": 500,
+   "error": 0.0195944,
+   "deepest": 0.216824,
+   "speed left": 8.15774,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4 stiff=120",
+  "got": {
+   "ms a frame": 17.9296,
+   "runs": [
+    17.9296
+   ],
+   "first": 12.95,
+   "worst": 42.5739,
+   "frames": 500,
+   "error": 0.00164708,
+   "deepest": 0.029515,
+   "speed left": 7.7417,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8 stiff=240",
+  "got": {
+   "ms a frame": 21.361,
+   "runs": [
+    21.361
+   ],
+   "first": 16.0047,
+   "worst": 52.4244,
+   "frames": 500,
+   "error": 0.00178276,
+   "deepest": 0.0346255,
+   "speed left": 8.25163,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8 stiff=480",
+  "got": {
+   "ms a frame": 40.6375,
+   "runs": [
+    40.6375
+   ],
+   "first": 25.8524,
+   "worst": 99.1933,
+   "frames": 500,
+   "error": 0.000632383,
+   "deepest": 0.0122552,
+   "speed left": 7.57592,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8 stiff=960",
+  "got": {
+   "ms a frame": 75.0472,
+   "runs": [
+    75.0472
+   ],
+   "first": 45.9565,
+   "worst": 188.355,
+   "frames": 500,
+   "error": 0.000521129,
+   "deepest": 0.00848835,
+   "speed left": 7.8244,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "box3d",
+  "kind": "equal",
+  "threads": 4,
+  "settings": "hz=60 substeps=16 stiff=120",
+  "got": {
+   "ms a frame": 4.12817,
+   "runs": [
+    4.52852,
+    4.12817,
+    4.01791
+   ],
+   "first": 1.82434,
+   "worst": 8.92234,
+   "frames": 500,
+   "error": 0.0208712,
+   "deepest": 0.169516,
+   "speed left": 8.29619,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "jolt",
+  "kind": "equal",
+  "threads": 4,
+  "settings": "hz=60 iters=40 position=8",
+  "got": {
+   "ms a frame": 9.32443,
+   "runs": [
+    9.32443,
+    9.40058,
+    9.30529
+   ],
+   "first": 1.58408,
+   "worst": 24.494,
+   "frames": 500,
+   "error": 0.0195953,
+   "deepest": 0.26515,
+   "speed left": 7.09195,
+   "said": ""
+  }
+ },
+ {
+  "scene": "5,120 tumbling cubes",
+  "engine": "rapier",
+  "kind": "equal",
+  "threads": 4,
+  "settings": "hz=60",
+  "got": {
+   "ms a frame": 5.52504,
+   "runs": [
+    6.00988,
+    5.52504,
+    5.31237
+   ],
+   "first": 6.98268,
+   "worst": 14.485,
+   "frames": 500,
+   "error": 0.0217573,
+   "deepest": 0.284964,
+   "speed left": 7.94382,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "kinetic",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=240",
+  "got": {
+   "ms a frame": 3.66761,
+   "runs": [
+    3.66761
+   ],
+   "first": 31.1689,
+   "worst": 61.1939,
+   "frames": 600,
+   "error": 0.000145398,
+   "deepest": 0.000240457,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "box3d",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=60 substeps=4",
+  "got": {
+   "ms a frame": 0.182645,
+   "runs": [
+    0.188994,
+    0.181804,
+    0.182645
+   ],
+   "first": 27.4256,
+   "worst": 11.0831,
+   "frames": 600,
+   "error": 0.000992807,
+   "deepest": 0.00154057,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "jolt",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=60",
+  "got": {
+   "ms a frame": 0.453341,
+   "runs": [
+    0.452778,
+    0.453341,
+    0.457102
+   ],
+   "first": 5.59286,
+   "worst": 8.19425,
+   "frames": 600,
+   "error": 0.000576327,
+   "deepest": 0.00183072,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "rapier",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=60",
+  "got": {
+   "ms a frame": 0.495303,
+   "runs": [
+    0.504381,
+    0.488788,
+    0.495303
+   ],
+   "first": 26.3463,
+   "worst": 36.4908,
+   "frames": 600,
+   "error": 0.0010086,
+   "deepest": 0.00159552,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "mujoco",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=480",
+  "got": {
+   "ms a frame": 291.621,
+   "runs": [
+    291.621
+   ],
+   "first": 122.723,
+   "worst": 392.282,
+   "frames": 310,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "chrono",
+  "kind": "comes",
+  "threads": 4,
+  "settings": "hz=240",
+  "got": {
+   "ms a frame": 1204.9,
+   "runs": [
+    1204.9
+   ],
+   "first": 1062.1,
+   "worst": 2287.63,
+   "frames": 76,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=8",
+  "got": {
+   "ms a frame": 0.226038,
+   "runs": [
+    0.226038
+   ],
+   "first": 28.4789,
+   "worst": 8.44925,
+   "frames": 600,
+   "error": 0.00097154,
+   "deepest": 0.0015051,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16",
+  "got": {
+   "ms a frame": 0.318406,
+   "runs": [
+    0.318406
+   ],
+   "first": 28.6236,
+   "worst": 15.2653,
+   "frames": 600,
+   "error": 0.000976598,
+   "deepest": 0.00152936,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=32",
+  "got": {
+   "ms a frame": 0.499636,
+   "runs": [
+    0.499636
+   ],
+   "first": 30.1881,
+   "worst": 19.2551,
+   "frames": 600,
+   "error": 0.000961607,
+   "deepest": 0.00152475,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=64",
+  "got": {
+   "ms a frame": 0.888202,
+   "runs": [
+    0.888202
+   ],
+   "first": 32.1492,
+   "worst": 24.9122,
+   "frames": 600,
+   "error": 0.000914253,
+   "deepest": 0.0014679,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=120 substeps=4",
+  "got": {
+   "ms a frame": 0.326698,
+   "runs": [
+    0.326698
+   ],
+   "first": 29.6433,
+   "worst": 13.1404,
+   "frames": 600,
+   "error": 0.00100331,
+   "deepest": 0.00155656,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4",
+  "got": {
+   "ms a frame": 0.620216,
+   "runs": [
+    0.620216
+   ],
+   "first": 32.1891,
+   "worst": 17.4694,
+   "frames": 600,
+   "error": 0.00098437,
+   "deepest": 0.00153855,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8",
+  "got": {
+   "ms a frame": 0.941261,
+   "runs": [
+    0.941261
+   ],
+   "first": 34.5374,
+   "worst": 24.8839,
+   "frames": 600,
+   "error": 0.000963227,
+   "deepest": 0.00153108,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8",
+  "got": {
+   "ms a frame": 1.77593,
+   "runs": [
+    1.77593
+   ],
+   "first": 41.4367,
+   "worst": 35.8062,
+   "frames": 600,
+   "error": 0.000909991,
+   "deepest": 0.00146605,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8",
+  "got": {
+   "ms a frame": 3.52058,
+   "runs": [
+    3.52058
+   ],
+   "first": 59.8933,
+   "worst": 60.2403,
+   "frames": 600,
+   "error": 0.000819301,
+   "deepest": 0.00134251,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16 stiff=120",
+  "got": {
+   "ms a frame": 0.406178,
+   "runs": [
+    0.406178
+   ],
+   "first": 31.4352,
+   "worst": 11.1179,
+   "frames": 600,
+   "error": 6.5143e-05,
+   "deepest": 0.000103703,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4 stiff=120",
+  "got": {
+   "ms a frame": 0.762844,
+   "runs": [
+    0.762844
+   ],
+   "first": 36.6569,
+   "worst": 24.57,
+   "frames": 600,
+   "error": 6.47787e-05,
+   "deepest": 0.000102996,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8 stiff=240",
+  "got": {
+   "ms a frame": 1.25202,
+   "runs": [
+    1.25202
+   ],
+   "first": 36.3891,
+   "worst": 21.1207,
+   "frames": 600,
+   "error": 1.62288e-05,
+   "deepest": 2.59734e-05,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8 stiff=480",
+  "got": {
+   "ms a frame": 2.77184,
+   "runs": [
+    2.77184
+   ],
+   "first": 53.4896,
+   "worst": 40.8171,
+   "frames": 600,
+   "error": 3.99316e-06,
+   "deepest": 6.52924e-06,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "box3d",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8 stiff=960",
+  "got": {
+   "ms a frame": 17.5006,
+   "runs": [
+    17.5006
+   ],
+   "first": 71.2347,
+   "worst": 114.249,
+   "frames": 600,
+   "error": 1.36906e-06,
+   "deepest": 1.71752e-06,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 iters=20 position=4",
+  "got": {
+   "ms a frame": 0.50353,
+   "runs": [
+    0.50353
+   ],
+   "first": 5.53243,
+   "worst": 9.46024,
+   "frames": 600,
+   "error": 0.000168513,
+   "deepest": 0.000426175,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 iters=40 position=8",
+  "got": {
+   "ms a frame": 0.657087,
+   "runs": [
+    0.657087
+   ],
+   "first": 5.86371,
+   "worst": 11.9246,
+   "frames": 600,
+   "error": 7.78607e-05,
+   "deepest": 0.000250435,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 iters=80 position=16",
+  "got": {
+   "ms a frame": 0.962255,
+   "runs": [
+    0.962255
+   ],
+   "first": 5.93875,
+   "worst": 17.8532,
+   "frames": 600,
+   "error": 2.82843e-05,
+   "deepest": 9.98241e-05,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=120 iters=10 position=2",
+  "got": {
+   "ms a frame": 0.879803,
+   "runs": [
+    0.879803
+   ],
+   "first": 8.81875,
+   "worst": 15.8785,
+   "frames": 600,
+   "error": 0.000151121,
+   "deepest": 0.000397973,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 iters=10 position=2",
+  "got": {
+   "ms a frame": 1.70818,
+   "runs": [
+    1.70818
+   ],
+   "first": 17.5593,
+   "worst": 30.7308,
+   "frames": 600,
+   "error": 3.74833e-05,
+   "deepest": 7.64137e-05,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 iters=20 position=4",
+  "got": {
+   "ms a frame": 1.97504,
+   "runs": [
+    1.97504
+   ],
+   "first": 18.545,
+   "worst": 35.5279,
+   "frames": 600,
+   "error": 2.24039e-05,
+   "deepest": 5.46163e-05,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 iters=20 position=4",
+  "got": {
+   "ms a frame": 3.71435,
+   "runs": [
+    3.71435
+   ],
+   "first": 33.3299,
+   "worst": 69.9666,
+   "frames": 600,
+   "error": 6.41176e-06,
+   "deepest": 2.18688e-05,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "jolt",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 iters=20 position=4",
+  "got": {
+   "ms a frame": 6.76825,
+   "runs": [
+    6.76825
+   ],
+   "first": 63.7733,
+   "worst": 134.222,
+   "frames": 600,
+   "error": 3.14245e-06,
+   "deepest": 1.00528e-05,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=8",
+  "got": {
+   "ms a frame": 0.719148,
+   "runs": [
+    0.719148
+   ],
+   "first": 28.4912,
+   "worst": 43.3631,
+   "frames": 600,
+   "error": 0.000989862,
+   "deepest": 0.00153964,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16",
+  "got": {
+   "ms a frame": 0.829666,
+   "runs": [
+    0.829666
+   ],
+   "first": 28.8241,
+   "worst": 52.9477,
+   "frames": 600,
+   "error": 0.000984194,
+   "deepest": 0.00154361,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=32",
+  "got": {
+   "ms a frame": 1.20554,
+   "runs": [
+    1.20554
+   ],
+   "first": 30.5037,
+   "worst": 55.7556,
+   "frames": 600,
+   "error": 0.000967591,
+   "deepest": 0.00154417,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=64",
+  "got": {
+   "ms a frame": 1.93415,
+   "runs": [
+    1.93415
+   ],
+   "first": 35.6023,
+   "worst": 54.5838,
+   "frames": 600,
+   "error": 0.000917873,
+   "deepest": 0.00149877,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=120 substeps=4",
+  "got": {
+   "ms a frame": 0.85984,
+   "runs": [
+    0.85984
+   ],
+   "first": 71.0484,
+   "worst": 15.4289,
+   "frames": 600,
+   "error": 0.000996354,
+   "deepest": 0.00153804,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4",
+  "got": {
+   "ms a frame": 1.61982,
+   "runs": [
+    1.61982
+   ],
+   "first": 81.7739,
+   "worst": 25.2577,
+   "frames": 600,
+   "error": 0.00133735,
+   "deepest": 0.00706814,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8",
+  "got": {
+   "ms a frame": 2.00236,
+   "runs": [
+    2.00236
+   ],
+   "first": 85.4264,
+   "worst": 31.8363,
+   "frames": 600,
+   "error": 0.000970158,
+   "deepest": 0.00154166,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8",
+  "got": {
+   "ms a frame": 3.91307,
+   "runs": [
+    3.91307
+   ],
+   "first": 111.398,
+   "worst": 61.4485,
+   "frames": 600,
+   "error": 0.000914702,
+   "deepest": 0.00147511,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8",
+  "got": {
+   "ms a frame": 7.47562,
+   "runs": [
+    7.47562
+   ],
+   "first": 144.654,
+   "worst": 118.937,
+   "frames": 600,
+   "error": 0.000815339,
+   "deepest": 0.00135429,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=60 substeps=16 stiff=120",
+  "got": {
+   "ms a frame": 1.13127,
+   "runs": [
+    1.13127
+   ],
+   "first": 32.1012,
+   "worst": 62.0529,
+   "frames": 600,
+   "error": 6.42498e-05,
+   "deepest": 0.000102438,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=4 stiff=120",
+  "got": {
+   "ms a frame": 2.13697,
+   "runs": [
+    2.13697
+   ],
+   "first": 86.666,
+   "worst": 37.1659,
+   "frames": 600,
+   "error": 0.000261184,
+   "deepest": 0.00482291,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=240 substeps=8 stiff=240",
+  "got": {
+   "ms a frame": 3.70086,
+   "runs": [
+    3.70086
+   ],
+   "first": 92.5643,
+   "worst": 63.4888,
+   "frames": 600,
+   "error": 0.000168341,
+   "deepest": 0.00260652,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=480 substeps=8 stiff=480",
+  "got": {
+   "ms a frame": 7.92625,
+   "runs": [
+    7.92625
+   ],
+   "first": 109.901,
+   "worst": 105.861,
+   "frames": 600,
+   "error": 0.000191081,
+   "deepest": 0.00291438,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "rapier",
+  "kind": "tried",
+  "threads": 4,
+  "settings": "hz=960 substeps=8 stiff=960",
+  "got": {
+   "ms a frame": 21.1824,
+   "runs": [
+    21.1824
+   ],
+   "first": 175.204,
+   "worst": 201.645,
+   "frames": 600,
+   "error": 1.37529e-06,
+   "deepest": 1.77972e-06,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "box3d",
+  "kind": "equal",
+  "threads": 4,
+  "settings": "hz=60 substeps=16 stiff=120",
+  "got": {
+   "ms a frame": 0.40751,
+   "runs": [
+    0.385806,
+    0.40751,
+    0.495648
+   ],
+   "first": 32.3512,
+   "worst": 9.31724,
+   "frames": 600,
+   "error": 6.5143e-05,
+   "deepest": 0.000103703,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "jolt",
+  "kind": "equal",
+  "threads": 4,
+  "settings": "hz=60 iters=40 position=8",
+  "got": {
+   "ms a frame": 0.674799,
+   "runs": [
+    0.674799,
+    0.677082,
+    0.665318
+   ],
+   "first": 6.52904,
+   "worst": 12.5584,
+   "frames": 600,
+   "error": 7.78607e-05,
+   "deepest": 0.000250435,
+   "speed left": 0.0,
+   "said": ""
+  }
+ },
+ {
+  "scene": "Kinetic's pile",
+  "engine": "rapier",
+  "kind": "equal",
+  "threads": 4,
+  "settings": "hz=60 substeps=16 stiff=120",
+  "got": {
+   "ms a frame": 0.959519,
+   "runs": [
+    1.06981,
+    0.897456,
+    0.959519
+   ],
+   "first": 30.2305,
+   "worst": 48.6019,
+   "frames": 600,
+   "error": 6.42498e-05,
+   "deepest": 0.000102438,
+   "speed left": 0.0,
+   "said": ""
+  }
+ }
+]

@@ -1,0 +1,1967 @@
+[
+ {
+  "case": "slope",
+  "engine": "kinetic",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "0.1 below": {
+    "slid": 7.02655e-05,
+    "exact": 0.0
+   },
+   "0.1 above": {
+    "slid": 0.249575,
+    "exact": 0.249504
+   },
+   "2 above": {
+    "slid": 4.98914,
+    "exact": 4.98907
+   }
+  }
+ },
+ {
+  "case": "slope",
+  "engine": "kinetic",
+  "kind": "careful",
+  "settings": "hz=960 sleep=0",
+  "got": {
+   "0.1 below": {
+    "slid": 7.07144e-05,
+    "exact": 0.0
+   },
+   "0.1 above": {
+    "slid": 0.249575,
+    "exact": 0.249504
+   },
+   "2 above": {
+    "slid": 4.98914,
+    "exact": 4.98907
+   }
+  }
+ },
+ {
+  "case": "slope",
+  "engine": "kinetic",
+  "kind": "stiff",
+  "settings": "hz=1920 stiff=240 sleep=0",
+  "got": {
+   "0.1 below": {
+    "slid": 1.10618e-06,
+    "exact": 0.0
+   },
+   "0.1 above": {
+    "slid": 0.249505,
+    "exact": 0.249504
+   },
+   "2 above": {
+    "slid": 4.98907,
+    "exact": 4.98907
+   }
+  }
+ },
+ {
+  "case": "slope",
+  "engine": "box3d",
+  "kind": "comes",
+  "settings": "hz=60 substeps=4",
+  "got": {
+   "0.1 below": {
+    "slid": 0.00588232,
+    "exact": 0.0
+   },
+   "0.1 above": {
+    "slid": 0.0108252,
+    "exact": 0.249504
+   },
+   "2 above": {
+    "slid": 5.06897,
+    "exact": 4.98907
+   }
+  }
+ },
+ {
+  "case": "slope",
+  "engine": "box3d",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "0.1 below": {
+    "slid": 0.000101507,
+    "exact": 0.0
+   },
+   "0.1 above": {
+    "slid": 0.262927,
+    "exact": 0.249504
+   },
+   "2 above": {
+    "slid": 5.00515,
+    "exact": 4.98907
+   }
+  }
+ },
+ {
+  "case": "slope",
+  "engine": "box3d",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "0.1 below": {
+    "slid": 0.000107933,
+    "exact": 0.0
+   },
+   "0.1 above": {
+    "slid": 0.259771,
+    "exact": 0.249504
+   },
+   "2 above": {
+    "slid": 4.99791,
+    "exact": 4.98907
+   }
+  }
+ },
+ {
+  "case": "slope",
+  "engine": "jolt",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "0.1 below": {
+    "slid": 0.000142103,
+    "exact": 0.0
+   },
+   "0.1 above": {
+    "slid": 0.00352325,
+    "exact": 0.249504
+   },
+   "2 above": {
+    "slid": 5.00403,
+    "exact": 4.98907
+   }
+  }
+ },
+ {
+  "case": "slope",
+  "engine": "jolt",
+  "kind": "careful",
+  "settings": "hz=240 iters=20 position=4 sleep=0",
+  "got": {
+   "0.1 below": {
+    "slid": 4.49242e-07,
+    "exact": 0.0
+   },
+   "0.1 above": {
+    "slid": 0.249717,
+    "exact": 0.249504
+   },
+   "2 above": {
+    "slid": 4.99321,
+    "exact": 4.98907
+   }
+  }
+ },
+ {
+  "case": "slope",
+  "engine": "rapier",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "0.1 below": {
+    "slid": 0.00431505,
+    "exact": 0.0
+   },
+   "0.1 above": {
+    "slid": 0.00921983,
+    "exact": 0.249504
+   },
+   "2 above": {
+    "slid": 5.04798,
+    "exact": 4.98907
+   }
+  }
+ },
+ {
+  "case": "slope",
+  "engine": "rapier",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "0.1 below": {
+    "slid": 8.44437e-05,
+    "exact": 0.0
+   },
+   "0.1 above": {
+    "slid": 0.257677,
+    "exact": 0.249504
+   },
+   "2 above": {
+    "slid": 4.99661,
+    "exact": 4.98907
+   }
+  }
+ },
+ {
+  "case": "slope",
+  "engine": "rapier",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "0.1 below": {
+    "slid": 7.00755e-05,
+    "exact": 0.0
+   },
+   "0.1 above": {
+    "slid": 0.257644,
+    "exact": 0.249504
+   },
+   "2 above": {
+    "slid": 4.99622,
+    "exact": 4.98907
+   }
+  }
+ },
+ {
+  "case": "slope",
+  "engine": "mujoco",
+  "kind": "comes",
+  "settings": "hz=480",
+  "got": {
+   "0.1 below": {
+    "slid": 0.101344,
+    "exact": 0.0
+   },
+   "0.1 above": {
+    "slid": 0.339437,
+    "exact": 0.249504
+   },
+   "2 above": {
+    "slid": 5.00192,
+    "exact": 4.98907
+   }
+  }
+ },
+ {
+  "case": "slope",
+  "engine": "mujoco",
+  "kind": "careful",
+  "settings": "hz=1920 cone=1 impratio=100 sleep=0",
+  "got": {
+   "0.1 below": {
+    "slid": 0.000182503,
+    "exact": 0.0
+   },
+   "0.1 above": {
+    "slid": 0.283471,
+    "exact": 0.249504
+   },
+   "2 above": {
+    "slid": 4.99167,
+    "exact": 4.98907
+   }
+  }
+ },
+ {
+  "case": "slope",
+  "engine": "chrono",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "0.1 below": {
+    "slid": 0.00312994,
+    "exact": 0.0
+   },
+   "0.1 above": {
+    "slid": 0.252693,
+    "exact": 0.249504
+   },
+   "2 above": {
+    "slid": 4.99027,
+    "exact": 4.98907
+   }
+  }
+ },
+ {
+  "case": "slope",
+  "engine": "chrono",
+  "kind": "careful",
+  "settings": "hz=960 iters=200 warm=1 sleep=0",
+  "got": {
+   "0.1 below": {
+    "slid": 3.51836e-07,
+    "exact": 0.0
+   },
+   "0.1 above": {
+    "slid": 0.249546,
+    "exact": 0.249504
+   },
+   "2 above": {
+    "slid": 4.98935,
+    "exact": 4.98907
+   }
+  }
+ },
+ {
+  "case": "ball",
+  "engine": "kinetic",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "speed": 2.85714,
+   "exact": 2.85714,
+   "rim": 2.85714
+  }
+ },
+ {
+  "case": "ball",
+  "engine": "kinetic",
+  "kind": "careful",
+  "settings": "hz=960 sleep=0",
+  "got": {
+   "speed": 2.85714,
+   "exact": 2.85714,
+   "rim": 2.85714
+  }
+ },
+ {
+  "case": "ball",
+  "engine": "kinetic",
+  "kind": "stiff",
+  "settings": "hz=1920 stiff=240 sleep=0",
+  "got": {
+   "speed": 2.85714,
+   "exact": 2.85714,
+   "rim": 2.85714
+  }
+ },
+ {
+  "case": "ball",
+  "engine": "box3d",
+  "kind": "comes",
+  "settings": "hz=60 substeps=4",
+  "got": {
+   "speed": 2.85348,
+   "exact": 2.85714,
+   "rim": 2.86287
+  }
+ },
+ {
+  "case": "ball",
+  "engine": "box3d",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "speed": 2.85607,
+   "exact": 2.85714,
+   "rim": 2.85843
+  }
+ },
+ {
+  "case": "ball",
+  "engine": "box3d",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "speed": 2.8563,
+   "exact": 2.85714,
+   "rim": 2.85805
+  }
+ },
+ {
+  "case": "ball",
+  "engine": "jolt",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "speed": 2.85714,
+   "exact": 2.85714,
+   "rim": 2.85714
+  }
+ },
+ {
+  "case": "ball",
+  "engine": "jolt",
+  "kind": "careful",
+  "settings": "hz=240 iters=20 position=4 sleep=0",
+  "got": {
+   "speed": 2.85715,
+   "exact": 2.85714,
+   "rim": 2.85714
+  }
+ },
+ {
+  "case": "ball",
+  "engine": "rapier",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "speed": 2.85224,
+   "exact": 2.85714,
+   "rim": 2.86563
+  }
+ },
+ {
+  "case": "ball",
+  "engine": "rapier",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "speed": 2.85679,
+   "exact": 2.85714,
+   "rim": 2.85803
+  }
+ },
+ {
+  "case": "ball",
+  "engine": "rapier",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "speed": 2.857,
+   "exact": 2.85714,
+   "rim": 2.85762
+  }
+ },
+ {
+  "case": "ball",
+  "engine": "mujoco",
+  "kind": "comes",
+  "settings": "hz=480",
+  "got": {
+   "speed": 2.85677,
+   "exact": 2.85714,
+   "rim": 2.85737
+  }
+ },
+ {
+  "case": "ball",
+  "engine": "mujoco",
+  "kind": "careful",
+  "settings": "hz=1920 cone=1 impratio=100 sleep=0",
+  "got": {
+   "speed": 2.85645,
+   "exact": 2.85714,
+   "rim": 2.85855
+  }
+ },
+ {
+  "case": "ball",
+  "engine": "chrono",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "speed": 2.8573,
+   "exact": 2.85714,
+   "rim": 2.8573
+  }
+ },
+ {
+  "case": "ball",
+  "engine": "chrono",
+  "kind": "careful",
+  "settings": "hz=960 iters=200 warm=1 sleep=0",
+  "got": {
+   "speed": 2.85725,
+   "exact": 2.85714,
+   "rim": 2.85725
+  }
+ },
+ {
+  "case": "plate",
+  "engine": "kinetic",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "2.0 m/s 2.0 rad/s": {
+    "went": 0.444064,
+    "exact": 0.444169,
+    "turned": 0.310302,
+    "exact turn": 0.308842
+   },
+   "0.5 m/s 6.0 rad/s": {
+    "went": 0.132296,
+    "exact": 0.132653,
+    "turned": 0.885902,
+    "exact turn": 0.884954
+   }
+  }
+ },
+ {
+  "case": "plate",
+  "engine": "kinetic",
+  "kind": "careful",
+  "settings": "hz=960 sleep=0",
+  "got": {
+   "2.0 m/s 2.0 rad/s": {
+    "went": 0.44422,
+    "exact": 0.444169,
+    "turned": 0.309413,
+    "exact turn": 0.308842
+   },
+   "0.5 m/s 6.0 rad/s": {
+    "went": 0.132573,
+    "exact": 0.132653,
+    "turned": 0.885501,
+    "exact turn": 0.884954
+   }
+  }
+ },
+ {
+  "case": "plate",
+  "engine": "kinetic",
+  "kind": "stiff",
+  "settings": "hz=1920 stiff=240 sleep=0",
+  "got": {
+   "2.0 m/s 2.0 rad/s": {
+    "went": 0.444145,
+    "exact": 0.444169,
+    "turned": 0.309118,
+    "exact turn": 0.308842
+   },
+   "0.5 m/s 6.0 rad/s": {
+    "went": 0.132604,
+    "exact": 0.132653,
+    "turned": 0.885011,
+    "exact turn": 0.884954
+   }
+  }
+ },
+ {
+  "case": "plate",
+  "engine": "box3d",
+  "kind": "comes",
+  "settings": "hz=60 substeps=4",
+  "got": {
+   "2.0 m/s 2.0 rad/s": {
+    "went": 0.403745,
+    "exact": 0.444169,
+    "turned": 0.0920696,
+    "exact turn": 0.308842
+   },
+   "0.5 m/s 6.0 rad/s": {
+    "went": 0.0244819,
+    "exact": 0.132653,
+    "turned": 0.852856,
+    "exact turn": 0.884954
+   }
+  }
+ },
+ {
+  "case": "plate",
+  "engine": "box3d",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "2.0 m/s 2.0 rad/s": {
+    "went": 0.407385,
+    "exact": 0.444169,
+    "turned": 0.095692,
+    "exact turn": 0.308842
+   },
+   "0.5 m/s 6.0 rad/s": {
+    "went": 0.0253803,
+    "exact": 0.132653,
+    "turned": 0.86378,
+    "exact turn": 0.884954
+   }
+  }
+ },
+ {
+  "case": "plate",
+  "engine": "box3d",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "2.0 m/s 2.0 rad/s": {
+    "went": 0.407365,
+    "exact": 0.444169,
+    "turned": 0.0956208,
+    "exact turn": 0.308842
+   },
+   "0.5 m/s 6.0 rad/s": {
+    "went": 0.0253632,
+    "exact": 0.132653,
+    "turned": 0.863699,
+    "exact turn": 0.884954
+   }
+  }
+ },
+ {
+  "case": "plate",
+  "engine": "jolt",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "2.0 m/s 2.0 rad/s": {
+    "went": 0.391394,
+    "exact": 0.444169,
+    "turned": 0.0799914,
+    "exact turn": 0.308842
+   },
+   "0.5 m/s 6.0 rad/s": {
+    "went": 0.0213994,
+    "exact": 0.132653,
+    "turned": 0.815879,
+    "exact turn": 0.884954
+   }
+  }
+ },
+ {
+  "case": "plate",
+  "engine": "jolt",
+  "kind": "careful",
+  "settings": "hz=240 iters=20 position=4 sleep=0",
+  "got": {
+   "2.0 m/s 2.0 rad/s": {
+    "went": 0.403724,
+    "exact": 0.444169,
+    "turned": 0.0919866,
+    "exact turn": 0.308842
+   },
+   "0.5 m/s 6.0 rad/s": {
+    "went": 0.0244627,
+    "exact": 0.132653,
+    "turned": 0.852791,
+    "exact turn": 0.884954
+   }
+  }
+ },
+ {
+  "case": "plate",
+  "engine": "rapier",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "2.0 m/s 2.0 rad/s": {
+    "went": 0.403745,
+    "exact": 0.444169,
+    "turned": 0.0920613,
+    "exact turn": 0.308842
+   },
+   "0.5 m/s 6.0 rad/s": {
+    "went": 0.02448,
+    "exact": 0.132653,
+    "turned": 0.852863,
+    "exact turn": 0.884954
+   }
+  }
+ },
+ {
+  "case": "plate",
+  "engine": "rapier",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "2.0 m/s 2.0 rad/s": {
+    "went": 0.407385,
+    "exact": 0.444169,
+    "turned": 0.0956803,
+    "exact turn": 0.308842
+   },
+   "0.5 m/s 6.0 rad/s": {
+    "went": 0.0253773,
+    "exact": 0.132653,
+    "turned": 0.863801,
+    "exact turn": 0.884954
+   }
+  }
+ },
+ {
+  "case": "plate",
+  "engine": "rapier",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "2.0 m/s 2.0 rad/s": {
+    "went": 0.407365,
+    "exact": 0.444169,
+    "turned": 0.0956222,
+    "exact turn": 0.308842
+   },
+   "0.5 m/s 6.0 rad/s": {
+    "went": 0.0253631,
+    "exact": 0.132653,
+    "turned": 0.86372,
+    "exact turn": 0.884954
+   }
+  }
+ },
+ {
+  "case": "plate",
+  "engine": "mujoco",
+  "kind": "comes",
+  "settings": "hz=480",
+  "got": {
+   "2.0 m/s 2.0 rad/s": {
+    "went": 0.47582,
+    "exact": 0.444169,
+    "turned": 0.481608,
+    "exact turn": 0.308842
+   },
+   "0.5 m/s 6.0 rad/s": {
+    "went": 0.143918,
+    "exact": 0.132653,
+    "turned": 0.974385,
+    "exact turn": 0.884954
+   }
+  }
+ },
+ {
+  "case": "plate",
+  "engine": "mujoco",
+  "kind": "careful",
+  "settings": "hz=1920 cone=1 impratio=100 sleep=0",
+  "got": {
+   "2.0 m/s 2.0 rad/s": {
+    "went": 0.443224,
+    "exact": 0.444169,
+    "turned": 0.311703,
+    "exact turn": 0.308842
+   },
+   "0.5 m/s 6.0 rad/s": {
+    "went": 0.123352,
+    "exact": 0.132653,
+    "turned": 0.885393,
+    "exact turn": 0.884954
+   }
+  }
+ },
+ {
+  "case": "plate",
+  "engine": "chrono",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "2.0 m/s 2.0 rad/s": {
+    "went": 0.436793,
+    "exact": 0.444169,
+    "turned": 0.305541,
+    "exact turn": 0.308842
+   },
+   "0.5 m/s 6.0 rad/s": {
+    "went": 0.118987,
+    "exact": 0.132653,
+    "turned": 0.792533,
+    "exact turn": 0.884954
+   }
+  }
+ },
+ {
+  "case": "plate",
+  "engine": "chrono",
+  "kind": "careful",
+  "settings": "hz=960 iters=200 warm=1 sleep=0",
+  "got": {
+   "2.0 m/s 2.0 rad/s": {
+    "went": 0.439463,
+    "exact": 0.444169,
+    "turned": 0.318817,
+    "exact turn": 0.308842
+   },
+   "0.5 m/s 6.0 rad/s": {
+    "went": 0.127056,
+    "exact": 0.132653,
+    "turned": 0.834118,
+    "exact turn": 0.884954
+   }
+  }
+ },
+ {
+  "case": "cards",
+  "engine": "kinetic",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "moved": 0.203589,
+   "after a second": 0.000673294
+  }
+ },
+ {
+  "case": "cards",
+  "engine": "kinetic",
+  "kind": "careful",
+  "settings": "hz=960 sleep=0",
+  "got": {
+   "moved": 0.192907,
+   "after a second": 0.0033432
+  }
+ },
+ {
+  "case": "cards",
+  "engine": "kinetic",
+  "kind": "stiff",
+  "settings": "hz=1920 stiff=240 sleep=0",
+  "got": {
+   "moved": 0.184211,
+   "after a second": 3.01483e-05
+  }
+ },
+ {
+  "case": "cards",
+  "engine": "box3d",
+  "kind": "comes",
+  "settings": "hz=60 substeps=4",
+  "got": {
+   "moved": 0.00398123,
+   "after a second": 0.0
+  }
+ },
+ {
+  "case": "cards",
+  "engine": "box3d",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "moved": 0.00317798,
+   "after a second": 0.000234353
+  }
+ },
+ {
+  "case": "cards",
+  "engine": "box3d",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "moved": 0.00419275,
+   "after a second": 0.00356471
+  }
+ },
+ {
+  "case": "cards",
+  "engine": "jolt",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "moved": 0.200223,
+   "after a second": 8.3819e-09
+  }
+ },
+ {
+  "case": "cards",
+  "engine": "jolt",
+  "kind": "careful",
+  "settings": "hz=240 iters=20 position=4 sleep=0",
+  "got": {
+   "moved": 8.24738e-05,
+   "after a second": 8.85104e-07
+  }
+ },
+ {
+  "case": "cards",
+  "engine": "rapier",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "moved": 0.00480642,
+   "after a second": 0.0
+  }
+ },
+ {
+  "case": "cards",
+  "engine": "rapier",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "moved": 0.00545871,
+   "after a second": 0.00076909
+  }
+ },
+ {
+  "case": "cards",
+  "engine": "rapier",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "moved": 0.204103,
+   "after a second": 0.204037
+  }
+ },
+ {
+  "case": "cards",
+  "engine": "mujoco",
+  "kind": "comes",
+  "settings": "hz=480",
+  "got": {
+   "moved": 0.215999,
+   "after a second": 0.0440688
+  }
+ },
+ {
+  "case": "cards",
+  "engine": "mujoco",
+  "kind": "careful",
+  "settings": "hz=1920 cone=1 impratio=100 sleep=0",
+  "got": {
+   "moved": 0.210769,
+   "after a second": 0.209293
+  }
+ },
+ {
+  "case": "cards",
+  "engine": "chrono",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "moved": 0.298376,
+   "after a second": 0.115046
+  }
+ },
+ {
+  "case": "cards",
+  "engine": "chrono",
+  "kind": "careful",
+  "settings": "hz=960 iters=200 warm=1 sleep=0",
+  "got": {
+   "moved": 0.331383,
+   "after a second": 0.0713237
+  }
+ },
+ {
+  "case": "cards ten times the size",
+  "engine": "kinetic",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "moved": 0.00179722,
+   "after a second": 0.0
+  }
+ },
+ {
+  "case": "cards ten times the size",
+  "engine": "kinetic",
+  "kind": "careful",
+  "settings": "hz=960 sleep=0",
+  "got": {
+   "moved": 0.00172391,
+   "after a second": 0.0
+  }
+ },
+ {
+  "case": "cards ten times the size",
+  "engine": "kinetic",
+  "kind": "stiff",
+  "settings": "hz=1920 stiff=240 sleep=0",
+  "got": {
+   "moved": 2.2647e-05,
+   "after a second": 0.0
+  }
+ },
+ {
+  "case": "cards ten times the size",
+  "engine": "box3d",
+  "kind": "comes",
+  "settings": "hz=60 substeps=4",
+  "got": {
+   "moved": 0.00452964,
+   "after a second": 0.0
+  }
+ },
+ {
+  "case": "cards ten times the size",
+  "engine": "box3d",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "moved": 0.0633379,
+   "after a second": 0.0626497
+  }
+ },
+ {
+  "case": "cards ten times the size",
+  "engine": "box3d",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "moved": 0.0371923,
+   "after a second": 0.0365679
+  }
+ },
+ {
+  "case": "cards ten times the size",
+  "engine": "jolt",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "moved": 0.00575293,
+   "after a second": 0.0
+  }
+ },
+ {
+  "case": "cards ten times the size",
+  "engine": "jolt",
+  "kind": "careful",
+  "settings": "hz=240 iters=20 position=4 sleep=0",
+  "got": {
+   "moved": 7.79428e-05,
+   "after a second": 2.59724e-06
+  }
+ },
+ {
+  "case": "cards ten times the size",
+  "engine": "rapier",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "moved": 0.00447902,
+   "after a second": 0.0
+  }
+ },
+ {
+  "case": "cards ten times the size",
+  "engine": "rapier",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "moved": 1.88075,
+   "after a second": 1.87762
+  }
+ },
+ {
+  "case": "cards ten times the size",
+  "engine": "rapier",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "moved": 1.86755,
+   "after a second": 1.86775
+  }
+ },
+ {
+  "case": "cards ten times the size",
+  "engine": "mujoco",
+  "kind": "comes",
+  "settings": "hz=480",
+  "got": {
+   "moved": 2.16617,
+   "after a second": 2.14049
+  }
+ },
+ {
+  "case": "cards ten times the size",
+  "engine": "mujoco",
+  "kind": "careful",
+  "settings": "hz=1920 cone=1 impratio=100 sleep=0",
+  "got": {
+   "moved": 2.05892,
+   "after a second": 2.05746
+  }
+ },
+ {
+  "case": "cards ten times the size",
+  "engine": "chrono",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "moved": 1.68044,
+   "after a second": 0.942187
+  }
+ },
+ {
+  "case": "cards ten times the size",
+  "engine": "chrono",
+  "kind": "careful",
+  "settings": "hz=960 iters=200 warm=1 sleep=0",
+  "got": {
+   "moved": 1.63876,
+   "after a second": 0.261271
+  }
+ },
+ {
+  "case": "ten to one",
+  "engine": "kinetic",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "moved": 0.000730555,
+   "after a second": 0.0
+  }
+ },
+ {
+  "case": "ten to one",
+  "engine": "kinetic",
+  "kind": "careful",
+  "settings": "hz=960 sleep=0",
+  "got": {
+   "moved": 0.000812633,
+   "after a second": 0.0
+  }
+ },
+ {
+  "case": "ten to one",
+  "engine": "kinetic",
+  "kind": "stiff",
+  "settings": "hz=1920 stiff=240 sleep=0",
+  "got": {
+   "moved": 1.14063e-05,
+   "after a second": 0.0
+  }
+ },
+ {
+  "case": "ten to one",
+  "engine": "box3d",
+  "kind": "comes",
+  "settings": "hz=60 substeps=4",
+  "got": {
+   "moved": 0.00475533,
+   "after a second": 0.0
+  }
+ },
+ {
+  "case": "ten to one",
+  "engine": "box3d",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "moved": 0.00512564,
+   "after a second": 0.000414524
+  }
+ },
+ {
+  "case": "ten to one",
+  "engine": "box3d",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "moved": 8.70565e-05,
+   "after a second": 2.47816e-05
+  }
+ },
+ {
+  "case": "ten to one",
+  "engine": "jolt",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "moved": 0.00317372,
+   "after a second": 0.0
+  }
+ },
+ {
+  "case": "ten to one",
+  "engine": "jolt",
+  "kind": "careful",
+  "settings": "hz=240 iters=20 position=4 sleep=0",
+  "got": {
+   "moved": 7.09704e-05,
+   "after a second": 2.16609e-08
+  }
+ },
+ {
+  "case": "ten to one",
+  "engine": "rapier",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "moved": 0.00465181,
+   "after a second": 0.0
+  }
+ },
+ {
+  "case": "ten to one",
+  "engine": "rapier",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "moved": 0.00507246,
+   "after a second": 0.00295495
+  }
+ },
+ {
+  "case": "ten to one",
+  "engine": "rapier",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "moved": 0.00265938,
+   "after a second": 0.00264241
+  }
+ },
+ {
+  "case": "ten to one",
+  "engine": "mujoco",
+  "kind": "comes",
+  "settings": "hz=480",
+  "got": {
+   "moved": 0.000537331,
+   "after a second": 3.50387e-14
+  }
+ },
+ {
+  "case": "ten to one",
+  "engine": "mujoco",
+  "kind": "careful",
+  "settings": "hz=1920 cone=1 impratio=100 sleep=0",
+  "got": {
+   "moved": 0.00134237,
+   "after a second": 1.28179e-13
+  }
+ },
+ {
+  "case": "ten to one",
+  "engine": "chrono",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "moved": 0.371902,
+   "after a second": 0.372333
+  }
+ },
+ {
+  "case": "ten to one",
+  "engine": "chrono",
+  "kind": "careful",
+  "settings": "hz=960 iters=200 warm=1 sleep=0",
+  "got": {
+   "moved": 5.9198e-09,
+   "after a second": 3.85929e-10
+  }
+ },
+ {
+  "case": "arch",
+  "engine": "kinetic",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "thinnest that stands": 0.14,
+   "exact": 0.1075,
+   "moved": {
+    "0.1": 475.279,
+    "0.105": 473.812,
+    "0.11": 472.134,
+    "0.115": 470.124,
+    "0.12": 467.68,
+    "0.125": 464.598,
+    "0.13": 460.32,
+    "0.14": 0.0180763,
+    "0.15": 0.018708,
+    "0.17": 0.0160824,
+    "0.2": 0.0155985,
+    "0.25": 0.0148432,
+    "0.3": 0.0144362
+   }
+  }
+ },
+ {
+  "case": "arch",
+  "engine": "kinetic",
+  "kind": "careful",
+  "settings": "hz=960 sleep=0",
+  "got": {
+   "thinnest that stands": 0.14,
+   "exact": 0.1075,
+   "moved": {
+    "0.1": 473.418,
+    "0.105": 471.518,
+    "0.11": 469.148,
+    "0.115": 466.282,
+    "0.12": 462.307,
+    "0.125": 457.523,
+    "0.13": 441.706,
+    "0.14": 0.0206457,
+    "0.15": 0.0189499,
+    "0.17": 0.0159358,
+    "0.2": 0.0158869,
+    "0.25": 0.0159289,
+    "0.3": 0.0154837
+   }
+  }
+ },
+ {
+  "case": "arch",
+  "engine": "kinetic",
+  "kind": "stiff",
+  "settings": "hz=1920 stiff=240 sleep=0",
+  "got": {
+   "thinnest that stands": 0.115,
+   "exact": 0.1075,
+   "moved": {
+    "0.1": 466.789,
+    "0.105": 461.627,
+    "0.11": 451.284,
+    "0.115": 0.000446861,
+    "0.12": 0.000423414,
+    "0.125": 0.000391944,
+    "0.13": 0.000391427,
+    "0.14": 0.000380531,
+    "0.15": 0.000365167,
+    "0.17": 0.000339339,
+    "0.2": 0.000316179,
+    "0.25": 0.000295821,
+    "0.3": 0.000308233
+   }
+  }
+ },
+ {
+  "case": "arch",
+  "engine": "box3d",
+  "kind": "comes",
+  "settings": "hz=60 substeps=4",
+  "got": {
+   "thinnest that stands": 0.125,
+   "exact": 0.1075,
+   "moved": {
+    "0.1": 466.402,
+    "0.105": 464.294,
+    "0.11": 461.658,
+    "0.115": 455.543,
+    "0.12": 448.661,
+    "0.125": 0.108333,
+    "0.13": 0.0999503,
+    "0.14": 0.0914595,
+    "0.15": 0.0877312,
+    "0.17": 0.0842501,
+    "0.2": 0.0789971,
+    "0.25": 0.0753498,
+    "0.3": 0.072919
+   }
+  }
+ },
+ {
+  "case": "arch",
+  "engine": "box3d",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "thinnest that stands": 0.115,
+   "exact": 0.1075,
+   "moved": {
+    "0.1": 455.297,
+    "0.105": 449.056,
+    "0.11": 438.812,
+    "0.115": 0.124212,
+    "0.12": 0.112295,
+    "0.125": 0.10239,
+    "0.13": 0.0933791,
+    "0.14": 0.0847338,
+    "0.15": 0.081542,
+    "0.17": 0.07984,
+    "0.2": 0.0754419,
+    "0.25": 0.0730969,
+    "0.3": 0.0716188
+   }
+  }
+ },
+ {
+  "case": "arch",
+  "engine": "box3d",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "thinnest that stands": 0.11,
+   "exact": 0.1075,
+   "moved": {
+    "0.1": 440.757,
+    "0.105": 413.268,
+    "0.11": 0.00203402,
+    "0.115": 0.00185751,
+    "0.12": 0.00171066,
+    "0.125": 0.00159167,
+    "0.13": 0.00147797,
+    "0.14": 0.00136203,
+    "0.15": 0.00131752,
+    "0.17": 0.00127486,
+    "0.2": 0.00121187,
+    "0.25": 0.00116243,
+    "0.3": 0.00113047
+   }
+  }
+ },
+ {
+  "case": "arch",
+  "engine": "jolt",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "thinnest that stands": 0.2,
+   "exact": 0.1075,
+   "moved": {
+    "0.1": 478.934,
+    "0.105": 478.004,
+    "0.11": 476.97,
+    "0.115": 474.737,
+    "0.12": 473.281,
+    "0.125": 472.989,
+    "0.13": 472.217,
+    "0.14": 470.522,
+    "0.15": 471.081,
+    "0.17": 460.286,
+    "0.2": 0.0928689,
+    "0.25": 0.123712,
+    "0.3": 0.111247
+   }
+  }
+ },
+ {
+  "case": "arch",
+  "engine": "jolt",
+  "kind": "careful",
+  "settings": "hz=240 iters=20 position=4 sleep=0",
+  "got": {
+   "thinnest that stands": 0.125,
+   "exact": 0.1075,
+   "moved": {
+    "0.1": 470.043,
+    "0.105": 467.776,
+    "0.11": 462.06,
+    "0.115": 451.026,
+    "0.12": 440.38,
+    "0.125": 0.00174721,
+    "0.13": 0.00177109,
+    "0.14": 0.0015678,
+    "0.15": 0.00147466,
+    "0.17": 0.00136489,
+    "0.2": 0.00130452,
+    "0.25": 0.00123498,
+    "0.3": 0.00141657
+   }
+  }
+ },
+ {
+  "case": "arch",
+  "engine": "rapier",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "thinnest that stands": 0.2,
+   "exact": 0.1075,
+   "moved": {
+    "0.1": 469.346,
+    "0.105": 464.906,
+    "0.11": 468.809,
+    "0.115": 476.669,
+    "0.12": 456.468,
+    "0.125": 463.3,
+    "0.13": 464.353,
+    "0.14": 464.948,
+    "0.15": 467.911,
+    "0.17": 444.345,
+    "0.2": 0.0887436,
+    "0.25": 0.0647333,
+    "0.3": 0.0792876
+   }
+  }
+ },
+ {
+  "case": "arch",
+  "engine": "rapier",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "thinnest that stands": 0.17,
+   "exact": 0.1075,
+   "moved": {
+    "0.1": 462.434,
+    "0.105": 467.225,
+    "0.11": 465.123,
+    "0.115": 470.579,
+    "0.12": 456.584,
+    "0.125": 458.126,
+    "0.13": 444.202,
+    "0.14": 453.005,
+    "0.15": 460.664,
+    "0.17": 0.0773886,
+    "0.2": 0.0709057,
+    "0.25": 0.0573968,
+    "0.3": 0.0699143
+   }
+  }
+ },
+ {
+  "case": "arch",
+  "engine": "rapier",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "thinnest that stands": null,
+   "exact": 0.1075,
+   "moved": {
+    "0.1": 467.421,
+    "0.105": 465.015,
+    "0.11": 463.689,
+    "0.115": 463.642,
+    "0.12": 460.486,
+    "0.125": 467.619,
+    "0.13": 464.063,
+    "0.14": 468.646,
+    "0.15": 468.763,
+    "0.17": 464.74,
+    "0.2": 453.842,
+    "0.25": 443.951,
+    "0.3": 437.373
+   }
+  }
+ },
+ {
+  "case": "arch",
+  "engine": "mujoco",
+  "kind": "comes",
+  "settings": "hz=480",
+  "got": {
+   "thinnest that stands": null,
+   "exact": 0.1075,
+   "moved": {
+    "0.1": 472.457,
+    "0.105": 470.345,
+    "0.11": 467.748,
+    "0.115": 464.391,
+    "0.12": 459.589,
+    "0.125": 450.254,
+    "0.13": 431.909,
+    "0.14": 411.995,
+    "0.15": 392.805,
+    "0.17": 352.225,
+    "0.2": 290.887,
+    "0.25": 195.858,
+    "0.3": 119.474
+   }
+  }
+ },
+ {
+  "case": "arch",
+  "engine": "mujoco",
+  "kind": "careful",
+  "settings": "hz=1920 cone=1 impratio=100 sleep=0",
+  "got": {
+   "thinnest that stands": 0.14,
+   "exact": 0.1075,
+   "moved": {
+    "0.1": 472.74,
+    "0.105": 470.621,
+    "0.11": 468.017,
+    "0.115": 464.66,
+    "0.12": 459.917,
+    "0.125": 451.559,
+    "0.13": 429.257,
+    "0.14": 0.01744,
+    "0.15": 0.0161702,
+    "0.17": 0.0145248,
+    "0.2": 0.0132394,
+    "0.25": 0.0120523,
+    "0.3": 0.0113717
+   }
+  }
+ },
+ {
+  "case": "arch",
+  "engine": "chrono",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "thinnest that stands": 0.3,
+   "exact": 0.1075,
+   "moved": {
+    "0.1": 478.357,
+    "0.105": 479.589,
+    "0.11": 478.46,
+    "0.115": 476.626,
+    "0.12": 475.253,
+    "0.125": 473.449,
+    "0.13": 471.409,
+    "0.14": 467.281,
+    "0.15": 457.556,
+    "0.17": 242.615,
+    "0.2": 110.679,
+    "0.25": 14.6823,
+    "0.3": 0.161607
+   }
+  }
+ },
+ {
+  "case": "arch",
+  "engine": "chrono",
+  "kind": "careful",
+  "settings": "hz=960 iters=200 warm=1 sleep=0",
+  "got": {
+   "thinnest that stands": 0.25,
+   "exact": 0.1075,
+   "moved": {
+    "0.1": 476.097,
+    "0.105": 476.48,
+    "0.11": 473.305,
+    "0.115": 473.98,
+    "0.12": 470.349,
+    "0.125": 468.042,
+    "0.13": 466.5,
+    "0.14": 455.697,
+    "0.15": 430.017,
+    "0.17": 329.868,
+    "0.2": 223.646,
+    "0.25": 0.10116,
+    "0.3": 0.00217633
+   }
+  }
+ },
+ {
+  "case": "pendulum",
+  "engine": "kinetic",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "exact": 2.36834,
+   "swings": 42,
+   "width kept": 1.0,
+   "gap": 6.66134e-16,
+   "period": 2.36834,
+   "error": 2.24065e-12
+  }
+ },
+ {
+  "case": "pendulum",
+  "engine": "kinetic",
+  "kind": "careful",
+  "settings": "hz=960 sleep=0",
+  "got": {
+   "exact": 2.36834,
+   "swings": 42,
+   "width kept": 1.0,
+   "gap": 6.66134e-16,
+   "period": 2.36834,
+   "error": -5.95424e-12
+  }
+ },
+ {
+  "case": "pendulum",
+  "engine": "kinetic",
+  "kind": "stiff",
+  "settings": "hz=1920 stiff=240 sleep=0",
+  "got": {
+   "exact": 2.36834,
+   "swings": 42,
+   "width kept": 1.0,
+   "gap": 6.66134e-16,
+   "period": 2.36834,
+   "error": -6.26998e-12
+  }
+ },
+ {
+  "case": "pendulum",
+  "engine": "box3d",
+  "kind": "comes",
+  "settings": "hz=60 substeps=4",
+  "got": {
+   "exact": 2.36834,
+   "swings": 43,
+   "width kept": 0.999715,
+   "gap": 0.00073667,
+   "period": 2.36244,
+   "error": -0.00248888
+  }
+ },
+ {
+  "case": "pendulum",
+  "engine": "box3d",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "exact": 2.36834,
+   "swings": 43,
+   "width kept": 0.99997,
+   "gap": 0.000192534,
+   "period": 2.36638,
+   "error": -0.000823541
+  }
+ },
+ {
+  "case": "pendulum",
+  "engine": "box3d",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "exact": 2.36834,
+   "swings": 42,
+   "width kept": 1.0,
+   "gap": 2.50027e-05,
+   "period": 2.36831,
+   "error": -9.62144e-06
+  }
+ },
+ {
+  "case": "pendulum",
+  "engine": "jolt",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "exact": 2.36834,
+   "swings": 49,
+   "width kept": 0.390084,
+   "gap": 0.0044056,
+   "period": 2.06497,
+   "error": -0.128093
+  }
+ },
+ {
+  "case": "pendulum",
+  "engine": "jolt",
+  "kind": "careful",
+  "settings": "hz=240 iters=20 position=4 sleep=0",
+  "got": {
+   "exact": 2.36834,
+   "swings": 47,
+   "width kept": 0.676464,
+   "gap": 0.00011619,
+   "period": 2.14591,
+   "error": -0.0939182
+  }
+ },
+ {
+  "case": "pendulum",
+  "engine": "rapier",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "exact": 2.36834,
+   "swings": 47,
+   "width kept": 0.676498,
+   "gap": 0.000167613,
+   "period": 2.14587,
+   "error": -0.0939329
+  }
+ },
+ {
+  "case": "pendulum",
+  "engine": "rapier",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "exact": 2.36834,
+   "swings": 44,
+   "width kept": 0.96838,
+   "gap": 2.76003e-06,
+   "period": 2.29802,
+   "error": -0.0296916
+  }
+ },
+ {
+  "case": "pendulum",
+  "engine": "rapier",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "exact": 2.36834,
+   "swings": 44,
+   "width kept": 0.96838,
+   "gap": 2.76003e-06,
+   "period": 2.29802,
+   "error": -0.0296916
+  }
+ },
+ {
+  "case": "pendulum",
+  "engine": "mujoco",
+  "kind": "comes",
+  "settings": "hz=480",
+  "got": {
+   "exact": 2.36834,
+   "swings": 42,
+   "width kept": 1.0,
+   "gap": 3.33067e-16,
+   "period": 2.36834,
+   "error": -8.26138e-10
+  }
+ },
+ {
+  "case": "pendulum",
+  "engine": "mujoco",
+  "kind": "careful",
+  "settings": "hz=1920 cone=1 impratio=100 sleep=0",
+  "got": {
+   "exact": 2.36834,
+   "swings": 42,
+   "width kept": 1.0,
+   "gap": 3.33067e-16,
+   "period": 2.36834,
+   "error": -1.44831e-10
+  }
+ },
+ {
+  "case": "pendulum",
+  "engine": "chrono",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "exact": 2.36834,
+   "swings": 49,
+   "width kept": 0.472986,
+   "gap": 0.108621,
+   "period": 2.06304,
+   "error": -0.128909
+  }
+ },
+ {
+  "case": "pendulum",
+  "engine": "chrono",
+  "kind": "careful",
+  "settings": "hz=960 iters=200 warm=1 sleep=0",
+  "got": {
+   "exact": 2.36834,
+   "swings": 42,
+   "width kept": 1.0,
+   "gap": 1.06398e-05,
+   "period": 2.36834,
+   "error": 1.36952e-06
+  }
+ },
+ {
+  "case": "four-bars",
+  "engine": "kinetic",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "cranks apart, rad": 3.72345e-05,
+   "energy drift": 0.00306794,
+   "farthest, m": 40.077
+  }
+ },
+ {
+  "case": "four-bars",
+  "engine": "kinetic",
+  "kind": "careful",
+  "settings": "hz=960 sleep=0",
+  "got": {
+   "cranks apart, rad": 4.51685e-08,
+   "energy drift": 0.000150191,
+   "farthest, m": 40.2019
+  }
+ },
+ {
+  "case": "four-bars",
+  "engine": "kinetic",
+  "kind": "stiff",
+  "settings": "hz=1920 stiff=240 sleep=0",
+  "got": {
+   "cranks apart, rad": 2.24862e-07,
+   "energy drift": 5.48102e-05,
+   "farthest, m": 40.2065
+  }
+ },
+ {
+  "case": "four-bars",
+  "engine": "box3d",
+  "kind": "comes",
+  "settings": "hz=60 substeps=4",
+  "got": {
+   "cranks apart, rad": 0.138557,
+   "energy drift": 0.0271049,
+   "farthest, m": 39.7694
+  }
+ },
+ {
+  "case": "four-bars",
+  "engine": "box3d",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "cranks apart, rad": 0.00668048,
+   "energy drift": 0.0113976,
+   "farthest, m": 39.7179
+  }
+ },
+ {
+  "case": "four-bars",
+  "engine": "box3d",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "cranks apart, rad": 0.00140344,
+   "energy drift": 0.00102155,
+   "farthest, m": 40.1903
+  }
+ },
+ {
+  "case": "four-bars",
+  "engine": "jolt",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "cranks apart, rad": 30.2974,
+   "energy drift": null,
+   "farthest, m": null
+  }
+ },
+ {
+  "case": "four-bars",
+  "engine": "jolt",
+  "kind": "careful",
+  "settings": "hz=240 iters=20 position=4 sleep=0",
+  "got": {
+   "cranks apart, rad": 14.4669,
+   "energy drift": null,
+   "farthest, m": null
+  }
+ },
+ {
+  "case": "four-bars",
+  "engine": "rapier",
+  "kind": "comes",
+  "settings": "hz=60",
+  "got": {
+   "cranks apart, rad": 3.76348,
+   "energy drift": 0.877956,
+   "farthest, m": 39.5029
+  }
+ },
+ {
+  "case": "four-bars",
+  "engine": "rapier",
+  "kind": "careful",
+  "settings": "hz=240 substeps=8 sleep=0",
+  "got": {
+   "cranks apart, rad": 0.00227127,
+   "energy drift": 0.0302766,
+   "farthest, m": 39.6241
+  }
+ },
+ {
+  "case": "four-bars",
+  "engine": "rapier",
+  "kind": "stiff",
+  "settings": "hz=240 substeps=8 stiff=240 sleep=0",
+  "got": {
+   "cranks apart, rad": 0.00227127,
+   "energy drift": 0.0302766,
+   "farthest, m": 39.6241
+  }
+ },
+ {
+  "case": "four-bars",
+  "engine": "mujoco",
+  "kind": "comes",
+  "settings": "hz=480",
+  "got": {
+   "cranks apart, rad": 0.0450287,
+   "energy drift": 0.0155306,
+   "farthest, m": 39.5249
+  }
+ },
+ {
+  "case": "four-bars",
+  "engine": "mujoco",
+  "kind": "careful",
+  "settings": "hz=1920 cone=1 impratio=100 sleep=0",
+  "got": {
+   "cranks apart, rad": 0.0449805,
+   "energy drift": 0.0134827,
+   "farthest, m": 39.5194
+  }
+ },
+ {
+  "case": "four-bars",
+  "engine": "chrono",
+  "kind": "comes",
+  "settings": "hz=240",
+  "got": {
+   "cranks apart, rad": 0.000705574,
+   "energy drift": 0.00590581,
+   "farthest, m": 40.1816
+  }
+ },
+ {
+  "case": "four-bars",
+  "engine": "chrono",
+  "kind": "careful",
+  "settings": "hz=960 iters=200 warm=1 sleep=0",
+  "got": {
+   "cranks apart, rad": 19.2138,
+   "energy drift": 65.1953,
+   "farthest, m": 39.5
+  }
+ }
+]

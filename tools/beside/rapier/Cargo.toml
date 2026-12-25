@@ -1,0 +1,15 @@
+# Rapier's runner for tools/beside. Outside the workspace and never a dependency of Kinetic.
+[package]
+name = "beside-rapier"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rapier3d = { version = "0.36.1", features = ["simd8", "parallel"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[workspace]

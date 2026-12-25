@@ -521,6 +521,9 @@ owner's Mac, then the gate, then CP-3.
 - **Fair means:** the same shapes, masses, friction, threads and machine; each engine once as it comes and once tuned until
   its error equals ours; what each does not model said in the table.
 - **Done when:** the table is in the repository with the commands that made it.
+- **Status (2026-12-25): done** (§1560, [the report](../research/beside-the-open-engines-2026-12.md)). F4 fails: on loose bodies Kinetic is
+  9 to 270 times slower than Box3D at equal error. It is the most accurate on friction and on linkages; R6 fails on the card tower alone.
+  ngspice, SciPy and Modelica were not installed: the network cases are held to published answers by R4's tool.
 - **Size:** M, **3–5 agent-days**. **Owner can try:** nothing on screen; the table.
 
 ### 1.47 The gate
