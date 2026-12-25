@@ -36318,3 +36318,62 @@ made to work over what has moved rather than over all that is awake.
 **Turned down.** The same stop for an engine first run up or put on its map (`brought`): that one is measured, not driven, and `a_far_engines_map_burns_what_the_engine_burns` holds it to its fuel. Three times the gain: at light load it hunts. The cars that change tier in one frame set up side by side: five runs of L1 in turn, 600 frames each, read the same within their spread (worst 14.6 ms and 15.9).
 
 **Tests.** `lod/power/tests.rs`. The car that changes gear was held to its crank's speed at single instants, which swing 5 % between two firings at 850 r/min; it is held to its mean over half a second now, within 3 %.
+
+## 1563. Fewer sweeps make the collapse slower, not faster (`kn-constraint`, speed phase) (2026-12-25)
+
+**Context.** Step 1.46 found Box3D 9 to 270 times faster than Kinetic on loose bodies at equal error, and gate
+row F4 fails on it. Its pyramid of 5,050 cubes is the widest gap. Measured there on one machine, four threads,
+120 frames: today's 32 sweeps take 2,683 ms a frame and the stack sinks 58.3 mm; four sweeps take 852 ms and it
+sinks 67.9 mm. So on that scene three sweeps in four are bought for a sixth of the error. The obvious reading is
+that Kinetic over-sweeps, and that cutting the cap is most of the gap.
+
+The scenes we ship say the opposite. Timed with the same build on the same machine, 2,400 steps of the probe:
+
+| scene | 32 sweeps | 4 sweeps |
+| --- | --- | --- |
+| G-collapse | 79.8 ms a step | 110.4 ms a step |
+| H-pile | 1.127 ms a step | 1.098 ms a step |
+
+**Decision.** Keep the cap at 32 and do not make it a lever of the speed phase. In G the sweeps pay for
+themselves: a looser solve leaves bodies moving faster and further inside each other, `substeps_needed` then
+splits the step more often, and the saving is spent twice over. In H nothing is bought because almost nothing
+there is swept more than twice: counted over 240 steps, 9,022,500 of 9,075,000 constraint solves settle in one
+sweep and the rest in two. A cap is only a lever where a scene has a long tail of constraints that keep moving,
+which of our twelve scenes none has.
+
+**Rejected.** Cutting the default to four for every world. Beyond the timings above it fails eight tests of
+`kn-physics` outright: the block on the slope at the angle of friction, #90's sliding weld, the plate that
+spins as it slides, the locked crane, the pushed foot, the bounded split, the push-out and the break step. Those
+are the engine's precision cases, and they converge slowly and steadily rather than at once.
+
+**Left.** Box3D's pyramid itself. Its gap is not the cap, so it needs the structural work F4 points at: soft
+contacts in place of hard ones, and the substep split of §125. The tenth session owns the measurement against
+Box3D.
+
+## 1564. A contact that stops improving is still swept, because watching it costs more (`kn-constraint`) (2026-12-25)
+
+**Context.** §1563 leaves the question of a cap that is spent where the error asks for it rather than flat. The
+sweep loop already stops a lane at its own residual (1e-9 m/s, `lone/solve.rs`), so the tail is made of lanes
+that never reach it. Counted on Box3D's pyramid over 120 frames, of 89 million constraint solves 28 % settle in
+one sweep, 26 % in two, and 8 % take seventeen or more; nine in ten of that last group are still moving when the
+cap stops them, and they are about two fifths of all the sweeping. A lane whose residual has stopped falling
+will not settle however long it is swept.
+
+So the loop was given a stall test: keep each lane's last residual, and once a lane has twice in a row failed to
+lose a twentieth of it, stop that lane. Two sweeps in a row, not one, because the stages take the rows in turn
+and a single sweep falls unevenly; at one the block on the slope fails.
+
+**Decision.** Do not keep it. It is right about the pyramid, which falls from 2,683 to 1,770 ms a frame for the
+same 67.8 mm, and it leaves 391 of 392 `kn-physics` tests standing. But measured on the same build against the
+same build without it, G-collapse goes from 89.6 to 95.6 ms a step and the dropping pile from 23.4 to 24.1, and
+only the resting pile gains, 2.574 to 2.486. Our scenes settle in one or two sweeps, so they pay for the
+watching and get nothing back.
+
+**Rejected.** Keeping it behind a setting. A setting that only Box3D's benchmark would turn on is a
+lever nobody pulls, and it would have to be carried by every test from then on.
+
+**Left.** The one test it broke, `a_break_leaves_what_it_cannot_reach_as_it_was_solved`, is worth
+recording for whoever tries this again: it fails by 1.3e-10 m. Stopping a lane that is still moving changes
+what the coupled stage sees of its bundle, so its neighbours in the same bundle of lanes move differently, and
+the break's far side is no longer bit for bit what the whole solve left. Any rule that stops a moving lane has
+that property.
