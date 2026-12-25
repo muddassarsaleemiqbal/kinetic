@@ -88,6 +88,7 @@ pub fn hit_shape((origin, dir): (DVec3, DVec3), shape: Shape, at: DVec3, rotatio
             DVec3::new(half_length.value() + r, r, r)
         }
         Shape::Cylinder { half_length, radius } => DVec3::new(half_length.value(), radius.value(), radius.value()),
+        Shape::Wedge { .. } => shape.local_half_extents(),
     };
     let inv = rotation.inverse();
     let (o, d) = (inv * (origin - at), inv * dir);

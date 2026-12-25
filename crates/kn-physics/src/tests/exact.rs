@@ -309,3 +309,59 @@ fn a_plate_sliding_and_turning_stops_where_the_corners_say() {
         );
     }
 }
+
+/// A round stone arch of `blocks` voussoirs over a half circle of mean radius `radius`, its stones `thick` through
+/// and 0.6 m deep, standing on two more voussoirs built into the ground below the springing. Stepped `steps`
+/// sixtieths: how far the farthest free stone moved, m.
+///
+/// Each stone is a wedge, wider at its outer face than its inner by the thickness times the tangent of half its own
+/// angle, and placed about its centre of mass, which sits a little outside the mean radius.
+fn arch(blocks: u32, radius: f64, thick: f64, steps: u32, grip: f64) -> f64 {
+    let mut w = World::default();
+    let stone = Material { friction: grip, ..Material::CONCRETE };
+    let span = core::f64::consts::PI / f64::from(blocks);
+    let half_angle = (span / 2.0).tan();
+    let half = DVec3::new((radius + thick / 2.0) * half_angle, thick / 2.0, 0.3);
+    let shape = Shape::Wedge { half_extents: half, taper: kn_units::Meters::new(thick * half_angle) };
+    let out = -shape.centroid_rise();
+    let mut free = Vec::new();
+    for k in 0..blocks + 2 {
+        let angle = (f64::from(k) - 0.5) * span;
+        let (sin, cos) = (kn_math::det::sin(angle), kn_math::det::cos(angle));
+        let along = DVec3::new(-sin, cos, 0.0);
+        let inward = DVec3::new(-cos, -sin, 0.0);
+        let turn = kn_math::DQuat::from_mat3(&kn_math::DMat3::from_cols(along, inward, DVec3::Z));
+        let at = DVec3::new(cos, sin, 0.0) * (radius + out);
+        let pose = Pose::new(at, turn);
+        // The two outside the half circle are the abutments, built into the ground.
+        let free_stone = (1..=blocks).contains(&k);
+        let desc = if free_stone { BodyDesc::dynamic(shape, stone, pose) } else { BodyDesc::fixed(shape, stone, pose) };
+        let body = w.add_body(&desc).unwrap();
+        if free_stone {
+            free.push((body, at));
+        }
+    }
+    for _ in 0..steps {
+        sixtieth(&mut w);
+    }
+    free.iter().map(|&(b, at)| (w.pose(b).unwrap().position - at).length()).fold(0.0, kn_math::det::max)
+}
+
+/// A round stone arch stands under its own weight only if it is thick enough for the line of thrust to stay inside
+/// every joint. For a half circle of uniform thickness the exact ratio of thickness to mean radius is Milankovitch's
+/// 0.1075 (Heyman's simpler analysis gives 0.106), and the arch is the severest contact case there is: it holds only
+/// if every joint finds its thrust and its friction together.
+///
+/// The engine's own threshold, with twenty stones, lies between 0.13, where the arch falls, and 0.15, where it stands
+/// with 16 mm of settle: it needs stones about four tenths thicker than the mathematics says. Gate row R3 asks for it
+/// to stand at 0.115 and fall at 0.100, which it does not do yet, so this test reads only the two sides it is sure
+/// of. What is known about the gap is in §1419: it is not friction, because a grip of 0.8 and a grip of 5 give the
+/// same threshold to the millimetre, and it is per joint, because eight stones and twelve stand at 0.13 where twenty
+/// and forty fall. Each joint carries about three contact points where a face meeting a face has four corners.
+#[test]
+fn a_round_arch_stands_when_it_is_thick_and_falls_when_it_is_thin() {
+    let thick = arch(20, 1.0, 0.20, 180, 0.8);
+    let thin = arch(20, 1.0, 0.05, 180, 0.8);
+    assert!(thick < 0.025, "a fifth as thick as its radius, the arch moved {thick} m in 3 s");
+    assert!(thin > 0.5, "a twentieth as thick, the arch moved only {thin} m in 3 s");
+}

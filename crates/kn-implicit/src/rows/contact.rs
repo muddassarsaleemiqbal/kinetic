@@ -99,6 +99,18 @@ fn features(p: &Piece, at: DVec3, body: &Body) -> ([(usize, DVec3, bool); 8], us
             }
             (out, 8)
         }
+        // The trapezoid's eight corners, about the centre of mass the body is placed by.
+        Shape::Wedge { half_extents: e, taper } => {
+            let narrow = (e.x - taper.value()).max(0.0);
+            let rise = p.shape.centroid_rise();
+            for (i, slot) in out.iter_mut().enumerate() {
+                let s = |bit: usize| if i & bit == 0 { -1.0 } else { 1.0 };
+                let half = if s(2) > 0.0 { narrow } else { e.x };
+                let corner = at + rot * DVec3::new(s(1) * half, s(2) * e.y - rise, s(4) * e.z);
+                *slot = (i, corner, false);
+            }
+            (out, 8)
+        }
         Shape::Sphere { radius } => {
             out[0] = (0, at - DVec3::Y * radius.value(), true);
             (out, 1)

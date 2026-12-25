@@ -31,6 +31,16 @@ pub enum Shape {
         /// Its edges' radius: at most the smallest half extent.
         radius: Meters,
     },
+    /// A solid prism whose cross-section across its local z is a trapezoid: as wide as `2 half_extents.x` at its
+    /// `-y` face and `2 taper` narrower at its `+y` face, `2 half_extents.y` tall and `2 half_extents.z` deep. An
+    /// arch's voussoir, a ramp, a plough's share, a bucket's tooth. Its origin is its centre of mass, which lies
+    /// toward the wide face, not the middle of its height: [`Shape::centroid_rise`] gives how far.
+    Wedge {
+        /// Half the wide face's width, half the height and half the depth, in metres.
+        half_extents: DVec3,
+        /// How much narrower each side of the `+y` face is: from nothing, a box, to `half_extents.x`, a knife edge.
+        taper: Meters,
+    },
     /// A solid cylinder along its local x axis: a disc, a shaft, a gear's blank.
     Cylinder {
         /// Half its length.
@@ -59,6 +69,8 @@ impl Shape {
                 pi * r * r * l + 4.0 / 3.0 * pi * r * r * r
             }
             Self::Cylinder { half_length, radius } => pi * radius.value() * radius.value() * 2.0 * half_length.value(),
+            // A trapezoid of height `2h` between widths `2a` and `2(a − t)`, `2c` deep.
+            Self::Wedge { half_extents: h, taper } => 4.0 * h.y * h.z * (2.0 * h.x - taper.value()),
             // Steiner's formula for a box grown by `r` all round.
             Self::RoundBox { radius, .. } => {
                 let (c, r) = (self.core(), radius.value());
@@ -77,6 +89,23 @@ impl Shape {
         }
     }
 
+    /// How far a wedge's centre of mass lies from the middle of its height, toward its wide face (so a negative
+    /// number along its own y), m; zero for every other shape. A trapezoid of height `H` between parallel sides `w1`
+    /// at the bottom and `w2` at the top has its centroid `H (w1 + 2 w2) / (3 (w1 + w2))` up from the bottom
+    /// (Beer & Johnston, *Vector Mechanics for Engineers*, the composite-area method), so it sits below the middle
+    /// whenever the top is the narrow one.
+    #[must_use]
+    pub fn centroid_rise(&self) -> f64 {
+        match *self {
+            Self::Wedge { half_extents: h, taper } => {
+                let (wide, narrow) = (2.0 * h.x, 2.0 * (h.x - taper.value()));
+                let total = wide + narrow;
+                if total <= 0.0 { 0.0 } else { 2.0 * h.y * (wide + 2.0 * narrow) / (3.0 * total) - h.y }
+            }
+            _ => 0.0,
+        }
+    }
+
     /// The half extents of the box that bounds the shape in its own axes.
     #[must_use]
     pub fn local_half_extents(&self) -> DVec3 {
@@ -87,6 +116,8 @@ impl Shape {
                 DVec3::new(half_length.value() + radius.value(), radius.value(), radius.value())
             }
             Self::Cylinder { half_length, radius } => DVec3::new(half_length.value(), radius.value(), radius.value()),
+            // About its centre of mass, so its height reaches farther on the side the centroid moved away from.
+            Self::Wedge { half_extents, .. } => half_extents + DVec3::new(0.0, self.centroid_rise().abs(), 0.0),
         }
     }
 }

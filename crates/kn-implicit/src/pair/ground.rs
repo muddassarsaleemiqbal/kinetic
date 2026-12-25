@@ -89,5 +89,18 @@ fn piece_ground_points(shape: Shape, at: DVec3, rot: kn_math::DQuat) -> ([DVec3;
             }
             (pts, n)
         }
+        // The trapezoid's eight corners, about the centre of mass the body is placed by.
+        Shape::Wedge { half_extents: e, taper } => {
+            let narrow = (e.x - taper.value()).max(0.0);
+            let rise = shape.centroid_rise();
+            for (i, slot) in pts.iter_mut().enumerate() {
+                let s = |bit: usize| if i & bit == 0 { -1.0 } else { 1.0 };
+                let up = s(2) > 0.0;
+                let half = if up { narrow } else { e.x };
+                let y = s(2) * e.y - rise;
+                *slot = at + rot * DVec3::new(s(1) * half, y, s(4) * e.z);
+            }
+            (pts, 8)
+        }
     }
 }

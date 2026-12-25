@@ -97,6 +97,13 @@ fn body(site: &Site, b: BodyId, shape: Shape) -> Option<String> {
         Shape::Capsule { half_length, radius } | Shape::Cylinder { half_length, radius } => {
             format!("{:.2} m across, {:.2} m long", 2.0 * radius.value(), 2.0 * half_length.value())
         }
+        Shape::Wedge { half_extents: h, taper } => format!(
+            "a wedge {:.2} m wide narrowing to {:.2}, {:.2} tall, {:.2} deep",
+            2.0 * h.x,
+            2.0 * (h.x - taper.value()),
+            2.0 * h.y,
+            2.0 * h.z
+        ),
     };
     let speed = world.velocity(b)?.0.length();
     let push: DVec3 = world.row_pushes().filter(|p| p.body == b).map(|p| p.force).sum();

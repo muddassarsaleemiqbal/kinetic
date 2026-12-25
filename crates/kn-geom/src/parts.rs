@@ -74,6 +74,14 @@ impl Part {
             Shape::Cylinder { half_length, radius } => {
                 q.x.abs() <= half_length.value() + ON && q.y * q.y + q.z * q.z <= r(radius) * r(radius)
             }
+            // The trapezoid narrows along y: at a height its half width is read off the two faces' widths. The
+            // point comes in about the centre of mass, so it is put back about the middle of the height first.
+            Shape::Wedge { half_extents: h, taper } => {
+                let y = q.y + self.shape.centroid_rise();
+                let part = if h.y > 0.0 { kn_math::det::clamp((y + h.y) / (2.0 * h.y), 0.0, 1.0) } else { 0.0 };
+                let half = h.x - taper.value() * part;
+                y.abs() <= h.y + ON && q.z.abs() <= h.z + ON && q.x.abs() <= half + ON
+            }
         }
     }
 }

@@ -40,6 +40,10 @@ impl Piece {
                 (half_extents.x, det::sqrt(4.0 * half_extents.y * half_extents.z / core::f64::consts::PI))
             }
             Shape::Sphere { radius } => (radius.value(), radius.value()),
+            // A person has no wedge in them; read as the round body of the same bounds if one ever appears.
+            Shape::Wedge { half_extents, .. } => {
+                (half_extents.x, det::sqrt(4.0 * half_extents.y * half_extents.z / core::f64::consts::PI))
+            }
         };
         let axis = rotation * DVec3::X * half;
         let volume = if density > 0.0 { body.mass.value() / density } else { 0.0 };

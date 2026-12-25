@@ -62,6 +62,7 @@ pub(crate) fn scaled(shape: Shape) -> Shape {
             Shape::RoundBox { half_extents: half_extents * SCALE, radius: by(radius) }
         }
         Shape::Cylinder { half_length, radius } => Shape::Cylinder { half_length: by(half_length), radius: by(radius) },
+        Shape::Wedge { half_extents, taper } => Shape::Wedge { half_extents: half_extents * SCALE, taper: by(taper) },
     }
 }
 

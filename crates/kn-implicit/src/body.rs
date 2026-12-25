@@ -24,6 +24,8 @@ pub(crate) fn shape_radius(shape: Shape) -> f64 {
         Shape::Sphere { radius } => radius.value(),
         Shape::Capsule { half_length, radius } => half_length.value() + radius.value(),
         Shape::Cylinder { half_length, radius } => kn_math::det::hypot(half_length.value(), radius.value()),
+        // Its farthest corner is one of the wide face's, which its bounds about the centre of mass already hold.
+        Shape::Wedge { .. } => shape.local_half_extents().length(),
     }
 }
 
@@ -297,6 +299,7 @@ fn local_aabb(pieces: &[Piece]) -> (DVec3, DVec3) {
                 DVec3::new(half_length.value() + radius.value(), radius.value(), radius.value())
             }
             Shape::Cylinder { half_length, radius } => DVec3::new(half_length.value(), radius.value(), radius.value()),
+            Shape::Wedge { .. } => p.shape.local_half_extents(),
         };
         let ext = DVec3::new(
             r.x_axis.x.abs() * h.x + r.y_axis.x.abs() * h.y + r.z_axis.x.abs() * h.z,

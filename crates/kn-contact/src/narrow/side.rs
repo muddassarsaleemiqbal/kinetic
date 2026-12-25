@@ -153,7 +153,8 @@ fn curvature(shape: &Shape, n: DVec3) -> f64 {
         Shape::Cylinder { radius, .. } if square > ROUND_PART => radius.value() / square,
         // Flat on a face; past it, round an edge or a corner, about the inner box's.
         Shape::RoundBox { radius, .. } if n.abs().max_element() <= ON_FACE => radius.value(),
-        Shape::Box { .. } | Shape::RoundBox { .. } | Shape::Cylinder { .. } => 0.0,
+        // A wedge is flat everywhere, like a box: its faces, edges and corners have no curvature.
+        Shape::Box { .. } | Shape::RoundBox { .. } | Shape::Cylinder { .. } | Shape::Wedge { .. } => 0.0,
     }
 }
 
@@ -173,6 +174,6 @@ fn centre(shape: &Shape, local: DVec3, inward: DVec3, round: f64) -> DVec3 {
         }
         // Where the normal through the point meets the axis: level with it on the side, beyond the rim under camber.
         Shape::Cylinder { .. } => DVec3::new(local.x + inward.x * round, 0.0, 0.0),
-        Shape::Box { .. } | Shape::RoundBox { .. } => local + inward * round,
+        Shape::Box { .. } | Shape::RoundBox { .. } | Shape::Wedge { .. } => local + inward * round,
     }
 }

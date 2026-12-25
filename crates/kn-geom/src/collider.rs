@@ -11,7 +11,11 @@ use crate::Shape;
 pub fn collider(shape: &Shape) -> SharedShape {
     let (turn, convex) = convex(shape);
     // A shape turned from parry's own axes is a compound of one part.
-    if matches!(shape, Shape::Cylinder { .. }) { SharedShape::compound(vec![(turn, convex)]) } else { convex }
+    if matches!(shape, Shape::Cylinder { .. } | Shape::Wedge { .. }) {
+        SharedShape::compound(vec![(turn, convex)])
+    } else {
+        convex
+    }
 }
 
 /// parry's convex shape for a [`Shape`] and its pose in the shape's axes.
@@ -32,6 +36,23 @@ pub(crate) fn convex(shape: &Shape) -> (PPose, SharedShape) {
         Shape::RoundBox { radius, .. } => {
             let core = shape.core();
             straight(SharedShape::round_cuboid(core.x, core.y, core.z, radius.value()))
+        }
+        // The eight corners of the trapezoidal prism, about the middle of its height, then moved so that the body's
+        // origin is its centre of mass. A knife-edged wedge gives two pairs of equal corners, which the hull drops.
+        Shape::Wedge { half_extents: h, taper } => {
+            let narrow = (h.x - taper.value()).max(0.0);
+            let mut points = Vec::with_capacity(8);
+            for &z in &[-h.z, h.z] {
+                points.push(DVec3::new(-h.x, -h.y, z));
+                points.push(DVec3::new(h.x, -h.y, z));
+                points.push(DVec3::new(-narrow, h.y, z));
+                points.push(DVec3::new(narrow, h.y, z));
+            }
+            let hull = SharedShape::convex_hull(&points).unwrap_or_else(|| {
+                // A wedge of no size at all: a cuboid of the same bounds keeps the body solid rather than nothing.
+                SharedShape::cuboid(h.x.max(1e-9), h.y.max(1e-9), h.z.max(1e-9))
+            });
+            (PPose::from_parts(DVec3::new(0.0, -shape.centroid_rise(), 0.0), kn_math::DQuat::IDENTITY), hull)
         }
         Shape::Cylinder { half_length, radius } => {
             // parry's cylinder stands along y; turned a quarter about z it lies along x.

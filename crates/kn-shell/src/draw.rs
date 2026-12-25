@@ -35,7 +35,44 @@ pub fn shape_mesh(shape: Shape) -> Mesh {
             Capsule3d::new(f32_of(radius.value()), f32_of(2.0 * half_length.value())).mesh().build().rotated_by(lie)
         }
         Shape::Cylinder { half_length, radius } => drum([f32_of(half_length.value()), f32_of(radius.value())], 1.0),
+        Shape::Wedge { half_extents, taper } => {
+            wedge_mesh(half_extents.as_vec3(), f32_of(taper.value()), f32_of(shape.centroid_rise()))
+        }
     }
+}
+
+/// A trapezoidal prism by its wide face's half width, half height and half depth, how much narrower each side of its
+/// `+y` face is, and how far its centre of mass lies from the middle of its height: eight corners and twelve
+/// triangles, each wound so that it faces out of the solid. A knife-edged wedge leaves two of them without area,
+/// which [`flat_mesh`] drops.
+fn wedge_mesh(half: Vec3, taper: f32, rise: f32) -> Mesh {
+    let narrow = (half.x - taper).max(0.0);
+    let mut at: Vec<[f32; 3]> = Vec::with_capacity(8);
+    for &z in &[-half.z, half.z] {
+        for &(x, y) in &[(-half.x, -half.y), (half.x, -half.y), (-narrow, half.y), (narrow, half.y)] {
+            at.push([x, y - rise, z]);
+        }
+    }
+    let corner = |i: u32| at.get(usize::try_from(i).unwrap_or(0)).copied().map_or(Vec3::ZERO, Vec3::from_array);
+    let mut triangles = Vec::with_capacity(36);
+    let faces: [[u32; 4]; 6] = [
+        [0, 1, 3, 2], // -z
+        [4, 5, 7, 6], // +z
+        [0, 1, 5, 4], // -y, the wide face
+        [2, 3, 7, 6], // +y, the narrow one
+        [0, 2, 6, 4], // -x
+        [1, 3, 7, 5], // +x
+    ];
+    for [a, b, c, d] in faces {
+        for [i, j, k] in [[a, b, c], [a, c, d]] {
+            let out = (corner(j) - corner(i)).cross(corner(k) - corner(i));
+            let middle = (corner(i) + corner(j) + corner(k)) / 3.0;
+            // The solid's own middle is the origin less the rise, so a face points out when its normal leads away.
+            let away = middle - Vec3::new(0.0, -rise, 0.0);
+            if out.dot(away) >= 0.0 { triangles.extend([i, j, k]) } else { triangles.extend([i, k, j]) }
+        }
+    }
+    flat_mesh(at, triangles)
 }
 
 /// Sides a drum is drawn with, and how many of them its mark takes.

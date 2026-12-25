@@ -38,6 +38,7 @@ impl MassProperties {
                 [v, v, v]
             }
             Shape::Capsule { half_length, radius } => capsule_inertia(rho, half_length.value(), radius.value()),
+            Shape::Wedge { half_extents, taper } => wedge_inertia(rho, half_extents, taper.value()),
             Shape::Cylinder { half_length, radius } => {
                 let (l, r) = (2.0 * half_length.value(), radius.value());
                 let transverse = m * (3.0 * r * r + l * l) / 12.0;
@@ -79,6 +80,33 @@ fn capsule_inertia(rho: f64, h: f64, r: f64) -> [f64; 3] {
     let d = h + 3.0 * r / 8.0;
     let transverse = mc * (3.0 * r * r + l * l) / 12.0 + ms * (83.0 / 320.0 * r * r + d * d);
     [axial, transverse, transverse]
+}
+
+/// A trapezoidal prism's principal moments about its centre of mass, kg·m²: as wide as `2 h.x` at its `-y` face and
+/// `2 taper` narrower at `+y`, `2 h.y` tall, `2 h.z` deep, of density `rho`.
+///
+/// The cross-section's own integrals, with its half width `a(y)` running from `a` at `-h` to `a − t` at `+h`, are the
+/// area `A = 2h(2a − t)`, the first moment `My = −2h²t/3`, and the second moments `∫y² dA = 2h³(2a − t)/3` about the
+/// middle of the height and `∫x² dA = h(a⁴ − (a−t)⁴)/(3t)` about the middle of the width (Beer & Johnston, *Vector
+/// Mechanics for Engineers*, the composite-area method; the second is `4ha³/3` in the limit of no taper, which is a
+/// rectangle's). Depth adds `A (2c)³ / 12` to the two moments across the prism, and the centre of mass sits
+/// `My / A` along y, which the parallel-axis theorem then takes out.
+fn wedge_inertia(rho: f64, h: kn_math::DVec3, taper: f64) -> [f64; 3] {
+    let (a, t, c) = (h.x, taper.clamp(0.0, h.x), h.z);
+    let area = 2.0 * h.y * (2.0 * a - t);
+    let first = -2.0 * h.y * h.y * t / 3.0;
+    let about_x = 2.0 * h.y * h.y * h.y * (2.0 * a - t) / 3.0;
+    let thin = t <= 1e-12 * a.max(1.0);
+    let about_y = if thin { 4.0 * h.y * a * a * a / 3.0 } else { h.y * (a * a * a * a - (a - t).powi(4)) / (3.0 * t) };
+    let mass = rho * area * 2.0 * c;
+    let depth = area * 8.0 * c * c * c / 12.0;
+    let rise = if area <= 0.0 { 0.0 } else { first / area };
+    let shift = mass * rise * rise;
+    [
+        rho * (2.0 * c * about_x + depth) - shift,
+        rho * (2.0 * c * about_y + depth),
+        rho * 2.0 * c * (about_x + about_y) - shift,
+    ]
 }
 
 #[cfg(test)]
@@ -137,5 +165,55 @@ mod tests {
         let (mass, inertia) = of(shape);
         assert!((mass / m - 1.0).abs() < 2e-3, "{mass} against {m}");
         assert!(inertia.iter().zip(i).all(|(x, y)| (x / y - 1.0).abs() < 4e-3), "{inertia:?} against {i:?}");
+    }
+
+    /// A wedge of no taper is a box, and a wedge's weight and spin are what its cells add up to: the volume, the
+    /// height of its centre of mass and `∫ x²` about that centre, counted cell by cell over a 90-cell grid for
+    /// tapers from a tenth of its width to a knife edge. The cells are counted about the middle of the height and
+    /// then moved to the centre of mass, which is how the closed form is written.
+    #[test]
+    fn a_wedge_weighs_what_its_cells_do_and_is_a_box_without_its_taper() {
+        let h = DVec3::new(0.5, 0.3, 0.2);
+        let (plain, box_) =
+            (of(Shape::Wedge { half_extents: h, taper: Meters::new(0.0) }), of(Shape::Box { half_extents: h }));
+        assert!((plain.0 / box_.0 - 1.0).abs() < 1e-12, "a wedge of no taper weighs {} against {}", plain.0, box_.0);
+        assert!(
+            plain.1.iter().zip(box_.1).all(|(x, y)| (x / y - 1.0).abs() < 1e-12),
+            "a wedge of no taper spins as {:?} against {:?}",
+            plain.1,
+            box_.1
+        );
+        let n = 90;
+        for taper in [0.05, 0.2, 0.35, 0.5] {
+            let shape = Shape::Wedge { half_extents: h, taper: Meters::new(taper) };
+            let rise = shape.centroid_rise();
+            let (mut m, mut first, mut i) = (0.0, 0.0, [0.0; 3]);
+            let mid = |k: u32, half: f64| (2.0 * (f64::from(k) + 0.5) / f64::from(n) - 1.0) * half;
+            let cell = 8.0 * h.x * h.y * h.z / f64::from(n).powi(3) * Material::STEEL.density.value();
+            for a in 0..n {
+                for b in 0..n {
+                    for c in 0..n {
+                        let p = DVec3::new(mid(a, h.x), mid(b, h.y), mid(c, h.z));
+                        let part = (p.y + h.y) / (2.0 * h.y);
+                        if p.x.abs() > h.x - taper * part {
+                            continue;
+                        }
+                        m += cell;
+                        first += cell * p.y;
+                        let q = DVec3::new(p.x, p.y - rise, p.z) * DVec3::new(p.x, p.y - rise, p.z);
+                        for (sum, d) in i.iter_mut().zip([q.y + q.z, q.z + q.x, q.x + q.y]) {
+                            *sum += cell * d;
+                        }
+                    }
+                }
+            }
+            let (mass, inertia) = of(shape);
+            assert!((mass / m - 1.0).abs() < 3e-3, "taper {taper}: {mass} against {m}");
+            assert!((first / m - rise).abs() < 2e-3, "taper {taper}: its middle is at {} against {rise}", first / m);
+            assert!(
+                inertia.iter().zip(i).all(|(x, y)| (x / y - 1.0).abs() < 6e-3),
+                "taper {taper}: {inertia:?} against {i:?}"
+            );
+        }
     }
 }

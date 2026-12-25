@@ -34585,3 +34585,46 @@ over yet, and each of those is one machine a world, so no hash moves with this.
 
 **Tests.** The tests of the machines' scenes, of the field and of the pickups, all on this solver now.
 
+## 1419. A wedge, so that a stone arch can be built at all, and what the arch then says (`kn_geom::Shape::Wedge`)
+
+Gate row R3 asks for a round stone arch that stands at a thickness of 0.115 of its mean radius and falls at 0.100.
+§1416 recorded that it could not be built: a voussoir is a trapezoidal prism, and a ring of boxes meets corner to
+corner, so it would fail for a geometric reason and not a physical one. `Shape::Wedge` is that prism: as wide as
+`2 half_extents.x` at its `-y` face, `2 taper` narrower at `+y`, with its origin at its centre of mass, which lies
+toward the wide face by `Shape::centroid_rise`. It is a voussoir, a ramp, a plough's share, a bucket's tooth.
+
+parry does the narrow phase from eight corners through its own convex hull, so no new contact code was needed; the
+collider carries the centroid's offset the way a cylinder carries its turn. The weight and spin are closed form, from
+the trapezoid's own integrals, and `kn-body`'s test holds them against a 90-cell-a-side count for tapers from a tenth
+of the width to a knife edge: mass to three parts in a thousand, the centre of mass to 2 mm, the three moments to six
+parts in a thousand. A wedge of no taper is a box to a part in a million million. The other places that ask a shape a
+question answer for a wedge too: its bounds, its corners for the ground and the implicit solver, its mesh for drawing,
+its words in the terrain lab.
+
+**What the arch then says.** Twenty stones over a half circle of mean radius 1 m, 0.6 m deep, on two more stones built
+into the ground, stepped three seconds:
+
+| thickness / radius | what happens |
+| --- | --- |
+| 0.100, 0.1075, 0.115, 0.13 | falls |
+| 0.14 | falls |
+| 0.15, 0.16, 0.20, 0.25 | stands, settling 13 to 18 mm |
+
+So the engine's threshold is between 0.13 and 0.15 where the exact one is 0.1075 (Milankovitch; Heyman 0.106): it needs
+stones about four tenths thicker than the mathematics says, and row R3 is not met.
+
+Three things are known about the gap. It is not friction: a grip of 0.8 and a grip of 5 give the same threshold, to the
+millimetre of settle, so the stones are hinging and not sliding. It is per joint, not per arch: at 0.13 an arch of
+eight stones stands with 2 mm of settle and one of twelve stands with 12 mm, while twenty and forty fall, which is the
+signature of an error that each joint adds. And each joint carries about three contact points where two rectangular
+faces meeting have four corners: 30 points over the eight-stone arch's nine joints, 61 over the twenty-stone arch's
+twenty-one.
+
+It is not the dynamic pair solver's half-millimetre slop: setting that to a tenth of it leaves every figure above
+unchanged to the last digit, which says these stones are solved as a contact graph and not as loose pairs. The next
+thing to look at is the manifold itself, because a joint that keeps only two of its four corners, and the wrong two,
+cannot hold the arch's plane at all. That is the contact code, which other sessions are in at the moment, so it is
+written here rather than taken.
+
+The test in `tests/exact.rs` reads only the two sides it is sure of: a fifth as thick as its radius it stands, a
+twentieth as thick it falls. Tightening it to the row's own numbers is the measure of the mend.
