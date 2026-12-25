@@ -1,9 +1,9 @@
-# A fresh review of thirty-six small crates (quality gate row W3)
+# A fresh review of forty small crates (quality gate row W3)
 
 Static review at 12e2142b by a session that wrote none of them (session 5), reading the code against the sources it cites and working the
 limits by hand. Locations are under each crate's `src/`.
 
-**Nine small faults, all mended, and eighteen notes.** The rest agrees with its sources. An air conditioner's coil gained heat as its frost thawed; a relay had two reset times of another
+**Nine small faults in the first round, all mended, and eighteen notes; the later rounds, with theirs, stand at the end.** The rest agrees with its sources. An air conditioner's coil gained heat as its frost thawed; a relay had two reset times of another
 standard; a weld already broken said that it had broken before a time skip began; in very clear air the light doubled in the last minutes before sunset; a panel in the shade of a building still got the bright ring round the
 sun; a shut, holed room lifted out of the sea never drained; air that bubbled from one shut room into the next was lost; the size a hot fleck must have to light a fire missed one of the two tests it is drawn through; and a powder extinguisher's gas forgot the air's own pressure.
 
@@ -255,3 +255,24 @@ Notes, left as they are:
 Checked and right: the integer square root and priority, whose products stay under 2¹²⁷ at a thousand kilometres; the pins' axis test in whole numbers; the bands' edges and dwells; the queue's allowances; the preparation pool's order; Kron's reduction, its injections and what it restores; the Ward equivalent's band and its catching up;
 the linkage's rows, its least motion and its virtual work; a slide's stiffness and strays; what a reduced frame carries of the parts taken out; the locker's waits; the truck's balance over a step with its wheels and flywheel in it; the car-following law and the signals' braking curve; Bekker's sinkage and what two ruts hold back; the screw's turns, a quadratic on
 the interval that holds them; the heat's three stretches; the hull's cubics and its metacentre; a shown pose between steps.
+
+## The fourth round: kn-save, kn-terrain-tool, kn-couple-lod and kn-couple-machines
+
+Read at c3bda01d by the same session, which wrote none of them. Four small faults, all mended; none in the first two.
+
+- **A crash mended what else had holed the radiator** (kn-couple-machines, `engine_room/wreck.rs`). A wreck is told each frame of all it has broken so far, and set the core's hole to that. A core that the fan's own blades had cut was whole again on the next frame. A crash only widens a
+  hole now, in the core and in the fuel line.
+- **A boat's engine had a fan's drag on its crank** (`cooling.rs`). With sea water in its core the fan is not turned, but the torque asked for it was still its clutch's at the whole slip. It has neither now.
+- **Its block stood in the air it was built in.** The air at the block's skin was set with the radiator's, which a boat has not, so it kept the temperature of its first day.
+- **A step's time was split wrongly for one network alone** (kn-couple-lod, `step.rs`): what keeping the world had taken before was taken out of the world's own share. Only the readout of where the time goes was wrong.
+
+Notes, left as they are:
+
+1. A windlass's cone runs out at `(pull − cone) / 2,000` m/s and no faster than 3, a drag of the module's own that it does not say is an estimate.
+2. A heater that has stopped for low volts stays stopped until it is reset, though its supply comes back; makers do both.
+3. A lip that turns about a point of its own width in one step sweeps two triangles, not a quad: each cell but the one it turns in gets its own share, and a step's turn is a fraction of a degree.
+
+Checked and right: the save's form, its tags and its lengths, and that a bad length cannot make it reserve past its bytes; Reece's factors with Holz's heap and the slope ahead, term by term; the tip's quarter circle; the hip roof's volume; Meyerhof's lateral factors and their limit without friction; the
+slice's lift and its rub over the board; the disc's segment and the share of its rub along its way; the roller's trapezoid rule and Lundberg's sinkage; the root's cable; the strut's virtual work; a stroke's sum over a cell; a retaken step's order; the engine's map through its monotone cubic; the hull's
+second moments by a small heel about its waterplane's centre; a couple as two forces; the iron slab's elimination and its face over its mean; the booster's air, weighed; the coolant's flash and its cap; the pump's lock on gas; the machine's sensitivity from the network's factorisation; the jack's oil and
+its catch; the shaft's planes and phases; the mirror's exact swing; a tank's breath and its water; the supply's phase after its mains.

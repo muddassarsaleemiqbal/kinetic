@@ -5,8 +5,8 @@ use core::f64::consts::PI;
 use kn_math::DVec3;
 use kn_net_core::{Network, Settings};
 use kn_units::{
-    CubicMeters, Kelvin, KilogramsPerCubicMeter, Meters, NewtonMeterSecondsPerRadian, RadiansPerSecond, Seconds,
-    SquareMeters, Watts,
+    CubicMeters, Kelvin, KilogramsPerCubicMeter, KilogramsPerSecond, Meters, NewtonMeterSecondsPerRadian,
+    RadiansPerSecond, Seconds, SquareMeters, Watts,
 };
 
 use kn_engine::engine::{Engine, EngineSpec, Inputs};
@@ -272,4 +272,19 @@ fn a_viscous_fan_fords_a_river_and_a_fixed_one_cuts_its_core() {
             assert!(now < was && now > 80.0, "{told}");
         }
     }
+}
+
+/// A boat's circuit has sea water in its core, no fan and no fan's drag on its crank; its block still stands in its engine room's air. Cold in
+/// air 40 K warmer, with nothing flowing, 25 W/K of skin brings its 160 kJ/K up by `40 (1 − e^(−25 · 120 / 160e3))` = 0.74 K in two minutes,
+/// less what its coolant takes of that.
+#[test]
+fn a_boats_engine_has_no_fan_and_stands_in_its_own_rooms_air() {
+    let mut b = Bench::new(20.0, 0.0, 60.0);
+    let omega = b.inputs.omega;
+    b.cooling.sea(Some((KilogramsPerSecond::new(0.0), celsius(20.0))));
+    b.inputs.omega = 0.0;
+    b.run(120, |_| ());
+    let [block, coolant, _] = b.now();
+    assert!((0.4..0.75).contains(&(block - 20.0)) && coolant < block, "{block} {coolant}");
+    assert_eq!(b.cooling.fan(omega), (0.0, 0.0));
 }

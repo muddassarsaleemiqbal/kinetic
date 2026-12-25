@@ -390,8 +390,12 @@ impl Cooling {
 
     /// Turns the fan and draws the air, and the water it stands in, through the core.
     fn blow(&mut self, net: &mut Network<f64>, i: &CoolingInputs, turning: f64, dt: f64) {
+        if let Some(skin) = net.get_mut(self.parts.skin) {
+            skin.set_air(i.air.2);
+        }
         if let Some((flow, temperature)) = self.sea {
-            self.drawn = 0.0;
+            // It has no fan.
+            (self.drawn, self.fan) = (0.0, 0.0);
             if let Some(core) = net.get_mut(self.parts.radiator) {
                 // As so much air of the same heat capacity, as a ford's water is.
                 core.air_flow = KilogramsPerSecond::new(flow.value() * WATER_HEAT / AIR_HEAT);
@@ -449,9 +453,6 @@ impl Cooling {
             core.air_in = Kelvin::new(t_air.value() + share * (t_water.value() - t_air.value())).unwrap_or(t_air);
             core.ua = WattsPerKelvin::new(self.spec.core.value() * duct.shutter * (1.0 + (WET_CORE - 1.0) * sunk));
             self.leaving = core.air_out().value();
-        }
-        if let Some(skin) = net.get_mut(self.parts.skin) {
-            skin.set_air(t_air);
         }
     }
 
@@ -563,12 +564,12 @@ impl Cooling {
         net.get(self.parts.radiator).map_or(0.0, |r| r.heat().value())
     }
 
-    /// The fan's speed, rad/s, and the torque it takes at the crank, N·m.
+    /// The fan's speed, rad/s, and the torque it takes at the crank, N·m: neither with sea water in its core, which needs none.
     #[must_use]
     pub fn fan(&self, omega: f64) -> (f64, f64) {
         let ratio = self.spec.fan.1;
         let grip = Kelvin::new(self.leaving).map_or(0.0, |t| self.spec.air.2.damping(t).value());
-        let slip = if self.faults.belt { ratio * omega - self.fan } else { 0.0 };
+        let slip = if self.faults.belt && self.sea.is_none() { ratio * omega - self.fan } else { 0.0 };
         (self.fan, ratio * grip * slip)
     }
 

@@ -220,6 +220,8 @@ fn alone<D: Domain>(
     split: &mut Split,
     kept: bool,
 ) -> bool {
+    // What the step has spent before this, which `split` holds already: keeping the world, say.
+    let before = split.networks + split.coupling;
     let start = Instant::now();
     one.sense(world);
     let awake = one.drives_awake(world);
@@ -261,7 +263,7 @@ fn alone<D: Domain>(
         },
     );
     // The overlapped time is charged to the networks once; physics is the rest of the wall time.
-    split.physics = ms(start) - split.networks - split.coupling;
+    split.physics = ms(start) - (split.networks + split.coupling - before);
     committed
 }
 
