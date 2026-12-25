@@ -194,62 +194,63 @@ struct Stroke {
     most: f64,
 }
 
-/// Treading water, searched for the mouth held highest from any way up a swimmer may find themselves (§960).
+/// Treading water, searched for the mouth held highest from any way up a swimmer may find themselves (§960, and again on the joints'
+/// exact answer, §1385).
 const TREAD: Stroke = Stroke {
     round: &[
-        limbs(0.281, [0.158, -0.576, -0.04], [1.646, 1.2, -0.153], 2.141, 0.298),
-        limbs(0.363, [0.333, -0.197, 0.278], [1.633, 1.2, -0.302], 0.352, -0.061),
-        limbs(0.221, [-0.113, 0.375, 0.541], [0.497, 0.449, -0.593], 0.176, -0.8),
-        limbs(0.277, [-0.044, 0.585, -0.106], [0.762, 0.103, -0.088], 1.002, -0.084),
+        limbs(0.12, [0.231, -0.515, -0.029], [1.585, 1.108, -0.247], 2.207, 0.195),
+        limbs(0.245, [0.369, -0.057, 0.416], [1.705, 1.294, -0.17], 0.187, 0.01),
+        limbs(0.207, [-0.11, 0.4, 0.442], [0.527, 0.336, -0.435], 0.097, -0.9),
+        limbs(0.162, [-0.023, 0.559, -0.228], [0.737, -0.083, -0.256], 0.911, 0.111),
     ],
     again: true,
     turns: false,
-    back: [0.473, -0.462],
-    pitch: 0.223,
-    thighs: [1.461, 0.332],
-    hands: 0.386,
-    turning: -1.095,
-    rolled: [0.567, -0.16],
-    draws: -0.129,
+    back: [0.338, -0.652],
+    pitch: 0.276,
+    thighs: [1.395, 0.284],
+    hands: 0.298,
+    turning: -1.054,
+    rolled: [0.539, -0.172],
+    draws: -0.234,
     most: 1.5,
 };
 
-/// The crawl with the head up, searched for speed with the mouth over the water (§960).
+/// The crawl with the head up, searched for speed with the mouth over the water (§960, §1385).
 const CRAWL: Stroke = Stroke {
     round: &[
-        limbs(0.254, [-0.197, 0.259, 0.18], [1.9, 0.21, 0.187], 0.0, -0.9),
-        limbs(0.293, [0.56, 0.267, -0.058], [-0.6, 0.237, 0.189], 0.0, -0.857),
-        limbs(0.18, [-0.093, -0.327, -0.2], [-0.033, 0.043, -0.465], 0.0, -0.565),
-        limbs(0.18, [-0.129, -0.136, 0.168], [0.053, 0.402, 0.625], 1.802, -0.9),
+        limbs(0.159, [-0.173, 0.319, 0.233], [1.894, -0.014, 0.293], 0.0, -0.877),
+        limbs(0.321, [0.732, 0.339, -0.152], [-0.67, 0.192, 0.168], 0.0, -0.829),
+        limbs(0.262, [-0.227, -0.315, -0.174], [0.03, 0.017, -0.352], 0.0, -0.894),
+        limbs(0.159, [-0.271, -0.2, 0.167], [0.16, 0.359, 0.565], 1.82, -0.9),
     ],
     again: true,
     turns: true,
-    back: [-0.079, -0.84],
-    pitch: 0.929,
-    thighs: [-0.211, 0.112],
-    hands: -0.268,
-    turning: 2.0,
-    rolled: [0.874, -0.818],
-    draws: -0.236,
+    back: [-0.021, -0.995],
+    pitch: 1.09,
+    thighs: [-0.338, 0.129],
+    hands: -0.262,
+    turning: 2.225,
+    rolled: [0.851, -1.012],
+    draws: -0.322,
     most: 1.5,
 };
 
-/// Standing up from the crawl in water to the chest, searched over 0.9 to 1.15 m (§960).
+/// Standing up from the crawl in water to the chest, searched over 0.9 to 1.15 m (§960), and again to walk ashore after it (§1385).
 const STAND: Stroke = Stroke {
     round: &[
-        limbs(0.274, [0.383, -0.054, 0.153], [-0.6, 0.411, 0.208], 2.335, 0.119),
-        limbs(0.81, [0.146, -0.304, 0.515], [2.036, 1.023, 0.451], 1.5, -0.404),
-        limbs(1.296, [0.383, -0.022, -0.178], [-0.6, 0.095, -0.171], 0.482, 0.165),
+        limbs(0.263, [0.483, -0.155, 0.134], [-0.611, 0.464, 0.354], 2.232, -0.089),
+        limbs(0.804, [0.102, -0.271, 0.622], [2.088, 1.021, 0.567], 1.508, -0.384),
+        limbs(1.004, [0.334, -0.071, -0.115], [-0.51, -0.049, -0.228], 0.512, 0.283),
     ],
     again: false,
     turns: false,
-    back: [0.152, -0.475],
-    pitch: -0.367,
-    thighs: [1.67, -0.306],
-    hands: 0.049,
-    turning: -1.563,
-    rolled: [0.38, 0.565],
-    draws: 0.596,
+    back: [0.146, -0.268],
+    pitch: -0.254,
+    thighs: [1.66, -0.342],
+    hands: -0.111,
+    turning: -1.497,
+    rolled: [0.461, 0.649],
+    draws: 0.537,
     most: 1.5,
 };
 

@@ -74,7 +74,7 @@ pub(crate) struct Carcass {
 }
 
 /// A series row's terms (`block.rs`, `Terms`) at its velocity `v`, over a substep `h`, biased or `relaxing`.
-pub(crate) fn terms(carcass: Carcass, at: At, h: f64, v: f64, relaxing: bool) -> Terms {
+pub(crate) fn terms(carcass: Carcass, at: &At, h: f64, v: f64, relaxing: bool) -> Terms {
     let Carcass { stiffness, damping, deflection, tread, drift, cap } = carcass;
     let most = h * kn_math::det::max(cap, 0.0);
     if h <= 0.0 {

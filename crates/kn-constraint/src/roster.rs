@@ -20,6 +20,9 @@ use crate::Scene;
 /// Entries a task looks through, at least.
 const ENTRIES: usize = 512;
 
+/// The least springs on a tree for it to answer with them (`solve/sprung.rs`), and to be held up by them.
+pub(crate) const SPRUNG: usize = 6;
+
 /// No tree: a side on nothing that moves, or no side.
 pub(crate) const NO_TREE: u32 = u32::MAX;
 
@@ -42,6 +45,9 @@ pub struct Roster {
     pub(crate) on_bodies: Vec<usize>,
     /// The external rows that keep their sides moving at a rate.
     pub rated: Vec<usize>,
+    /// The trees that springs on their own joints hold up, a person's muscles, in order (`solve/sprung.rs`); while it is called, the
+    /// tree of each such spring.
+    pub(crate) sprung: Vec<u32>,
     /// Whether an external row is a spring.
     pub(crate) soft: bool,
     /// Whether an external row says of itself what the world must know before the substep is over: one along a line, whose way it
@@ -93,6 +99,7 @@ impl Roster {
         self.sides.append(&mut next.sides);
         self.on_bodies.append(&mut next.on_bodies);
         self.rated.append(&mut next.rated);
+        self.sprung.append(&mut next.sprung);
         self.soft |= next.soft;
         self.told |= next.told;
     }
@@ -114,6 +121,9 @@ impl Roster {
     /// Notes external row `ei`, `e`, whose sides are on `trees`.
     fn external(&mut self, ei: usize, e: &ExternalEntry, trees: [u32; 3]) {
         self.sides.push(trees);
+        if let ([Some(ExternalSide::Dof { .. }), None, None], ExternalKind::Compliant { .. }) = (e.sides, e.kind) {
+            self.sprung.extend(trees.first().copied().filter(|&t| t != NO_TREE));
+        }
         self.on_bodies.extend(e.sides.iter().flatten().filter_map(|s| match *s {
             ExternalSide::Body { body, .. } => Some(body),
             ExternalSide::Dof { .. } => None,
@@ -157,6 +167,14 @@ impl Roster {
         };
         self.clear();
         found.iter_mut().for_each(|f| self.take(f));
+        self.sprung.sort_unstable();
+        self.sprung = self
+            .sprung
+            .chunk_by(|a, b| a == b)
+            .filter(|of| of.len() >= SPRUNG)
+            .filter_map(|of| of.first())
+            .copied()
+            .collect();
         self.called = true;
     }
 
@@ -228,6 +246,7 @@ impl Roster {
         self.sides.clear();
         self.on_bodies.clear();
         self.rated.clear();
+        self.sprung.clear();
         (self.called, self.at, self.soft, self.told) = (false, None, false, false);
     }
 }

@@ -144,7 +144,7 @@ impl Tree {
             })
             .collect();
         self.links.iter_mut().for_each(|l| l.dyn_.still = 0.0);
-        self.move_to(&momenta, &held);
+        self.move_to(&momenta, &held, 0.0);
         // The rows that come next are solved with the answer the free motion leaves, dampers and all.
         if self.articulated_body(statics, g, h) {
             self.refresh_velocities();

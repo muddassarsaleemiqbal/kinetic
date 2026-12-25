@@ -106,7 +106,7 @@ impl Part<'_> {
     }
 
     /// Where an active row's position should be: zero for a coupling, else where its velocity takes it.
-    fn row_target(&mut self, row: &Row, h: f64) -> Option<f64> {
+    pub(crate) fn row_target(&mut self, row: &Row, h: f64) -> Option<f64> {
         match (row.kind, row.owner) {
             (Kind::Compliant { .. }, _) => None,
             (_, Owner::Coupling(_) | Owner::Loop { .. }) | (Kind::Equality, Owner::Loose { .. }) => Some(0.0),

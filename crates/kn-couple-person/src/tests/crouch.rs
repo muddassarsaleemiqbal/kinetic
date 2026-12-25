@@ -126,3 +126,38 @@ fn turns_bent_and_after() {
         assert!(v.x < -0.5 && c.z > 1.0, "{up}: {c:?} {v:?}");
     }
 }
+
+/// One who walks bent low under a beam, comes up past it and stops to turn round stays on their feet, wherever in their stride they
+/// stop (§1501): leaning over a foot that had just come down, and arched back though the foot behind them bore, each of these fell.
+#[test]
+fn stops_and_turns_round_past_a_beam() {
+    for farther in [0.0, 0.054, 0.108] {
+        assert_eq!(past_a_beam(Meters::new(3.4 + farther)), None, "{farther} m farther");
+    }
+}
+
+/// When one who goes under a beam and turns round `past` it falls, if they do, s.
+fn past_a_beam(past: Meters) -> Option<f64> {
+    let (mut world, mut person) = standing_on_a_plain(DVec3::Y);
+    let foot = person.ankles(&world).unwrap().y - person.sole_plan().ankle.value();
+    let beam = person.centre_of_mass(&world).0 + DVec3::X * 3.0;
+    let mut way = 1.0;
+    for k in 0..240 * 16_u32 {
+        let c = (person.centre_of_mass(&world).0 - beam).with_y(0.0);
+        if c.x > past.value() {
+            way = -1.0;
+        }
+        let on = way * c.x;
+        person.crouch(Meters::new(if on > -2.6 && on < 0.7 { 0.34 } else { 0.0 }));
+        let heading = DVec3::new(way * 1.5, 0.0, -c.z).normalize_or(DVec3::X);
+        let faces = person.heading().dot(heading) > 0.8;
+        let speed = MetersPerSecond::new(if k < 240 || !faces { 0.0 } else { 0.8 });
+        let posture = person.walking_posture(&world, heading, speed, &|_, _| foot);
+        person.hold(&mut world, &posture);
+        world.step();
+        if person.centre_of_mass(&world).0.y < 0.6 {
+            return Some(f64::from(k) / 240.0);
+        }
+    }
+    None
+}

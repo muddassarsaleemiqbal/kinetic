@@ -225,6 +225,27 @@ fn per03a_truck_bed_dry_facing_forward() {
     }
 }
 
+/// Truck beds that pull away at 1.3 to 2.5 m/s², their jerk 4 to 4.8 m/s³, on a dry deck and a slippery one: none throws
+/// them, facing forward or half to the side (`docs/decisions.md` §1507; 5 of the 12 fell).
+#[test]
+fn rides_truck_beds_that_pull_away() {
+    let mut fell = Vec::new();
+    for (i, substeps) in (0..12_u32).zip([1, 2, 4].into_iter().flat_map(|n| [n; 4])) {
+        let (jerk, most) = (4.0 + 0.07 * f64::from(i), 1.3 + 0.11 * f64::from(i));
+        let bed = move |t: f64| {
+            let ramp = most / jerk;
+            if t < ramp { 0.5 * jerk * t * t } else { 0.5 * jerk * ramp * ramp + most * (t - ramp) }
+        };
+        let turn = if i % 3 == 1 { 20.0_f64 } else { 0.0 }.to_radians();
+        let grip = if i % 4 == 3 { 0.5 } else { 0.75 };
+        let r = ride_n(grip, DVec3::new(turn.cos(), 0.0, turn.sin()), None, bed, 4.0, substeps);
+        if r.fell {
+            fell.push((most, r));
+        }
+    }
+    assert!(fell.is_empty(), "{fell:?}");
+}
+
 /// PER-03 (a), dry deck, side-on with the feet 0.30 m apart: the person leans 11.5° ± 1.5° into the acceleration
 /// with no step and does not fall.
 #[test]

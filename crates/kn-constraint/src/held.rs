@@ -80,7 +80,14 @@ mod cut;
 mod flung;
 mod shoves;
 
+pub(crate) use flung::start;
 pub(crate) use shoves::shoves;
+
+/// What the stops on tree `t` held through its free motion, as it found it (`kn_articulation`'s `lean.rs`): each one's joint and
+/// its push.
+pub(crate) fn leaned(t: &kn_articulation::Tree) -> impl Iterator<Item = (usize, f64)> {
+    t.held.iter().filter(|k| k.stop).filter_map(|k| Some((k.joint?, k.tau.x)))
+}
 
 impl Scene<'_> {
     /// Gives each tree that holds forces ([`Scene::holds`]) the loop joints' last linear impulses on its links, as
@@ -263,14 +270,12 @@ impl Scene<'_> {
         }
     }
 
-    /// Takes down what each stop held through the free motion, as its tree found it (`kn_articulation`'s `lean.rs`):
-    /// its row takes back no more (`rows.rs`).
-    pub(crate) fn keep_leaned(&mut self, h: f64) {
-        for t in self.trees.iter() {
-            for (joint, push) in t.held.iter().filter(|k| k.stop).filter_map(|k| Some((k.joint?, k.tau.x))) {
-                if let Some(j) = self.joints.get_mut(joint) {
-                    j.held = if push >= 0.0 { [push * h, 0.0] } else { [0.0, -push * h] };
-                }
+    /// Takes down what each stop held through the free motion, `leaned` ([`leaned`]) of each tree: its row takes back no more
+    /// (`rows.rs`).
+    pub(crate) fn keep_leaned(&mut self, leaned: impl IntoIterator<Item = (usize, f64)>, h: f64) {
+        for (joint, push) in leaned {
+            if let Some(j) = self.joints.get_mut(joint) {
+                j.held = if push >= 0.0 { [push * h, 0.0] } else { [0.0, -push * h] };
             }
         }
     }

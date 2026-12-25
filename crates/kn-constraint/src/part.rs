@@ -12,7 +12,7 @@ mod passes;
 mod split;
 mod trees;
 
-pub(crate) use split::Islands;
+pub(crate) use split::{Islands, Members};
 #[cfg(test)]
 pub(crate) use trees::Trees;
 pub(crate) use trees::{NO_PART, Part};

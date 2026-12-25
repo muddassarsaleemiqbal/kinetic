@@ -21,9 +21,11 @@ const PACE_MOST: f64 = 1.4;
 /// The fastest the cadence is set by the pace, m/s (estimate, §503): past it the boost tipped the walk over (asked
 /// 1.5 m/s, the cadence at 1.1 of it, fell; with no boost the walk reaches 1.31 m/s there and stands).
 const PACE_FASTEST: f64 = 1.45;
-/// The ground's grade, rise over run over a step ahead, under which the cadence follows the pace: level ground only
-/// (estimate, §503).
-const PACE_LEVEL: f64 = 0.02;
+/// The ground's grade, rise over run over a step ahead, under which the cadence follows the pace: slopes too, whose slowed walks
+/// keep a cadence they cannot fill and tip over it, but no stair's (searched, §1500).
+const PACE_LEVEL: f64 = 0.3;
+/// The same in water: level ground only (estimate, §503).
+const PACE_LEVEL_WET: f64 = 0.02;
 
 impl Person {
     /// The speed the cadence is set for (`docs/decisions.md` §503): on level ground, once the walk is under way, the
@@ -46,7 +48,8 @@ impl Person {
             let p = c + heading * d;
             ground.height(p.x, p.z)
         };
-        let level = [-run, run].iter().all(|d| (height(*d) - height(0.0)).abs() < PACE_LEVEL * run);
+        let rises = if self.is_buoyed(world) { PACE_LEVEL_WET } else { PACE_LEVEL };
+        let level = [-run, run].iter().all(|d| (height(*d) - height(0.0)).abs() < rises * run);
         if walk.footfalls < PACE_FROM || !level {
             walk.pace = None;
             return speed;

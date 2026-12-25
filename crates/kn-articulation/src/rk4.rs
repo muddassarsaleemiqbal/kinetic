@@ -9,6 +9,7 @@
 
 use kn_math::{DQuat, DVec3};
 
+use super::flat::Flat;
 use super::kinematics::{parent_frame, parent_pose};
 use super::{JointPos, RootStage, Tree};
 use kn_body::Pose;
@@ -16,6 +17,10 @@ use kn_body::Sv;
 
 /// The stages' offsets and weights.
 pub(crate) const STAGES: [(f64, f64); 4] = [(0.0, 1.0 / 6.0), (0.5, 2.0 / 6.0), (0.5, 2.0 / 6.0), (1.0, 1.0 / 6.0)];
+/// How far, m/s or rad/s, the first two stages alone may leave a step's rates from what all four give, for a tree that is
+/// [`Smooth::Held`]: some of what the solver of its muscles and feet leaves of a contact's velocity itself, 1e-6 m/s (`kn-constraint`,
+/// `solve/near.rs`, `NEAR`), and a thousandth of a rad/s².
+pub(crate) const HELD: f64 = 4e-6;
 /// The most a joint or a free root may turn in one Runge-Kutta step, in radians (or metres for a slider).
 pub(super) const MAX_TURN: f64 = 0.05;
 /// The most Runge-Kutta steps in one substep.
@@ -26,6 +31,16 @@ pub(super) const MAX_STEPS: u32 = 256;
 const BRANCH_LINKS: usize = 512;
 /// The most a spinning leaf's gyroscopic wobble may turn in one Runge-Kutta step, `ν dt` (see `Tree::step_length`).
 const WOBBLE: f64 = 1.2;
+
+/// How a tree's smooth motion is integrated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Smooth {
+    /// By all four stages: what swings, spins or flies keeps its energy by them.
+    Free,
+    /// By the first two, the midpoint rule, where they leave its rates within [`HELD`] of what four would: a body held up by
+    /// springs and dampers on its own joints, whose impulses, solved at the step's end, are of the first order in it.
+    Held,
+}
 
 /// A joint position moved by `d` (a ball's `d` is a rotation vector in the parent joint frame's axes).
 pub(crate) fn moved(q: JointPos, d: DVec3) -> JointPos {
@@ -123,7 +138,7 @@ impl Tree {
     /// end of the step from its acceleration. Classical Runge-Kutta's amplification on `iν` is
     /// `|R(iν dt)|² = 1 − x⁶/72 + x⁸/576` (`x = ν dt`), stable to `x = √8`; 1.2 keeps a margin, and the merge of a short
     /// last step below allows 1.8 (spike W, `wheelspin-RESULTS.md`; its free gyroscope precessed within 0.00075 %).
-    fn step_length(&self, h: f64, left: f64, (leaves, children): (&[bool], &[usize])) -> f64 {
+    pub(crate) fn step_length(&self, h: f64, left: f64, (leaves, children): (&[bool], &[usize])) -> f64 {
         let longest = |w: f64, a: f64| 2.0 * MAX_TURN / (w + kn_math::det::sqrt(w * w + 2.0 * a * MAX_TURN));
         let dt = self
             .links
@@ -203,7 +218,7 @@ impl Tree {
 
     /// One Runge-Kutta step of `h` from the current state, leaving the tree at the end state, its springs' armature
     /// sized to the substep `substep` (`dynamics.rs`, `compliance`). Returns `false` if the inertia was singular.
-    fn rk4_step(&mut self, statics: &[Pose], g: DVec3, h: f64, substep: f64) -> bool {
+    fn rk4_step(&mut self, statics: &[Pose], g: DVec3, (h, substep): (f64, f64), smooth: Smooth) -> bool {
         for l in &mut self.links {
             l.rk.q0 = Some(l.q);
             l.rk.qd0 = l.qd;
@@ -231,8 +246,12 @@ impl Tree {
             }
             // A ball's rotation rate in its parent frame's axes: dR/dt = [R_p⁻¹ ω] R.
             let rot = self.parent_rotations(statics);
+            // How fast anything turns, and how much a joint's acceleration has changed since the stage before.
+            let (mut turns, mut change) = (self.root_w.length(), 0.0);
             for (((l, rate), r), th) in self.links.iter_mut().zip(rates.iter_mut()).zip(&rot).zip(&theta) {
                 let qd = if l.q.turns_freely() { dexp_inv(*th, r.inverse() * l.qd) } else { l.qd };
+                turns = kn_math::det::max(turns, l.v.ang.length());
+                change = kn_math::det::max(change, (l.dyn_.qdd - rate.1).length());
                 *rate = (qd, l.dyn_.qdd);
                 l.rk.sum_qd += qd * weight;
                 l.rk.sum_qdd += l.dyn_.qdd * weight;
@@ -241,8 +260,23 @@ impl Tree {
                 }
             }
             let a = self.links.first().map_or(Sv::ZERO, |l| l.dyn_.a);
+            let was = root;
             // The origin is the root's centre of mass: its acceleration is a.lin + ω × v (RBDA eq. 2.40).
             root = (self.root_v, dexp_inv(theta_root, self.root_w), a.lin + self.root_w.cross(self.root_v), a.ang);
+            // The midpoint rule's error in a rate over the step is `h³ q̈'' / 24`, its acceleration's second derivative some
+            // `ω` times its first, which the two stages give; four times that, since a tree's links turn about one another's turning
+            // (three times as much was found on the tests' branched tree at 2.6 rad/s).
+            if k == 1 && smooth == Smooth::Held && self.leaning.stops.is_empty() && !self.has_slides() {
+                change = [root.2 - was.2, root.3 - was.3].iter().fold(change, |c, d| kn_math::det::max(c, d.length()));
+                if h * h * turns * change / 3.0 <= HELD {
+                    for (l, rate) in self.links.iter_mut().zip(&rates) {
+                        (l.rk.sum_qd, l.rk.sum_qdd) = *rate;
+                    }
+                    let rs = &mut self.root_rk;
+                    (rs.sum_v, rs.sum_w, rs.sum_a, rs.sum_alpha) = root;
+                    break;
+                }
+            }
             let rs = &mut self.root_rk;
             rs.sum_v += root.0 * weight;
             rs.sum_w += root.1 * weight;
@@ -275,11 +309,23 @@ impl Tree {
     /// the articulated quantities there (for the constraint solver, whose rows are built there too), the start kept
     /// for [`Tree::restore_start`]. Returns `false` if the inertia was singular.
     pub fn integrate_free(&mut self, statics: &[Pose], g: DVec3, h: f64) -> bool {
-        self.integrate_free_with(statics, g, h, true)
+        self.integrate_free_with(statics, g, h, (true, Smooth::Free))
     }
 
-    /// [`Tree::integrate_free`], with the branch-by-branch step allowed or not (the tests compare the two).
-    pub(crate) fn integrate_free_with(&mut self, statics: &[Pose], g: DVec3, h: f64, branches: bool) -> bool {
+    /// [`Tree::integrate_free`] for a tree held up by springs on its own joints ([`Smooth::Held`]).
+    pub fn integrate_held(&mut self, statics: &[Pose], g: DVec3, h: f64) -> bool {
+        self.integrate_free_with(statics, g, h, (true, Smooth::Held))
+    }
+
+    /// [`Tree::integrate_free`], with the `quick` ways, laid out flat (`flat.rs`) or branch by branch, allowed or not (the tests compare the two), and as it
+    /// is `smooth`.
+    pub(crate) fn integrate_free_with(
+        &mut self,
+        statics: &[Pose],
+        g: DVec3,
+        h: f64,
+        (quick, smooth): (bool, Smooth),
+    ) -> bool {
         if self.is_lone() {
             return self.integrate_lone(g, h);
         }
@@ -306,6 +352,13 @@ impl Tree {
                 *c += 1;
             }
         }
+        let plain = self.leaning.stops.is_empty() && !by_end && self.links.len() < BRANCH_LINKS && !self.only_spins();
+        if quick
+            && plain
+            && let Some(flat) = Flat::of(self, statics, g, h)
+        {
+            return self.integrate_flat(flat, h, (&leaves, &children), smooth);
+        }
         let mut left = h;
         while left > 0.0 {
             let dt = self.step_length(h, left, (&leaves, &children));
@@ -317,7 +370,7 @@ impl Tree {
             // A bushing's slide is the serial path's alone, and so are a joint leaning on its stop (`lean.rs`) and a
             // tree with a joint moved by its end rate, which ends its free motion by `end_rate_positions` (the
             // branch-by-branch step leaves it out).
-            if branches
+            if quick
                 && dt == h
                 && !by_end
                 && self.links.len() >= BRANCH_LINKS
@@ -328,8 +381,11 @@ impl Tree {
             {
                 return true;
             }
-            let stepped =
-                if self.turns_evenly() { self.even_step(statics, g, dt, h) } else { self.rk4_step(statics, g, dt, h) };
+            let stepped = if self.turns_evenly() {
+                self.even_step(statics, g, dt, h)
+            } else {
+                self.rk4_step(statics, g, (dt, h), smooth)
+            };
             if !stepped
                 || !self.links.iter().all(|l| l.qd.is_finite() && l.slide.as_ref().is_none_or(|s| s.rate.is_finite()))
             {

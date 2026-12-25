@@ -190,7 +190,9 @@ impl Person {
         let mass = self.layout.segments.get(segment.index())?.mass;
         let met = |t: &Touch| {
             let here = v + w.cross(t.at - middle);
-            let push = t.force.dot(t.normal).max(0.0);
+            // What it gave at every point it met the body at: a block that comes down flat is stopped at several.
+            let gave: DVec3 = touches.iter().filter(|o| o.other == t.other).map(|o| o.force).sum();
+            let push = gave.dot(t.normal).max(0.0);
             let their = world
                 .pose(t.other)
                 .zip(world.velocity(t.other))

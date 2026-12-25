@@ -24,8 +24,8 @@ const CROSS_STEP: f64 = 0.15;
 /// The speed over which a step turns less, in proportion, m/s (estimate, §582): the push across the heading a turn
 /// takes grows with the speed.
 const FULL_TURN_SPEED: f64 = 0.55;
-/// The share of it a step turns bent, and for some steps after ([`Person::lately_bent`]; tried, §1266).
-const BENT: f64 = 0.7;
+/// The share of it a step turns bent, and for some steps after ([`Person::lately_bent`]; tried, §1266, §1501).
+const BENT: f64 = 0.85;
 /// How fast the pelvis turns to its step's heading, rad/s (estimate, §582).
 const PELVIS_RATE: f64 = 0.7;
 /// How fast a foot in the air turns, rad/s (estimate, §582).

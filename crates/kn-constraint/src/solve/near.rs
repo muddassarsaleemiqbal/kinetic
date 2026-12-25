@@ -17,21 +17,23 @@
 //! answer is what they reckoned with, unless a row in them was let go or caught (decisions §1355).
 
 mod answer;
+pub(crate) mod onto;
+mod stand;
 
 use kn_math::det::{clamp, max};
 
 use answer::LEFT;
+use onto::Onto;
 
 use super::contact::SETTLED;
 use super::{Soft, disk, on_trees_of_their_own, row_trees, speculative};
-use crate::block::Block;
+use crate::block::{Block, Terms};
 use crate::part::Part;
 use crate::rows::{Kind, Row};
 use crate::view::View;
-use kn_articulation::ExternalKind;
 
 /// The most contact rows a part's matrix is formed for: past it a sweep through the tree costs less than one over `n²`.
-const MOST: usize = 192;
+pub(super) const MOST: usize = 192;
 
 /// The most rows the part's blocks may have for their answer to be taken out of the contacts' matrix.
 const BESIDE: usize = 256;
@@ -41,6 +43,8 @@ const BESIDE: usize = 256;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Among {
     block: Block,
+    /// The rows by the coordinates they act on, where they are solved whole; the block has no matrix then until they are swept.
+    onto: Option<Onto>,
     across: Vec<f64>,
     /// How many rows the blocks have.
     beside: usize,
@@ -53,6 +57,9 @@ pub(crate) struct Among {
 enum What {
     /// A block's row that was let go or caught in the pass: its impulse stays between the two.
     Loose { lo: f64, hi: f64 },
+    /// A joint's stop, or a grip, on a tree that answers with its springs, solved with the contacts (`sprung.rs`): its terms with its
+    /// sides still.
+    Held(Terms),
     /// Nothing here: a normal solved in its rope's block (`block.rs`).
     Tied,
     /// A normal: the velocity its gap or overlap adds, and its softness, shared between its bodies and the springs
@@ -76,8 +83,9 @@ struct Point {
 #[derive(Debug)]
 pub(super) struct Near {
     first: usize,
-    /// Whether the contacts and the blocks are solved in turns alone, each against the other's last answer ([`has_strength`]).
-    by_turns: bool,
+    /// Whether the rows are solved whole where they can be (`stand.rs`): beside trees that answer with their springs in them
+    /// (`sprung.rs`), which give the contacts all the joints' answer but their stops'.
+    whole: bool,
     among: Box<Among>,
     /// The contact rows' matrix with the answer in it of every block that leaves each of them enough to move by.
     answered: Option<Vec<f64>>,
@@ -96,17 +104,11 @@ pub(super) struct Near {
     pushed: Vec<f64>,
 }
 
-/// Whether a row is a drive of so much strength and no more: a person's muscle. How people keep their balance was fitted to
-/// contacts and joints solved in turns, 2 to 10 cm/s from their answer in most steps, and some of them fall with the exact
-/// one, as they do in turns at twelve substeps. Until their balance is fitted to it, what such drives are on keeps the turns
-/// (decisions §1355).
-fn has_strength(row: &Row) -> bool {
-    matches!(row.kind, Kind::External { kind: ExternalKind::Compliant { least, most, .. }, .. } if least.is_finite() || most.is_finite())
-}
-
 /// The rows free in each block.
 type Free = Vec<Vec<usize>>;
 
+/// The impulse's change, as a velocity, m/s, at which the sweeps stop beside trees that answer with their springs.
+const NEAR: f64 = 1e-6;
 /// How many times further off a turn may leave the contacts than the one before it where the same rows stayed free.
 const ASTRAY: f64 = 4.0;
 
@@ -119,14 +121,16 @@ impl Near {
         self.among.between.is_some()
     }
 
-    /// Whether the blocks' answer is reckoned with.
-    pub(super) fn together(&self) -> bool {
-        !self.by_turns
-    }
-
     /// The matrix the rows are swept on, a row at a time.
     fn matrix(&self) -> &[f64] {
         self.answered.as_ref().unwrap_or(&self.among.block.a)
+    }
+
+    /// Finds the rows' own matrix, for them to be swept on, where they had none.
+    fn fill(&mut self) {
+        if let Some(onto) = self.among.onto.as_ref().filter(|_| self.among.block.a.is_empty()) {
+            self.among.block.a = onto.full();
+        }
     }
 
     /// How fast a unit impulse along row `i` moves row `k` along itself.
@@ -198,23 +202,53 @@ impl Near {
 
 impl Part<'_> {
     /// The contact rows of `rows`, from `first`, against their own matrix beside `blocks`, `kept` from the substep's other pass
-    /// if there was one, for a pass with the softness `contact`, biased or not; none for more than [`MOST`].
+    /// if there was one, for a pass with the softness `contact`, biased or not, and the rows `held` that are solved with them; none
+    /// for more contacts than [`MOST`].
     pub(super) fn near(
         &mut self,
-        rows: &[Row],
-        (first, blocks): (usize, &[Block]),
+        rows: &mut [Row],
+        (first, blocks, held): (usize, &[Block], &[usize]),
         (contact, bias): (Soft, bool),
         kept: Option<Box<Among>>,
     ) -> Option<Near> {
-        let own = rows.get(first..).filter(|own| (1..=MOST).contains(&own.len()))?;
-        let by_turns = blocks.iter().flat_map(|b| b.rows.iter()).any(|&r| rows.get(r).is_some_and(has_strength));
-        let among = kept.unwrap_or_else(|| {
+        let contacts = rows.len() - first;
+        if contacts > MOST || contacts + held.len() == 0 {
+            return None;
+        }
+        let whole = !self.sprung.is_empty();
+        let among = kept.filter(|_| held.is_empty()).unwrap_or_else(|| {
+            if whole
+                && blocks.iter().all(|b| b.rows.is_empty())
+                && let Some((block, onto)) = self.contacts_onto(rows, first, held)
+            {
+                return Box::new(Among { block, onto: Some(onto), ..Among::default() });
+            }
+            if !held.is_empty() {
+                return Box::new(Among { block: self.contacts_and(rows, first, held), ..Among::default() });
+            }
             let beside: Vec<usize> = blocks.iter().flat_map(|b| b.rows.iter().copied()).collect();
-            let beside = if by_turns || beside.len() > BESIDE { Vec::new() } else { beside };
+            let beside = if beside.len() > BESIDE { Vec::new() } else { beside };
             let shared = !beside.is_empty() && !on_trees_of_their_own(blocks);
             let (block, across, between) = self.contacts_beside(rows, first, (&beside, shared));
-            Box::new(Among { block, across, beside: beside.len(), between: shared.then_some(between) })
+            Box::new(Among {
+                block,
+                across,
+                beside: beside.len(),
+                between: shared.then_some(between),
+                ..Among::default()
+            })
         });
+        let n = among.block.rows.len();
+        let own = |k: usize| match &among.onto {
+            Some(onto) => onto.own(k),
+            None => among.block.a.get(k * (n + 1)).copied().unwrap_or(0.0),
+        };
+        for (k, &r) in held.iter().enumerate() {
+            if let Some(Kind::External { gives, .. }) = rows.get_mut(r).map(|r| &mut r.kind) {
+                *gives = own(contacts + k);
+            }
+        }
+        let rows = &*rows;
         let h = self.substep();
         let what = |row: &Row| match row.kind {
             Kind::Normal { tied: false, push, .. } => {
@@ -230,11 +264,17 @@ impl Part<'_> {
             }
             _ => What::Tied,
         };
-        let points =
-            own.iter().map(|r| Point { what: what(r), lambda: r.lambda, mass: f64::NAN, moved: false }).collect();
+        let point = |r: &Row| Point { what: what(r), lambda: r.lambda, mass: f64::NAN, moved: false };
+        let mut points: Vec<Point> = rows.get(first..).unwrap_or(&[]).iter().map(point).collect();
+        for (k, row) in held.iter().enumerate().filter_map(|(k, &r)| rows.get(r).map(|row| (k, row))) {
+            let gives = own(contacts + k);
+            let mass = if gives > 0.0 { 1.0 / gives } else { 0.0 };
+            let what = What::Held(self.terms_at(row, h, 0.0, !bias));
+            points.push(Point { what, lambda: row.lambda, mass, moved: false });
+        }
         Some(Near {
             first,
-            by_turns,
+            whole,
             among,
             answered: None,
             free: None,
@@ -243,8 +283,8 @@ impl Part<'_> {
             refused: Vec::new(),
             off: f64::INFINITY,
             points,
-            v: vec![0.0; own.len()],
-            pushed: vec![0.0; own.len()],
+            v: vec![0.0; n],
+            pushed: vec![0.0; n],
         })
     }
 
@@ -256,8 +296,11 @@ impl Part<'_> {
         near.v = v;
         near.points.truncate(near.v.len());
         near.pushed = vec![0.0; near.v.len()];
-        for (p, row) in near.points.iter_mut().zip(rows.get(near.first..).unwrap_or(&[])) {
+        for (p, row) in near.points.iter_mut().zip(near.among.block.rows.iter().filter_map(|&r| rows.get(r))) {
             (p.lambda, p.moved) = (row.lambda, false);
+            if matches!(p.what, What::Held(_)) {
+                continue;
+            }
             if row.mass.is_nan() {
                 p.mass = f64::NAN;
             } else {
@@ -302,32 +345,40 @@ impl Part<'_> {
         }
     }
 
-    /// One turn of the contact rows: the normals until they settle, the friction held as it stands, then both (`Part::sweep`), each `once` or
-    /// until they settle.
+    /// One turn of the contact rows: the normals until they settle, the friction held as it stands, then both (`Part::sweep`).
     /// Their velocities have been read ([`Self::read_near`]); the trees are given what the rows were pushed, and
     /// those it moved are marked `touched`.
-    pub(super) fn sweep_near(&mut self, rows: &mut [Row], near: &mut Near, touched: &mut [bool], once: bool) {
+    pub(super) fn sweep_near(&mut self, rows: &mut [Row], near: &mut Near, touched: &mut [bool]) {
         let (points, v) = (near.points.clone(), near.v.clone());
-        if !self.settle_near(rows, near, once) && near.answered.is_some() {
+        if !self.settle_near(rows, near) && near.answered.is_some() {
             // Nothing is lost: the trees have not been told.
             (near.points, near.v) = (points, v);
             near.pushed.fill(0.0);
             near.refuse();
-            let _ = self.settle_near(rows, near, once);
+            let _ = self.settle_near(rows, near);
         }
-        for (row, p) in rows.get_mut(near.first..).unwrap_or(&mut []).iter_mut().zip(&near.points) {
-            row.lambda = p.lambda;
+        for (&r, p) in near.among.block.rows.iter().zip(&near.points).filter(|(_, p)| p.moved) {
+            if let Some(row) = rows.get_mut(r) {
+                row.lambda = p.lambda;
+                self.touch(row, touched);
+            }
         }
         self.give_near(rows, near);
-        for (row, _) in rows.get(near.first..).unwrap_or(&[]).iter().zip(&near.points).filter(|(_, p)| p.moved) {
-            self.touch(row, touched);
-        }
     }
 
-    /// Sweeps the contact rows on their matrix, `once` or until they settle; false if the sweeps moved them ever further.
-    fn settle_near(&mut self, rows: &mut [Row], near: &mut Near, once: bool) -> bool {
-        let sweeps = if once { 1 } else { self.contact_sweeps.max(1) * if near.loose.is_empty() { 1 } else { MORE } };
+    /// Sweeps the contact rows on their matrix until they settle; false if the sweeps moved them ever further.
+    fn settle_near(&mut self, rows: &mut [Row], near: &mut Near) -> bool {
+        let sweeps = self.contact_sweeps.max(1) * if near.loose.is_empty() { 1 } else { MORE };
+        // Solved whole, the friction needs no normals settled first: its answer is the same from wherever it starts.
+        let whole = near.whole;
+        if whole && self.stand(rows, near, true) {
+            return true;
+        }
         for friction in [false, true] {
+            if whole && !friction && self.stand(rows, near, false) {
+                continue;
+            }
+            near.fill();
             let mut first = None;
             let mut last = 0.0;
             for _ in 0..sweeps {
@@ -338,7 +389,7 @@ impl Part<'_> {
                     }
                 }
                 last = most;
-                if most <= SETTLED {
+                if most <= if near.whole { NEAR } else { SETTLED } {
                     break;
                 }
                 first = first.or(Some(most));
@@ -408,6 +459,11 @@ impl Part<'_> {
                 let give = soft.impulse_scale / scale;
                 Some(max(p.lambda - (v + give * p.lambda) / (gives + give), 0.0))
             }
+            What::Held(t) => {
+                let gives = near.response(k, k) + t.soft;
+                (gives > 0.0)
+                    .then(|| clamp(p.lambda - (near.velocity(k) + t.r + t.soft * p.lambda) / gives, t.lo, t.hi))
+            }
             What::Loose { lo, hi } => {
                 let gives = near.response(k, k);
                 (gives > 0.0).then(|| clamp(p.lambda - near.velocity(k) / gives, lo, hi))
@@ -430,8 +486,8 @@ impl Part<'_> {
 
     /// Gives the trees what the contact rows were pushed.
     pub(super) fn give_near(&mut self, rows: &[Row], near: &Near) {
-        let pushes = rows.get(near.first..).unwrap_or(&[]).iter().zip(near.pushed.iter().copied());
-        self.push_rows(pushes);
+        let of = |(&r, &pushed): (&usize, &f64)| rows.get(r).map(|row| (row, pushed));
+        self.push_rows(near.among.block.rows.iter().zip(&near.pushed).filter_map(of));
     }
 }
 

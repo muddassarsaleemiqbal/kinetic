@@ -83,7 +83,7 @@ impl Person {
         let front = usize::from((v - self.support.velocity).dot(across) > -DRIFTS);
         let (rear, side) = (Leg::of(1 - front), if front == 0 { 1.0 } else { -1.0 });
         let kind = self.rises_as(world);
-        let [ahead, inward] = kind.tuning().step;
+        let [ahead, inward] = self.tuned(kind).step;
         let sole = self.sole_plan();
         // The ground, under the rear toes.
         let foot = world.pose(self.body(rear.foot)?)?.rotation;

@@ -13,8 +13,9 @@ use crate::Scene;
 use crate::external::{external_rate, is_stiff};
 use crate::held::persisted;
 use crate::home::{at_home, islands_a_task, runs, split};
-use crate::part::Part;
+use crate::part::{Islands, Part};
 use crate::rows::{Kind, Owner, Row, Side};
+use crate::springs::{Spring, Sprung};
 use crate::view::View;
 use kn_articulation::JointPlace;
 
@@ -25,7 +26,7 @@ pub(crate) struct Kept {
     looped: bool,
     /// Whether one of its external rows goes by a Coulomb law on another.
     coulomb: bool,
-    /// Its external rows', each by its entry.
+    /// Its springs' solved within their trees and then its external rows', each by its entry.
     externals: Placed<KeptExternal>,
     /// Its contact rows' impulses, each by its point: which of the point's rows, and the impulse.
     contacts: Placed<(usize, f64)>,
@@ -67,11 +68,21 @@ struct KeptExternal {
     moved: Option<f64>,
 }
 
-/// What is kept of an island's rows over a substep `h`, their external ones `moved` so far as it says, row by row.
-pub(crate) fn kept_of(view: &impl View, island: &[Row], moved: &[Option<f64>], h: f64) -> Kept {
+/// What is kept of an island's rows and of its springs solved within their trees over a substep `h`, the external rows `moved`
+/// so far as it says, row by row.
+pub(crate) fn kept_of(view: &impl View, (island, sprung): (&[Row], &[Sprung]), moved: &[Option<f64>], h: f64) -> Kept {
     let looped = island.iter().any(|r| matches!(r.owner, Owner::Loop { .. } | Owner::Loose { .. }));
     let coulomb = island.iter().any(|r| matches!(r.kind, Kind::External { coulomb: Some(_), .. }));
+    let spring = |(tree, s): (usize, &Spring)| {
+        let was = view.externals().get(s.entry()).map_or(0.0, |e| before(e, h));
+        let let_go = if looped { 1.0 - persisted(s.lambda * was, s.lambda * s.lambda) } else { 0.0 };
+        let rate = view.tree(tree).map_or(0.0, |t| s.rate(t));
+        (s.entry(), KeptExternal { lambda: s.lambda, let_go, rate, stiff: false, moved: Some(s.went()) })
+    };
     let mut kept = Kept { looped, coulomb, ..Kept::default() };
+    for (ei, e) in sprung.iter().flat_map(|s| s.springs.iter().map(|spring| (s.tree, spring))).map(spring) {
+        kept.externals.push(ei, e);
+    }
     for (k, row) in island.iter().enumerate() {
         match row.owner {
             Owner::Contact { point, axis } => kept.contacts.push(point, (axis, row.lambda)),
@@ -97,10 +108,15 @@ fn is_idle(view: &impl View, row: &Row, looped: bool) -> bool {
         && view.joints().get(joint).is_some_and(|j| nought(&j.lambda) && nought(&j.before) && j.persist == looped)
 }
 
+/// The impulse external entry `e` kept, over a substep `h`.
+fn before(e: &ExternalEntry, h: f64) -> f64 {
+    if e.lambda_step > 0.0 { e.lambda * h / e.lambda_step } else { 0.0 }
+}
+
 /// What is kept of external row `row`, entry `ei`'s: its impulse, and its rate, `J v` at the velocities kept.
 fn kept_external(view: &impl View, ei: usize, row: &Row, h: f64, looped: bool) -> Option<KeptExternal> {
     let e = view.externals().get(ei)?;
-    let was = if e.lambda_step > 0.0 { e.lambda * h / e.lambda_step } else { 0.0 };
+    let was = before(e, h);
     Some(KeptExternal {
         lambda: row.lambda,
         let_go: if looped { 1.0 - persisted(row.lambda * was, row.lambda * row.lambda) } else { 0.0 },
@@ -112,14 +128,12 @@ fn kept_external(view: &impl View, ei: usize, row: &Row, h: f64, looped: bool) -
 
 impl Scene<'_> {
     /// Keeps each row's impulse for the next substep and step.
-    pub(crate) fn store_impulses(&mut self, rows: &[Vec<Row>]) {
+    pub(crate) fn store_impulses(&mut self, islands: &Islands) {
         let h = View::substep(self);
-        let scene = &*self;
-        let kept: Vec<Kept> = if islands_a_task(rows) > 1 {
-            rows.iter().map(|island| kept_of(scene, island, &[], h)).collect()
-        } else {
-            at_home(rows, |island| kept_of(scene, island, &[], h))
-        };
+        let (scene, rows) = (&*self, &islands.rows);
+        let one = |(island, sprung): (&Vec<Row>, &Vec<Sprung>)| kept_of(scene, (island, sprung), &[], h);
+        let pieces = rows.iter().zip(&islands.sprung);
+        let kept: Vec<Kept> = if islands_a_task(rows) > 1 { pieces.map(one).collect() } else { at_home(pieces, one) };
         self.put_down(rows, kept, h);
     }
 
@@ -299,6 +313,7 @@ impl Part<'_> {
     /// free motion (a loop joint's, a contact's) is already in its links' bias forces (`held.rs`), so only the rest
     /// is added there.
     pub(crate) fn record_impulses(&mut self, rows: &[Row]) {
+        self.record_springs();
         for row in rows {
             for s in &row.sides {
                 match *s {

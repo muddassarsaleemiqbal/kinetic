@@ -41,6 +41,8 @@ pub(crate) struct Part<'p> {
     pub(crate) trees: Trees<'p>,
     /// The sweep's chain cursor (`solve/chain.rs`).
     pub(crate) chain: crate::solve::Chain,
+    /// Its trees that answer with their springs this substep (`solve/sprung.rs`).
+    pub(crate) sprung: Vec<crate::springs::Sprung>,
 }
 
 /// An island's trees: its own, borrowed mutably, by their slot, and every tree of no island, borrowed shared.

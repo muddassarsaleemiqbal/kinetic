@@ -44,7 +44,7 @@ impl Person {
             return place;
         }
         let across = self.rear_side(lunge, heading) * self.layout.stance_width().value();
-        self.on_slope(lunge.kind, lunge.foot, lunge.foot + across + heading * lunge.kind.tuning().beside)
+        self.on_slope(lunge.kind, lunge.foot, lunge.foot + across + heading * self.tuned(lunge.kind).beside)
     }
 
     /// The way across `heading` from the front foot to the rear one's place, a unit vector.
@@ -88,7 +88,7 @@ impl Person {
     /// for the rear foot to land before the body has fallen that way.
     pub(super) fn over_across(&self, world: &World, lunge: &Lunge, heading: DVec3, fa: DVec3) -> bool {
         let (xi, _) = self.whole_capture(world, lunge.foot.y - self.sole_plan().ankle.value());
-        (xi - flat(fa)).dot(self.rear_side(lunge, heading)) < lunge.kind.tuning().inside
+        (xi - flat(fa)).dot(self.rear_side(lunge, heading)) < self.tuned(lunge.kind).inside
     }
 
     /// Whether the rear foot, its ankle at `ankle`, stands over a step up's level by at least its ball: past the nose by

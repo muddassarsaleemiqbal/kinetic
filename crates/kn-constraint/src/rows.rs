@@ -326,10 +326,11 @@ impl Scene<'_> {
     /// substep: growing new ones each time left the allocator holding every discarded block (macOS keeps freed large
     /// blocks resident), 1.4 GB for 1,000 boxes.
     pub(crate) fn build_rows(&self, islands: &mut Islands) {
-        let Islands { parts, rows, .. } = islands;
+        let Islands { parts, rows, sprung, .. } = islands;
         rows.truncate(parts.len());
         rows.resize_with(parts.len(), Vec::new);
-        crate::home::at_home(rows.iter_mut().zip(parts.iter()), |(rows, m)| {
+        sprung.resize_with(parts.len(), Vec::new);
+        crate::home::at_home(rows.iter_mut().zip(sprung).zip(parts.iter()), |((rows, sprung), m)| {
             rows.clear();
             // In an island that holds a coupling, a loop joint, a rope or a contact, every joint's stops can be reached
             // by what those rows do, not by its own free motion (see `joint_rows`): a row's impulse moves its trees'
@@ -356,8 +357,8 @@ impl Scene<'_> {
             for &ri in &m.ropes {
                 self.rope_rows(ri, rows);
             }
-            for &ei in &m.externals {
-                self.external_rows(ei, rows);
+            for left in self.find_sprung(m, rows, sprung) {
+                self.external_rows(left, rows);
             }
             for &pi in &m.pairs {
                 self.contact_rows(pi, rows);

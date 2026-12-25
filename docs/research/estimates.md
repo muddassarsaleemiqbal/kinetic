@@ -3,7 +3,7 @@
 Written by `tools/plan/estimates.py` from the source's own words, not by hand: a constant is here because its doc comment calls it
 an estimate, and leaves this list when it gets a source. For the quality gate's row R9 (`docs/roadmap/phase-1-gate.md`; decision §1449).
 
-678 constants and 196 more numbers inside functions and structures, in 55 crates. An estimate is a number no source we could read gives for the
+681 constants and 196 more numbers inside functions and structures, in 55 crates. An estimate is a number no source we could read gives for the
 thing itself: a typical value from experience of like parts, or one fitted to how a thing is known to behave. Labs and stress scenes are left out,
 since their numbers are choices of a scene.
 
@@ -371,6 +371,7 @@ with one of them moved: what they show is as good as the estimate, and no better
 | `CAR`, `column.rs` | `Self { holds: Newtons::new(6_000.0), stroke: Meters::new(0.15) }` | A car's (estimates of the class: | not moved yet |
 | `RATE`, `crouch.rs` | `0.3` | How fast they go down and come up, m/s (estimate). | not moved yet |
 | `BENT_MOST`, `crouch.rs` | `1.3` | The most with what their hands' work bends them as well, rad (an estimate). | not moved yet |
+| `EDGE`, `drives.rs` | `0.4` | How far out of a sole's middle the load on it is counted on to go sideways, over the sole's width, and the least load, N (estimates). | not moved yet |
 | `FACES`, `fall.rs` | `0.35` | How far from the way asked a person may face and still balance about it, rad (estimate, §711): a fall's twist. | not moved yet |
 | `PLACING`, `getup.rs` | `0.4` | How long the hands are given to come beside the chest before the arms push, s (estimate: §4.4 gives the whole push-up 0.5–0.7 s). | not moved yet |
 | `PUSHED`, `getup.rs` | `PLACING + 1.5` | How long into the push-up a push that has brought the body no higher for §4.4's 3 s is begun again, s (estimate). | not moved yet |
@@ -393,6 +394,7 @@ with one of them moved: what they show is as good as the estimate, and no better
 | `BACK`, `haul.rs` | `0.08` | The furthest it leans back from what it lifts, m: no further than it comes back from by itself if the load is gone (an estimate, the heel being 0.06 behind the ankle). | not moved yet |
 | `ASIDE`, `haul.rs` | `0.07` | And to one side: both feet stay on the ground (an estimate). | not moved yet |
 | `CAP`, `hold.rs` | `0.05` | The share a row's torque cap may move before the row is set again: a foot's caps follow its load, which changes a little every step, and setting a row restarts its solve; a cap 5 % off changes no held posture, only how hard a push the foot takes before it rolls (estimate). | not moved yet |
+| `BEARS`, `hold.rs` | `0.1` | The share of the weight under which a foot does not hold the body's turn with the other (estimate, §1501). | not moved yet |
 | `DROPPING`, `land.rs` | `1.0` | The centre of mass's downward speed, m/s, past which a body with neither foot on anything crouches for its landing: about 5 cm of free fall (estimate, `docs/decisions.md` §404). | not moved yet |
 | `AIR_LOWER`, `land.rs` | `0.06` | How far the hip is brought toward the ankle in the air, m: the knees bent about 40° (estimate, §404). | not moved yet |
 | `AHEAD`, `land.rs` | `0.25` | How far ahead of the hips the feet reach for each m/s the body flies on, s, and at most, m (estimates, §1267). | not moved yet |
@@ -472,7 +474,7 @@ with one of them moved: what they show is as good as the estimate, and no better
 | `LEVEL`, `scramble.rs` | `0.05` | How steep the ground may still be where they get up, rise over run (estimate). | not moved yet |
 | `BACKS`, `scramble.rs` | `0.10` | How far back the hips go on the way down, m, so that the weight stays over the feet until the hands are there (estimate). | not moved yet |
 | `OVER_SOLES`, `scramble.rs` | `0.10` | Where over the soles the weight is kept meanwhile, m ahead of the ankles, how far the hips go for each metre that it is off, and at most, m (estimates). | not moved yet |
-| `DAMPS`, `scramble.rs` | `0.40` | How far the hips are moved against the body's sway to the side, m for each m/s, and at most, m (estimates: at 0.15 the sway grows as the ground flattens, and 9 of 25 tipped over at the edge). | not moved yet |
+| `DAMPS`, `scramble.rs` | `0.50` | How far the hips are moved against the body's sway to the side, m for each m/s, and at most, m (estimates: at 0.15 the sway grows as the ground flattens; over an edge 14 of 24 tipped at 0.3, 3 at 0.4 and none at 0.5, §1501). | not moved yet |
 | `BENDS`, `scramble.rs` | `1.4` | How long bending down to it takes, s; a cycle of all four limbs, s, and the share of it that each moves (estimates). | not moved yet |
 | `PACE`, `scramble.rs` | `0.15` | How fast they go on, m/s level (an estimate: a slow scramble). | not moved yet |
 | `ARRIVES`, `scramble.rs` | `0.7` | The share of its time after which a moving limb is over its next hold: the drives come after (estimate). | not moved yet |
@@ -582,6 +584,7 @@ with one of them moved: what they show is as good as the estimate, and no better
 | `HOLD_FROM`, `walk/swing.rs` | `0.5` | The share of the swing after which the foot's placement across the heading is held (estimate, §416). | not moved yet |
 | `HOLD_ALONG`, `walk/swing.rs` | `0.75` | The share of the swing after which the foot's placement along the heading is held (estimate, §428). | not moved yet |
 | `NOSE_CLEAR`, `walk/swing.rs` | `0.04` | How far over a step up's level the foot is held from the toe's coming this near its nose until the heel is past it, m (estimate, `docs/decisions.md` §468). | not moved yet |
+| `FARTHER`, `walk/swing.rs` | `0.1` | How far the held footfall goes on out in a turn at most, m (estimate, §1500). | not moved yet |
 | `WAITS`, `walk/treads.rs` | `1.5` | The longest both feet stay down waiting for it, s (estimate, §801). | not moved yet |
 | `BALL`, `walk/treads.rs` | `0.75` | Where along the toe's length the ball of the foot stands, from the ankle (estimate, §801). | not moved yet |
 | `FRONT`, `walk/treads.rs` | `0.985` | The front leg's length with both feet down, over its whole length, that the rear knee keeps to (estimate, §801). | not moved yet |
@@ -617,7 +620,7 @@ with one of them moved: what they show is as good as the estimate, and no better
 | `PACE_GAIN`, `walk.rs` | `3.0` | How much faster the cadence is set than asked, over the shortfall of the walk's own speed (estimate, §503). | not moved yet |
 | `PACE_MOST`, `walk.rs` | `1.4` | The fastest the cadence is set, over the speed asked (estimate, §503). | not moved yet |
 | `PACE_FASTEST`, `walk.rs` | `1.45` | The fastest the cadence is set by the pace, m/s (estimate, §503): past it the boost tipped the walk over (asked 1.5 m/s, the cadence at 1.1 of it, fell; with no boost the walk reaches 1.31 m/s there and stands). | not moved yet |
-| `PACE_LEVEL`, `walk.rs` | `0.02` | The ground's grade, rise over run over a step ahead, under which the cadence follows the pace: level ground only (estimate, §503). | not moved yet |
+| `PACE_LEVEL_WET`, `walk.rs` | `0.02` | The same in water: level ground only (estimate, §503). | not moved yet |
 | `BESIDE`, `walk.rs` | `0.3` | How far to each side of the body the ground is read for the foot to set off with, m, and the rise over its run from which one side counts as uphill (estimates, §1221). | not moved yet |
 | `AHEAD`, `walk.rs` | `0.6` | How far ahead the slope is read for it, m (estimate, §960). | not moved yet |
 | `DOWN`, `walk.rs` | `0.55` | The height of the centre of mass under which a walker has fallen, over its standing height (estimate, §960). | not moved yet |

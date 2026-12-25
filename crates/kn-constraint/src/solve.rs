@@ -6,19 +6,21 @@ use kn_body::profile::phase;
 use kn_math::det::max;
 
 use super::block::Block;
-use super::rows::{CONTACT_DAMPING, Kind, NO_FAST, Row, Side, row_trees, sources};
+use super::rows::{CONTACT_DAMPING, Kind, NO_FAST, Owner, Row, Side, row_trees, sources};
 use crate::part::Part;
 use crate::view::View;
 use kn_articulation::{Source, Tree};
 use kn_body::Sv;
 
+mod agree;
 mod chain;
 mod cluster;
 mod contact;
 
 mod disk;
 mod jammed;
-mod near;
+pub(crate) mod near;
+mod sprung;
 pub(crate) use near::Among;
 #[cfg(test)]
 mod tests;
@@ -138,6 +140,11 @@ impl Part<'_> {
     /// The row's effective mass, `1 / (J M⁻¹ Jᵀ)`, or 0 if nothing can move.
     /// Sets a row's effective mass and, when its moving sides are all lone bodies, their responses.
     pub(crate) fn prepare_row(&mut self, row: &mut Row) {
+        // A row on a joint's coordinates, as it was built (below).
+        if matches!(row.sides, [Side::Dof { .. }, ..]) && matches!(row.owner, Owner::Limit { .. }) {
+            (row.mass, row.share) = (0.0, 1.0);
+            return;
+        }
         let mut fast = NO_FAST;
         let mut all_lone = true;
         let mut slot = 0;
@@ -193,7 +200,7 @@ impl Part<'_> {
     }
 
     /// Row `i`'s effective mass, found now if it was left for later (`prepare_row`).
-    fn mass_of(&mut self, rows: &mut [Row], i: usize) -> f64 {
+    pub(crate) fn mass_of(&mut self, rows: &mut [Row], i: usize) -> f64 {
         let Some(row) = rows.get(i).copied() else { return 0.0 };
         if !row.mass.is_nan() {
             return row.mass;
@@ -335,7 +342,8 @@ impl Part<'_> {
     /// Each tree's impulses go up it in one push, not one a row: there is no read between them, so by linearity the
     /// pending sums are the same, to rounding (spike `train`).
     pub(crate) fn warm_start(&mut self, rows: &[Row]) {
-        let mut all: Vec<(usize, Source)> = Vec::new();
+        let mut all: Vec<(usize, Source)> =
+            self.sprung.iter().flat_map(|s| s.springs.iter().map(|spring| (s.tree, spring.warm()))).collect();
         for row in rows {
             if row.lambda == 0.0 {
                 continue;
@@ -406,6 +414,15 @@ impl Part<'_> {
     /// tree above it, slid 6 mm at 1 to 2 cm/s while its friction stood at about a tenth of its load, pointing the way
     /// it slid (`kn-physics`, `tests/pushed_foot.rs`).
     pub(crate) fn sweep(&mut self, rows: &mut [Row], blocks: &mut [Block], bias: bool) {
+        if self.sprung.is_empty() {
+            self.sweep_rows(rows, blocks, &[], bias);
+        } else {
+            self.sweep_sprung(rows, blocks, bias);
+        }
+    }
+
+    /// [`Part::sweep`] on what the trees answer now, the rows `held` that are in no block solved with the contacts.
+    fn sweep_rows(&mut self, rows: &mut [Row], blocks: &mut [Block], held: &[usize], bias: bool) {
         let h = self.substep();
         let contact = Soft::new(self.contact_hertz(), CONTACT_DAMPING, h);
         let first_contact = first_contact(rows);
@@ -413,7 +430,7 @@ impl Part<'_> {
         // changed since: a contact row here, or the packed solver's relaxing pass on a body it shares.
         // Each of the part's trees, by its slot.
         let mut touched = if bias { Vec::new() } else { vec![false; self.trees.len()] };
-        for &t in self.shared_trees {
+        for t in self.shared_trees.iter().copied().chain(self.sprung.iter().map(crate::springs::Sprung::tree)) {
             if let Some(slot) = self.trees.slot(t).and_then(|s| touched.get_mut(s)) {
                 *slot = true;
             }
@@ -429,10 +446,15 @@ impl Part<'_> {
         // 3.26 to 1.22 ms a step (spike `train`, decisions §34).
         let turns = if self.blocks_reach_contacts(rows, blocks, first_contact) { STIFF_TURNS } else { 1 };
         let kept = blocks.first_mut().and_then(|b| b.near.take());
-        let mut near = if turns > 1 { self.near(rows, (first_contact, blocks), (contact, bias), kept) } else { None };
+        let mut near = if turns > 1 || !self.sprung.is_empty() {
+            self.near(rows, (first_contact, blocks, held), (contact, bias), kept)
+        } else {
+            None
+        };
         if let Some(near) = &mut near {
             let _ = self.read_near(rows, near);
         }
+        let alone = turns == 1 && self.share_a_tree(rows, blocks);
         let mut taken = 0_u64;
         for turn in 0..turns {
             taken += 1;
@@ -447,8 +469,7 @@ impl Part<'_> {
             let once = turn > 0;
             let before = near.as_ref().and_then(|near| near.stands(rows, blocks));
             if let Some(near) = &mut near {
-                let once = once && !near.together();
-                self.sweep_near(rows, near, &mut touched, once);
+                self.sweep_near(rows, near, &mut touched);
             } else {
                 let mut st = Sweep { h, contact, bias, cl: None, second: None, touched, friction: false, once };
                 self.sweep_contacts(rows, first_contact, &mut st);
@@ -459,8 +480,10 @@ impl Part<'_> {
                 self.end_cluster(&mut cl);
                 self.chain_commit();
             }
-            let changed =
-                phase("sweep.blocks", || self.solve_blocks(rows, blocks, h, (!bias).then_some(touched.as_mut_slice())));
+            let changed = phase("sweep.blocks", || {
+                let touched = (!bias).then_some(touched.as_mut_slice());
+                if alone { self.agree(rows, blocks, (h, touched)) } else { self.solve_blocks(rows, blocks, h, touched) }
+            });
             // Blocks that share a tree have each answered before the next: once more, so that what is left between them is not taken
             // for the contacts'.
             let apart = match &near {
@@ -470,21 +493,25 @@ impl Part<'_> {
                     });
                     again <= AGREED
                 }
-                near => near.as_ref().is_some_and(near::Near::together),
+                near => near.is_some(),
             };
+            // Nothing stood beside the contacts to move them since.
+            if blocks.iter().all(|b| b.rows.is_empty()) && changed <= AGREED {
+                break;
+            }
             let off = near.as_mut().map(|near| self.read_near(rows, near));
             // The blocks' answer stood: the contacts took it already. Or it left the contacts as they reckoned, and the blocks
             // stand by it.
             if changed <= AGREED || apart && off.is_some_and(|off| off <= AGREED) {
                 break;
             }
-            if let (Some(near), Some(off)) = (near.as_mut().filter(|near| near.together()), off) {
+            if let (Some(near), Some(off)) = (near.as_mut(), off) {
                 self.keep_or_undo(rows, (near, blocks), (before, off), &mut touched);
             }
             if turn + 1 >= AGREE_TURNS && !blocks.iter().any(|b| self.hangs_stiff(rows, b)) {
                 break;
             }
-            if let Some(near) = near.as_mut().filter(|near| near.together()) {
+            if let Some(near) = near.as_mut() {
                 self.answer_near(rows, near, blocks, !bias);
             }
         }

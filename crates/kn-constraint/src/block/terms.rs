@@ -43,7 +43,7 @@ impl Part<'_> {
     }
 
     /// A row's terms for this solve, from its kind, its velocity now and its impulse so far.
-    pub(super) fn terms(&mut self, row: &Row, h: f64, relaxing: bool) -> Terms {
+    pub(crate) fn terms(&mut self, row: &Row, h: f64, relaxing: bool) -> Terms {
         let v = self.row_velocity(row);
         self.terms_at(row, h, v, relaxing)
     }
@@ -80,7 +80,7 @@ impl Part<'_> {
     }
 
     /// A row's terms for this solve at its velocity now, `v`.
-    pub(super) fn terms_at(&self, row: &Row, h: f64, v: f64, relaxing: bool) -> Terms {
+    pub(crate) fn terms_at(&self, row: &Row, h: f64, v: f64, relaxing: bool) -> Terms {
         let rigid = |r: f64, lo: f64, hi: f64| Terms { r, lo, hi, soft: 0.0 };
         match row.kind {
             // Rigid: its position is projected exactly after each substep instead (see `Scene::project`).
@@ -124,7 +124,7 @@ impl Part<'_> {
                     mean,
                     whole,
                 };
-                crate::external::external_terms(kind, at, row.lambda, h, v, relaxing)
+                crate::external::external_terms(&kind, &at, row.lambda, h, v, relaxing)
             }
             // A damper about its target rate, the same in both passes; its compliance across the coupling's rows is
             // added where its block is solved (`Part::compliance_across`).

@@ -14,6 +14,7 @@ use kn_articulation::ExternalKind;
 
 mod active;
 mod branch;
+mod contacts;
 mod coulomb;
 mod fallback;
 mod groups;
@@ -178,8 +179,10 @@ impl Part<'_> {
     /// `tied`) joins the rows on that body, so the rope and the contacts it pulls against are solved together.
     pub(crate) fn joint_blocks(&mut self, rows: &[Row], count: usize) -> Vec<Block> {
         // The rows that form blocks: the joint rows, then the tied normals, by their places in `rows`.
-        let mut members: Vec<usize> =
-            (0..count).chain(rows.iter().enumerate().skip(count).filter(|(_, r)| is_tied(r)).map(|(i, _)| i)).collect();
+        let mut members: Vec<usize> = (0..count)
+            .filter(|&i| !self.sprung.iter().any(|s| s.keeps(i)))
+            .chain(rows.iter().enumerate().skip(count).filter(|(_, r)| is_tied(r)).map(|(i, _)| i))
+            .collect();
         // A row that can bear nothing and bears nothing is only read: it is never free, and adds nothing to what is. More than
         // half of a train's rows are such, its flanges clear of the rails and its brakes let go, and ten of an engine's 25.
         // Among many (`LARGE`) it joins nothing either; among few it joins what it stands on, and marks its block as it would
@@ -485,7 +488,13 @@ impl Part<'_> {
 
     /// Gives a block's rows their new impulses `x` and applies each change, marking the trees it moves in `touched`.
     /// Returns the largest change of a row's own velocity by its change of impulse, `|Δλ| A_ii`.
-    fn apply_block(&mut self, rows: &mut [Row], block: &Block, x: &[f64], touched: Option<&mut [bool]>) -> f64 {
+    pub(crate) fn apply_block(
+        &mut self,
+        rows: &mut [Row],
+        block: &Block,
+        x: &[f64],
+        touched: Option<&mut [bool]>,
+    ) -> f64 {
         let n = block.rows.len();
         let mut changed = 0.0_f64;
         let mut deltas = Vec::with_capacity(n);

@@ -31,6 +31,9 @@ const OVER: f64 = 0.03;
 /// How long the foot takes to come down from its clearance onto the ground, s: the place it is lowered from is its
 /// ankle carried on this long at its speed (estimate, `docs/decisions.md` §366).
 const LOWERING: f64 = 0.1;
+/// How far apart a capture step sets the feet at least, over how far apart they stood (searched, §1500): as wide as they stood, 80 N·s
+/// into the back is caught but does not settle.
+const NARROWER: f64 = 0.6;
 /// How much farther apart than they stood a capture step sets the feet for it to be one to the side, m (estimate, §1221).
 const SIDESTEP: f64 = 0.02;
 /// How long the stance knee takes to come back straight from the dip a capture step's landing leaves it in, s
@@ -127,7 +130,7 @@ impl Person {
             _ => target,
         };
         let posture = self.swung(world, &sw, (target, cop), st, &stance, back);
-        let touching = self.ground_under(world, leg.foot).is_some();
+        let touching = self.stands_upon(world, leg.foot).is_some();
         let aloft = sw.aloft || !touching;
         if sw.phase == Phase::Shift && self.walk_on(world, &sw, heading) {
             return posture;
@@ -233,8 +236,8 @@ impl Person {
             let ahead = sw.deep.map_or(SHORT_AHEAD, deep::short);
             let short = if along >= 0.0 { det::max(along - ahead, 0.0) } else { det::min(along + SHORT, 0.0) };
             let reach = det::clamp(short, -longest, longest);
-            // Across the heading, the capture point too, but never nearer the stance foot than the feet stood.
-            let width = sw.aside.length();
+            // Across the heading, the capture point too, but not much nearer the stance foot than the feet stood.
+            let width = sw.aside.length() * NARROWER;
             let out = sw.aside.normalize_or(DVec3::ZERO);
             let beyond = if self.stumbles { BEYOND } else { 0.0 };
             let wide = det::clamp((end - base).dot(out) + beyond, width, det::max(width, longest));

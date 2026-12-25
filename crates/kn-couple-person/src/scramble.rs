@@ -52,8 +52,8 @@ const OVER_SOLES: f64 = 0.10;
 const BALANCES: f64 = 1.5;
 const BALANCES_MOST: f64 = 0.35;
 /// How far the hips are moved against the body's sway to the side, m for each m/s, and at most, m (estimates: at 0.15 the sway grows as the
-/// ground flattens, and 9 of 25 tipped over at the edge).
-const DAMPS: f64 = 0.40;
+/// ground flattens; over an edge 14 of 24 tipped at 0.3, 3 at 0.4 and none at 0.5, §1501).
+const DAMPS: f64 = 0.50;
 const DAMPS_MOST: f64 = 0.15;
 /// How long bending down to it takes, s; a cycle of all four limbs, s, and the share of it that each moves (estimates).
 const BENDS: f64 = 1.4;

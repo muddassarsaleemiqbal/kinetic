@@ -11,7 +11,7 @@
 //! none of them, and keep that if it turns them less. The rows give back what is let go, as an impulse, at the free motion's
 //! end.
 
-use kn_articulation::{Held, HeldRow, JointKind, JointPlace, Parent, Tree};
+use kn_articulation::{Held, HeldRow, JointEntry, JointKind, JointPlace, Parent, Tree};
 use kn_body::Place;
 use kn_math::DVec3;
 use rayon::prelude::*;
@@ -100,21 +100,15 @@ fn turned(before: &Tree, after: &Tree, h: f64) -> f64 {
     changes.fold(0.0, |most, c| if c <= most { most } else { c })
 }
 
-impl Scene<'_> {
-    /// The trees that loop joints, gears or rows that bind hold through this substep's free motion, before it.
-    pub(crate) fn starts(&self) -> Starts {
-        let looped = |j: usize| self.joints.get(j).is_some_and(|j| j.place == JointPlace::Loop);
-        (self.trees.par_iter().enumerate().with_min_len(TREES))
-            .filter(|(_, t)| {
-                // A lone shaft in the world's bearings that no loop holds goes nowhere but round, which is nothing to `turned`.
-                !t.asleep
-                    && (t.held.iter().any(|k| k.joint.is_some_and(looped))
-                        || t.held.iter().any(binds) && !lone_shaft(t))
-            })
-            .map(|(tree, t)| (tree, t.clone()))
-            .collect()
-    }
+/// `t` before this substep's free motion, if loop joints, gears or rows that bind hold it through that.
+pub(crate) fn start(t: &Tree, joints: &[JointEntry]) -> Option<Tree> {
+    let looped = |j: usize| joints.get(j).is_some_and(|j| j.place == JointPlace::Loop);
+    // A lone shaft in the world's bearings that no loop holds goes nowhere but round, which is nothing to `turned`.
+    let flings = t.held.iter().any(|k| k.joint.is_some_and(looped)) || t.held.iter().any(binds) && !lone_shaft(t);
+    flings.then(|| t.clone())
+}
 
+impl Scene<'_> {
     /// How much farther the free motion has opened a loop joint on tree `tree` than it stood, the most of them, m.
     fn opened(&self, tree: usize) -> f64 {
         let on = |body: usize| matches!(self.bodies.get(body).map(|b| b.place), Some(Place::Link { tree: t, .. }) if t == tree);
@@ -128,11 +122,17 @@ impl Scene<'_> {
     }
 
     /// Moves the trees that held forces flung round again without them (module documentation), and those of `failed`, whose
-    /// free motion came to nothing finite. Returns the ones of those that have none without them either.
+    /// free motion came to nothing finite. Returns the ones of those that have none without them either, and whether any was moved
+    /// again.
     ///
     /// A gear's push of 4.5 kN m, left from the blow a 450 kg arm had met its stop with, held on a 1.3 kg one turned it so
     /// far within the substep that its Runge-Kutta steps, sized to its spin at the start, ran away (decisions §1229).
-    pub(crate) fn take_back_flung(&mut self, starts: Starts, free: &FreeMotion<'_>, failed: Vec<usize>) -> Vec<usize> {
+    pub(crate) fn take_back_flung(
+        &mut self,
+        starts: Starts,
+        free: &FreeMotion<'_>,
+        failed: Vec<usize>,
+    ) -> (Vec<usize>, bool) {
         let far = |trees: &[Tree], (tree, start): &(usize, Tree), failed: &[usize]| match trees.get(*tree) {
             Some(_) if failed.contains(tree) => f64::INFINITY,
             Some(t) => turned(start, t, free.h),
@@ -152,7 +152,7 @@ impl Scene<'_> {
         let mut on: Vec<usize> =
             starts.par_iter().with_min_len(TREES).filter_map(|s| flung(s).then_some(s.0)).collect();
         if on.is_empty() {
-            return failed;
+            return (failed, false);
         }
         let all: Vec<usize> = starts.iter().map(|&(tree, _)| tree).collect();
         // Every tree that shares a held force with one of them, and those that share one with these.
@@ -187,13 +187,13 @@ impl Scene<'_> {
             for (of, f) in &forces {
                 self.let_go(*of, f, 0.0);
             }
-            return failed.into_iter().filter(|tree| !on.contains(tree)).collect();
+            return (failed.into_iter().filter(|tree| !on.contains(tree)).collect(), true);
         }
         for (tree, t) in first {
             if let Some(place) = self.trees.get_mut(tree) {
                 *place = t;
             }
         }
-        failed
+        (failed, true)
     }
 }

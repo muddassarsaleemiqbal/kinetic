@@ -4,13 +4,14 @@
 
 use rayon::prelude::*;
 
-use kn_articulation::{JointKind, JointPlace, sleep};
+use kn_articulation::{JointKind, JointPlace, Smooth, sleep};
 use kn_body::profile::phase;
 use kn_body::{Place, Sv};
 use kn_math::DVec3;
 
 use crate::Scene;
 use crate::closed::free_and_unpushed;
+use crate::held::{leaned, start};
 use crate::part::{Islands, NO_PART};
 use crate::rows::moving;
 
@@ -57,12 +58,17 @@ const ALONG: f64 = 0.5;
 /// Keeps a tree's solved momenta (and a free root's velocities) through a substep `h` under gravity `g`. A state the solve left not
 /// finite goes no further: the tree stops where the substep started, and 1 is returned, as for a failed free motion (the fuzzer
 /// found non-finite velocities read out).
-pub(crate) fn settle_momenta(t: &mut kn_articulation::Tree, statics: &[kn_body::Pose], g: DVec3, h: f64) -> u64 {
+pub(crate) fn settle_momenta(
+    t: &mut kn_articulation::Tree,
+    statics: &[kn_body::Pose],
+    (g, h): (DVec3, f64),
+    smooth: Smooth,
+) -> u64 {
     if t.is_free() {
         t.root_w = t.root_sv.ang;
         t.root_v = t.root_sv.lin;
     }
-    t.keep_momenta(statics, g, h);
+    t.keep_momenta(statics, g, h, smooth);
     if finite(t) {
         return 0;
     }
@@ -75,6 +81,8 @@ pub(crate) fn settle_momenta(t: &mut kn_articulation::Tree, statics: &[kn_body::
 pub(crate) struct FreeMotion<'a> {
     /// Each tree's link's drive and its damping.
     drives: &'a std::collections::BTreeMap<(usize, usize), (f64, f64)>,
+    /// The trees that springs on their own joints hold up, in order ([`crate::Roster`]).
+    sprung: &'a [u32],
     statics: &'a [kn_body::Pose],
     /// Gravity, m/s².
     g: kn_math::DVec3,
@@ -88,7 +96,7 @@ impl FreeMotion<'_> {
     /// Takes the tree `ti`, `t`, through it, and finds its operational-space inertia straight after, which reads this tree
     /// alone (`compute_omega`). False if its inertia is singular or its state is no longer finite.
     pub(crate) fn of(&self, ti: usize, t: &mut kn_articulation::Tree) -> bool {
-        let &Self { drives, statics, g, base, h } = self;
+        let &Self { drives, sprung, statics, g, base, h } = self;
         if t.links.is_empty() {
             // No free motion, but its operational-space inertia as `compute_omega` finds it.
             omega(t);
@@ -109,7 +117,8 @@ impl FreeMotion<'_> {
             t.set_stiffness_armature(g, base);
         }
         let lagging: Option<Vec<kn_math::DVec3>> = t.lags().then(|| t.links.iter().map(|l| l.qd).collect());
-        if !t.integrate_free(statics, g, h) {
+        let held = u32::try_from(ti).is_ok_and(|ti| sprung.binary_search(&ti).is_ok());
+        if !(if held { t.integrate_held(statics, g, h) } else { t.integrate_free(statics, g, h) }) {
             return false;
         }
         if let Some(before) = lagging {
@@ -135,13 +144,26 @@ impl Scene<'_> {
         phase("free.hold", || self.hold_forces(h));
         self.mark_by_end_rate(h);
         let drives = phase("free.drives", || self.drives());
-        let starts = self.starts();
-        let free = FreeMotion { drives: &drives, statics, g, base, h };
+        let sprung = self.lone.roster.sprung.clone();
+        let free = FreeMotion { drives: &drives, sprung: &sprung, statics, g, base, h };
         let work = general_awake(self.trees.as_mut_slice(), &self.lone.general_trees);
-        let failed = crate::home::at_home(work, |(ti, t)| (!free.of(ti, t)).then_some(ti));
-        let failed: Vec<usize> = failed.into_iter().flatten().collect();
+        let joints = &*self.joints;
+        let moved = crate::home::at_home(work, |(ti, t)| {
+            let start = start(t, joints);
+            let failed = !free.of(ti, t);
+            (start.map(|t| (ti, t)), failed.then_some(ti), leaned(t).collect::<Vec<_>>())
+        });
+        let (mut starts, mut failed, mut held) = (Vec::new(), Vec::new(), Vec::new());
+        for (start, fails, leans) in moved {
+            starts.extend(start);
+            failed.extend(fails);
+            held.extend(leans);
+        }
         // What the held forces alone flung out of all bounds has its free motion without them.
-        let failed = self.take_back_flung(starts, &free, failed);
+        let (failed, again) = self.take_back_flung(starts, &free, failed);
+        if again {
+            held = self.trees.iter().flat_map(leaned).collect();
+        }
         for tree in failed {
             // A singular inertia or a state no longer finite: the tree stops where it started, counted.
             if let Some(t) = self.trees.get_mut(tree) {
@@ -150,7 +172,7 @@ impl Scene<'_> {
                 *self.faults += 1;
             }
         }
-        self.keep_leaned(h);
+        self.keep_leaned(held, h);
     }
 
     /// One substep. The packed solver (lone bodies' contacts) and the general one (every other row) take turns in
@@ -188,6 +210,7 @@ impl Scene<'_> {
         self.lone_take_back(true);
         if !self.externals.is_empty() {
             self.move_externals(&mut islands.rows, h);
+            self.run_parts(&mut islands, |p, _, _| p.move_springs(h));
         }
         self.lone_push();
         phase("sub.positions", || self.integrate_positions(h));
@@ -197,6 +220,7 @@ impl Scene<'_> {
         });
         if !self.externals.is_empty() {
             self.measure_externals(&mut islands.rows, h);
+            self.run_parts(&mut islands, |p, _, _| p.measure_springs());
         }
         self.lone_take_back(false);
         self.lone_settle();
@@ -212,7 +236,7 @@ impl Scene<'_> {
         if last {
             self.run_parts(&mut islands, |p, rows, _| p.record_impulses(rows));
         }
-        self.store_impulses(&islands.rows);
+        self.store_impulses(&islands);
         self.lone.islands = islands;
     }
 
@@ -239,7 +263,7 @@ impl Scene<'_> {
             .map(|(i, t)| {
                 t.integrate_positions(statics, h);
                 t.closed = free_and_unpushed(t) && !joined.contains(i);
-                settle_momenta(t, statics, g, h)
+                settle_momenta(t, statics, (g, h), Smooth::Free)
             })
             .sum();
         *self.faults += faults;
@@ -307,6 +331,9 @@ impl Scene<'_> {
     /// start) left the projection a conflict, and the loop joint between them opened 5 mm.
     fn mark_by_end_rate(&mut self, h: f64) {
         self.lone.end_trees.clear();
+        if self.lone.roster.driven.is_empty() && self.couplings.iter().all(|c| c.compliant.is_none()) {
+            return;
+        }
         let mut marked = vec![false; self.trees.len()];
         let tree_of = |joint: usize| match self.joints.get(joint).map(|j| j.place) {
             Some(JointPlace::Tree { tree, .. }) => Some(tree),
@@ -392,7 +419,7 @@ impl Scene<'_> {
         let faults: u64 = general_awake(self.trees.as_mut_slice(), general)
             .par_iter_mut()
             .with_min_len(TREE_CHUNK)
-            .map(|(_, t)| settle_momenta(t, statics, g, h))
+            .map(|(_, t)| settle_momenta(t, statics, (g, h), Smooth::Free))
             .sum();
         *self.faults += faults;
     }

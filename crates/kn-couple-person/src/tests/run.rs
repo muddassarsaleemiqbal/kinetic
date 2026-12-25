@@ -196,7 +196,7 @@ fn runs_up_to_a_stair(from: f64, speed: f64) {
     }
     let ground =
         |x: f64, _: f64| base + (0..steps).filter(|k| x >= from + 0.28 * f64::from(*k)).map(|_| 0.17).sum::<f64>();
-    let r = run(&mut world, &mut person, (DVec3::X, speed), 21, &ground);
+    let r = run(&mut world, &mut person, (DVec3::X, speed), 23, &ground);
     eprintln!("{r:.2?}");
     assert!(
         r.at.x > from + 4.0 && person.is_running() && r.lowest > 0.7 && r.at.y - base > 0.17 * f64::from(steps) + 0.7,

@@ -18,7 +18,7 @@ impl World {
         let dt = world.span();
         phase("broad.bounds", || {
             let pushed = world.pushed_trees();
-            broad.refresh(&mut now, &world.bodies, world.moves, dt, |b| world.now_of(b, &pushed))
+            broad.refresh(&mut now, (&world.bodies, &world.groups), world.moves, dt, |b| world.now_of(b, &pushed))
         });
         self.now = now;
         let shut = self.shut_pairs();

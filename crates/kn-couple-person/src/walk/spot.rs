@@ -7,7 +7,6 @@
 //! there: its straight legs hold no wider or longer stance than the quiet one.
 
 use kn_math::{DQuat, DVec3, det};
-use kn_person_balance::lipm::G;
 use kn_person_body::{Joint, Segment};
 use kn_person_motion::gait::plan::{Envelope, Ground};
 use kn_physics::World;
@@ -23,9 +22,8 @@ use crate::step::{Gait, flat};
 /// The most a foot turns in one step on the spot, rad: 43° (searched, `docs/decisions.md` §582), within the hip's
 /// rotation.
 const PIVOT: f64 = 0.755;
-/// The same standing in water, rad, and the gravity left there from which it holds, over the whole (tried, §962).
+/// The same standing in water, rad (tried, §962).
 const PIVOT_WET: f64 = 0.23;
-const WET: f64 = 0.95;
 /// The same on ice, rad, and how fast the pelvis turns there, rad/s (tried, §966): a foot turned farther at a time takes the
 /// other's grip.
 const PIVOT_ON_ICE: f64 = 0.25;
@@ -50,6 +48,8 @@ const TURN_RATE: f64 = 1.4;
 /// step and the next, s (searched, §582).
 const STILL: f64 = 0.1;
 const BETWEEN: f64 = 0.0244;
+/// How long they stand still on both feet before the first step, s (tried, §1501).
+const STANDS_FIRST: f64 = 0.05;
 /// How far inside a foot the capture point has come before that foot lifts, m (estimate, §582).
 const OFF: f64 = 0.03;
 /// How near the middle between its feet across the facing the body is as the standing law takes over, m (estimate, §582).
@@ -100,6 +100,11 @@ impl Left {
 
 /// How far off the way asked a crouched person faces before they come up to turn, rad: 20° (estimate, §1266).
 const CROUCHED: f64 = 0.35;
+/// The share of the last step's miss that the next one is aimed off by, and the most of it, m. A foot comes down some 40 mm on from
+/// where it is aimed as the body goes over it, the same way each time: aimed at their places alone, 9 of 12 trod round and round
+/// a place near by, and none does since (tried at 0, 0.3, 0.5, 0.6 and 0.7, §1501).
+const MAKES_UP: f64 = 0.6;
+const MADE_UP: f64 = 0.05;
 
 impl Person {
     /// The posture that brings the person to stand with their ankles' middle at `place`, facing `heading` (both world),
@@ -143,7 +148,7 @@ impl Person {
     /// The way one asked to face `asked`, and to go at `speed`, turns to: someone who has got up in water faces as they rose
     /// until they are to go somewhere, or to face another way than they were asked to while they were down (§962).
     pub(super) fn as_they_rose(&mut self, world: &World, asked: DVec3, speed: MetersPerSecond) -> DVec3 {
-        let wet = self.gravity(world) < WET * G;
+        let wet = self.is_buoyed(world);
         self.rose = self.rose.filter(|r| wet && speed.value() <= 0.0 && between(*r, asked).abs() < BY_WADING);
         if self.rose.is_some() { self.facing() } else { asked }
     }
@@ -170,7 +175,7 @@ impl Person {
 
     /// How one who stands in water, asked to go nowhere (`speed`), gets round to `asked`; none for a turn made on the spot.
     fn wades_round(&self, world: &World, asked: DVec3, speed: MetersPerSecond) -> Option<Round> {
-        if speed.value() > 0.0 || self.gravity(world) >= WET * G {
+        if speed.value() > 0.0 || !self.is_buoyed(world) {
             return None;
         }
         let turns = between(self.facing(), asked).abs();
@@ -238,7 +243,7 @@ impl Person {
     /// stood that way before.
     fn enough(&self, world: &World, asked: DVec3) -> f64 {
         let stood = self.gait == Gait::Standing && self.course.is_some_and(|c| between(c, asked).abs() < FACED);
-        if self.gravity(world) < WET * G {
+        if self.is_buoyed(world) {
             FEET_WET
         } else if stood {
             FEET_RESTING
@@ -274,7 +279,7 @@ impl Person {
         let ([l, r], [wl, wr]) = (left.feet, left.ways);
         let mid = 0.5 * (l + r);
         let most = match () {
-            () if self.gravity(world) < WET * G => PIVOT_WET,
+            () if self.is_buoyed(world) => PIVOT_WET,
             () if self.on_ice() => PIVOT_ON_ICE,
             () => PIVOT,
         };
@@ -305,12 +310,23 @@ impl Person {
         if self.leans_over(world, side) {
             return;
         }
+        // Not off a foot that has just come down (§1501).
+        if self.gait == Gait::Standing && self.still_for < STANDS_FIRST && !self.is_buoyed(world) {
+            return;
+        }
         // Nowhere to put the foot down: the person stays.
         let Some(at) = self.place_on_the_spot(world, side, course, way, ground) else { return };
-        if let Some(lunge) = self.shifting(world, 1 - side, at) {
+        if let Some(lunge) = self.shifting(world, 1 - side, at + self.missed_by(world)) {
             self.course = Some(course);
             self.gait = Gait::Lunging(lunge);
         }
+    }
+
+    /// What the next step is aimed past its place by, level: [`MAKES_UP`] of what the step just made came down short of its own.
+    fn missed_by(&self, world: &World) -> DVec3 {
+        let Gait::Lunging(made) = self.gait else { return DVec3::ZERO };
+        let at = self.ankle(world, Leg::of(1 - made.front).ankle);
+        made.place.zip(at).map_or(DVec3::ZERO, |(to, at)| flat(to - at) * MAKES_UP).clamp_length_max(MADE_UP)
     }
 
     /// Whether the capture point stands to the left of the middle between the feet.

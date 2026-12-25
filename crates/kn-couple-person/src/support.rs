@@ -17,6 +17,8 @@ use crate::rig::Person;
 /// How long the support is taken to go on as it did once no foot bears on it, s: a two-footed hop's flight, 0.1 s at
 /// the longest seen (estimate, §1509).
 const REMEMBERS: f64 = 0.15;
+/// The acceleration fed forward from which the support pulls, m/s² (tried at 0.1, 0.2 and 0.4 with the same falls, §1507).
+const PULLS: f64 = 0.2;
 
 /// The support's motion as the person last read it.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -40,6 +42,9 @@ pub(crate) struct Support {
     #[serde(default)]
     pub(crate) braced: crate::wind::Braced,
     gate: Gate,
+    /// Whether the support itself, and no wind or drag, pulls by more than [`PULLS`].
+    #[serde(default)]
+    pulling: bool,
     /// Its acceleration as last read, horizontal, world.
     #[serde(default)]
     pulls: DVec3,
@@ -79,15 +84,23 @@ impl Person {
             _ => DVec3::ZERO,
         };
         let flat = DVec3::new(accel.x, 0.0, accel.z);
+        self.support.pulls = flat;
         let drag = core::mem::take(&mut self.support.drag);
-        self.support.feed = self.support.gate.push(world.steps(), flat, Seconds::new(dt.value())) + drag;
+        let gated = self.support.gate.push(world.steps(), flat, Seconds::new(dt.value()));
+        self.support.pulling = gated.length() > PULLS;
+        self.support.feed = gated + drag;
         self.support.velocity = now.map_or(DVec3::ZERO, |(_, v)| v);
         self.support.last = now;
     }
 
+    /// Whether the support pulls away under them, on ground that grips.
+    pub(crate) fn is_pulled(&self) -> bool {
+        self.support.pulling && !self.on_ice()
+    }
+
     /// The body under the feet, its velocity under the ankles and its rate of turn.
     pub(crate) fn under_the_ankles(&self, world: &World) -> Option<(BodyId, DVec3, DVec3)> {
-        let b = [Segment::FootLeft, Segment::FootRight].iter().find_map(|f| self.ground_under(world, *f))?;
+        let b = [Segment::FootLeft, Segment::FootRight].iter().find_map(|f| self.stands_upon(world, *f))?;
         let at = self.ankles(world).unwrap_or(DVec3::ZERO);
         let (v, w) = world.velocity(b)?;
         Some((b, v + w.cross(at - world.pose(b)?.position), w))

@@ -92,6 +92,12 @@ pub struct Person {
     pub(crate) anchors: [DVec3; 14],
     /// Each foot's stance row, shank against the ground it stands on, and that ground ([`crate::hold`]).
     pub(crate) stance_rows: [Option<(ExternalRowId, BodyId)>; 2],
+    /// Where each foot last bore ([`crate::stood`]).
+    #[serde(default)]
+    pub(crate) stood: [Option<crate::stood::Stood>; 2],
+    /// How long they have stood still on both feet ([`crate::stood`]), s.
+    #[serde(default)]
+    pub(crate) still_for: f64,
     /// The stance knee's return from the dip a capture step's landing leaves it in ([`crate::step`]).
     pub(crate) rise: Option<crate::step::Rise>,
     /// How far the stance knee has brought the hip down for a capture step's foot to reach the ground, m.
@@ -116,6 +122,9 @@ pub struct Person {
     /// An item carried in the hands and its mass, kg, counted in the centre of mass the balance laws hold
     /// ([`Person::carry`]).
     pub(crate) carried: Option<(BodyId, f64)>,
+    /// The centre of mass and its velocity while one posture is worked out, for the laws that each ask for it ([`Person::at_one_look`]).
+    #[serde(skip)]
+    pub(crate) centre: Option<(DVec3, DVec3)>,
     /// A walk under way ([`crate::walk`]).
     pub(crate) walk: Option<crate::walk::Walk>,
     /// How low they crouch ([`crate::crouch`]).
@@ -287,6 +296,8 @@ impl Person {
             support: crate::support::Support::default(),
             anchors,
             stance_rows: [None; 2],
+            stood: [None; 2],
+            still_for: 0.0,
             rise: None,
             sink: 0.0,
             stops: [None; 2],
@@ -304,6 +315,7 @@ impl Person {
             lean: 0.0,
             course: None,
             carried: None,
+            centre: None,
             reach_trim: [(DVec3::ZERO, None); 2],
             brace: 0.0,
             brace_across: 0.0,
@@ -345,7 +357,16 @@ impl Person {
     /// The whole body's centre of mass and its velocity, world, with what it carries.
     #[must_use]
     pub fn centre_of_mass(&self, world: &World) -> (DVec3, DVec3) {
-        self.centre_of(world, |_| true)
+        self.centre.unwrap_or_else(|| self.centre_of(world, |_| true))
+    }
+
+    /// Works out what `look` does at `world` as it stands, the centre of mass found once for all of it.
+    pub(crate) fn at_one_look<T>(&mut self, world: &World, look: impl FnOnce(&mut Self) -> T) -> T {
+        let before = self.centre;
+        self.centre = Some(self.centre_of_mass(world));
+        let out = look(self);
+        self.centre = before;
+        out
     }
 
     /// The centre of mass and velocity of the body above the ankles: what the ankles balance. The feet are left

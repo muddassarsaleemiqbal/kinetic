@@ -16,6 +16,8 @@ use crate::step::minimum_jerk;
 
 /// The share of the contact after which the push runs on as it is (estimate).
 const SETTLED: f64 = 0.6;
+/// The same for a leap's push, whose last part lifts it (tried at 0.6 to 0.85, §1503).
+const SETTLED_LEAPING: f64 = 0.8;
 /// The most the push's second harmonic is of its first: how far its peak moves forward or back in time (estimate).
 const EARLY: f64 = 0.35;
 /// The most a leg pushes, over the body's weight (estimate).
@@ -28,6 +30,9 @@ const ROLLS: f64 = 0.774;
 const ANKLE: f64 = 0.864;
 /// The leg's drives while it pushes: a share of their stiffness and a damping ratio that only steady it (estimates).
 const GIVES: (f64, f64) = (0.05, 0.1);
+/// The same for a leap's: at a stride's damping the knee, straightening at 10 rad/s, holds itself back by nearly all that it pushes
+/// (§1503).
+const GIVES_LEAPING: (f64, f64) = (0.05, 0.05);
 /// What rights the trunk, N·m/rad and N·m·s/rad, and the most of it, N·m; the most a sole twists, m of its load (estimates).
 const RIGHTS: (f64, f64) = (940.0, 300.0);
 const RIGHTS_MOST: f64 = 200.0;
@@ -41,13 +46,15 @@ pub(super) struct Push {
     pub(super) t: f64,
     /// The flight it pushes into, s.
     pub(super) aerial: f64,
+    /// Whether that is a leap.
+    leap: bool,
     /// The push's first and second harmonic over the contact time, N.
     force: [f64; 2],
 }
 
 impl Push {
-    pub(super) fn new(side: usize, aerial: f64) -> Self {
-        Self { side, t: 0.0, aerial, force: [0.0; 2] }
+    pub(super) fn new(side: usize, aerial: f64, leap: bool) -> Self {
+        Self { side, t: 0.0, aerial, leap, force: [0.0; 2] }
     }
 
     /// The push up at the share `s` of the contact, for a body of mass `m`, N.
@@ -71,7 +78,7 @@ impl Person {
         let (contact, m) = (step.contact.value(), stance.mass.value() + self.carried_mass());
         let leg = Leg::of(push.side);
         let s = det::clamp(push.t / contact, 0.0, 1.0);
-        if s < SETTLED {
+        if s < if push.leap { SETTLED_LEAPING } else { SETTLED } {
             let faster = 0.5 * G * push.aerial - body.v.y;
             let higher = ground + rise + LEAVES * stance.height.value() - body.at.y - body.v.y * (contact - push.t);
             push.force = harmonics(contact, push.t, [faster, higher]).map(|f| m * f);
@@ -110,7 +117,7 @@ impl Person {
             posture.set(leg.ankle, q);
         }
         if let Some(k) = posture.giving.get_mut(push.side) {
-            *k = Some(GIVES);
+            *k = Some(if push.leap { GIVES_LEAPING } else { GIVES });
         }
     }
 

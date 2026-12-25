@@ -141,7 +141,7 @@ pub(crate) fn moved_external(
         mean: *mean,
         whole: *whole,
     };
-    *spring = spring_force(*kind, at, lambda, h, (rate, at_end));
+    *spring = spring_force(*kind, &at, lambda, h, (rate, at_end));
     // It goes on at `2 u − u₀` where the positions went at the mean rate `u`; and one whose force
     // is its mean may ring in its place too, its force turning about as its rate does.
     *turns = *was * (2.0 * rate - *was) < 0.0 || *mean && *start * (*start + h * rate) < 0.0;
@@ -152,7 +152,7 @@ pub(crate) fn moved_external(
         *was = rate;
     }
     let v = if h > 0.0 { rate - (row.c - *start) / h } else { rate };
-    *hold = on_coordinates && holds_in_projection(*kind, at, lambda, h, v);
+    *hold = on_coordinates && holds_in_projection(kind, &at, lambda, h, v);
     Some((ei, moved, carried))
 }
 

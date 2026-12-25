@@ -40,7 +40,7 @@ impl Person {
         heading: DVec3,
         ((fa, ra), top): ((DVec3, DVec3), f64),
     ) -> Option<Lunge> {
-        let swing = lunge.kind.tuning().swing;
+        let swing = self.tuned(lunge.kind).swing;
         let dt = world.settings().step.value();
         match lunge.phase {
             Phase::Reach(t) => {
@@ -108,7 +108,7 @@ impl Person {
     /// Whether the front foot, its ankle at `fa`, can carry the body alone: the capture point over it, the centre of mass
     /// near and no longer sinking, and the hands off the ground.
     fn carried_over(&self, world: &World, lunge: &Lunge, heading: DVec3, fa: DVec3) -> bool {
-        let k = lunge.kind.tuning();
+        let k = self.tuned(lunge.kind);
         let stance = Stance::of(&self.layout);
         let level = lunge.foot.y - self.sole_plan().ankle.value();
         let (c, v) = self.centre_of_mass(world);

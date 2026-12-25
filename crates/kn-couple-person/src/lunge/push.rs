@@ -63,7 +63,7 @@ impl Person {
         heading: DVec3,
         (reference, pelvis, toes): (DVec3, DQuat, bool),
     ) -> Shared {
-        let k = lunge.kind.tuning();
+        let k = self.tuned(lunge.kind);
         let stance = Stance::of(&self.layout);
         let (c, v) = self.centre_of_mass(world);
         let (Some(pose), Some((_, turning))) = (

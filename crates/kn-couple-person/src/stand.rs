@@ -48,6 +48,9 @@ const PIKE: f64 = 60.0;
 const STILL: f64 = 0.05;
 /// How long the hips hold the pike, s: estimate (§346).
 const PIKE_TIME: f64 = 0.25;
+/// The same two on a support that pulls away, degrees and s: farther, and far sooner back up over the feet, which it
+/// carries out from under them for as long as it pulls (searched, §1507).
+const PULLED: (f64, f64) = (75.0, 0.09);
 
 impl Person {
     /// The posture that keeps the person on their feet, facing `heading` (a horizontal unit vector, world): standing
@@ -70,6 +73,7 @@ impl Person {
                     return posture;
                 }
                 let step = world.settings().step.value();
+                let (heel, toe) = self.reach_of_both(world, heading).unwrap_or((heel, toe));
                 let pike = self.pike(xi, heel, toe, step) + self.bends(step);
                 let tilt = self.lean_across();
                 for (hip, ankle) in [(Joint::HipLeft, Joint::AnkleLeft), (Joint::HipRight, Joint::AnkleRight)] {
@@ -265,12 +269,14 @@ impl Person {
     /// The hip strategy (§2.1, Pratt et al. 2006's flywheel): once the capture point leaves the soles' reach, the
     /// hips flex toward it (the trunk pikes over a forward push, arches back from a backward one) by [`PIKE`] for
     /// [`PIKE_TIME`], then return to rest over as long again before they may pike again. The drives' strength
-    /// clamps the hips' torque, so the pike is §2.1's bang-bang flywheel. The flexion angle this step, rad.
+    /// clamps the hips' torque, so the pike is §2.1's bang-bang flywheel. On a support that pulls away it is [`PULLED`]'s.
+    /// The flexion angle this step, rad.
     fn pike(&mut self, xi: f64, heel: f64, toe: f64, step: f64) -> f64 {
+        let (far, time) = if self.is_pulled() { PULLED } else { (PIKE, PIKE_TIME) };
         let (sign, left) = self.pike;
         if left > 0.0 {
             self.pike = (sign, left - step);
-            return if left > PIKE_TIME { sign * PIKE.to_radians() } else { 0.0 };
+            return if left > time { sign * far.to_radians() } else { 0.0 };
         }
         let out = if xi > toe {
             1.0
@@ -282,8 +288,8 @@ impl Person {
         if out == 0.0 {
             return 0.0;
         }
-        self.pike = (out, 2.0 * PIKE_TIME - step);
-        out * PIKE.to_radians()
+        self.pike = (out, 2.0 * time - step);
+        out * far.to_radians()
     }
 
     /// How far past the soles' reach the capture point goes before they step: the hips' margin, and with a tool in the hands [`STEADIED`] times that, for
@@ -316,19 +322,30 @@ impl Person {
     /// How far behind and ahead of the ankles' midpoint, along `heading`, the soles' functional reach goes: the
     /// nearer of the two feet each way.
     pub(crate) fn reach_along(&self, world: &World, heading: DVec3) -> (f64, f64) {
-        let stance = Stance::of(&self.layout);
-        let mid = self.ankles(world).unwrap_or(DVec3::ZERO);
-        let (mut heel, mut toe) = (f64::NEG_INFINITY, f64::INFINITY);
-        for (foot, ankle) in [(Segment::FootLeft, Joint::AnkleLeft), (Segment::FootRight, Joint::AnkleRight)] {
-            let (Some(pose), Some(a)) = (self.body(foot).and_then(|b| world.pose(b)), self.ankle(world, ankle)) else {
-                continue;
-            };
-            let forward = pose.rotation * DVec3::X;
-            let along = |d: f64| (a + forward * d - mid).dot(heading);
-            heel = det::max(heel, along(-stance.foot.behind.value()));
-            toe = det::min(toe, along(stance.foot.ahead.value()));
-        }
+        let [l, r] = self.reaches(world, heading);
+        let (heel, toe) = match (l, r) {
+            (Some(l), Some(r)) => (det::max(l.0, r.0), det::min(l.1, r.1)),
+            (one, other) => one.or(other).unwrap_or_default(),
+        };
         if heel <= toe { (heel, toe) } else { (0.0, 0.0) }
+    }
+
+    /// The same for the farther of the two feet each way: past it the ankles hold the body no more, whichever foot carries it.
+    fn reach_of_both(&self, world: &World, heading: DVec3) -> Option<(f64, f64)> {
+        let [l, r] = self.reaches(world, heading);
+        l.zip(r).map(|(l, r)| (det::min(l.0, r.0), det::max(l.1, r.1)))
+    }
+
+    /// How far behind and ahead of the ankles' midpoint, along `heading`, each foot's sole reaches.
+    fn reaches(&self, world: &World, heading: DVec3) -> [Option<(f64, f64)>; 2] {
+        let reach = Stance::of(&self.layout).foot;
+        let mid = self.ankles(world).unwrap_or(DVec3::ZERO);
+        [(Segment::FootLeft, Joint::AnkleLeft), (Segment::FootRight, Joint::AnkleRight)].map(|(foot, ankle)| {
+            let forward = world.pose(self.body(foot)?)?.rotation * DVec3::X;
+            let ankle = self.ankle(world, ankle)?;
+            let along = |d: f64| (ankle + forward * d - mid).dot(heading);
+            Some((along(-reach.behind.value()), along(reach.ahead.value())))
+        })
     }
 
     /// The ankle `joint`'s centre, world.

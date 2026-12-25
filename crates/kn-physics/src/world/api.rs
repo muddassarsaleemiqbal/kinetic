@@ -289,6 +289,8 @@ impl World {
         if group != was {
             // It may touch what it did not, or no longer what it rested on.
             self.wake_tree_of(bi);
+            // Which bodies the broad phase looks at together goes by their groups.
+            self.moves += 1;
         }
         if group != 0 {
             let groups = core::mem::take(&mut self.groups);

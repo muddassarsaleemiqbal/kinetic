@@ -6,6 +6,7 @@
 //! passes in one go: its rows and its links are near at hand from the first to the last, and the threads meet once (decisions
 //! §1374). The passes are the same, in the same order, and no island reads another's, so the results are too.
 
+use kn_articulation::Smooth;
 use kn_math::DVec3;
 
 use super::Part;
@@ -16,6 +17,7 @@ use crate::keep::{Kept, kept_of};
 use crate::lone::Hand;
 use crate::rows::Row;
 use crate::solve::first_contact;
+use crate::springs::Sprung;
 use crate::substep::settle_momenta;
 
 /// What an island's passes leave: what the world keeps of its rows, and how many of its trees were stopped.
@@ -36,7 +38,9 @@ impl Part<'_> {
         // block aged by a substep's motion is wrong by that motion times its impulses, and near a dependent
         // set of rows (four taut slings) it carried a 576 kg block's slings off at 30 rad/s within two
         // substeps (`kn-physics` test `a_slung_load_holds_at_the_set_substeps`).
-        *blocks = self.joint_blocks(rows, first_contact(rows));
+        let count = first_contact(rows);
+        self.note_others(rows.get(..count).unwrap_or(&[]));
+        *blocks = self.joint_blocks(rows, count);
     }
 
     /// The projection of the positions.
@@ -47,7 +51,13 @@ impl Part<'_> {
         // times its load (#104).
         let ends = self.rope_ends(rows);
         let places = self.external_places(rows);
-        self.project_blocks(rows, blocks, h);
+        let met = self.met_stops(rows, h);
+        if met.is_empty() {
+            self.project_blocks(rows, blocks, h);
+        } else {
+            let all: Vec<Block> = blocks.iter().cloned().chain(met).collect();
+            self.project_blocks(rows, &all, h);
+        }
         self.rope_moves(rows, &ends);
         self.external_moves(rows, &places, h);
         self.project_contacts(rows, h);
@@ -69,6 +79,7 @@ impl Part<'_> {
         self.sweep(rows, blocks, true);
         let mut moved: Vec<Option<f64>> =
             rows.iter_mut().map(|row| moved_external(self, row, h).map(|(_, moved, _)| moved)).collect();
+        self.move_springs(h);
         let (statics, general) = (self.statics, self.is_general);
         let steps = |i: usize, t: &kn_articulation::Tree| !t.asleep && general.get(i) == Some(&true);
         for (i, t) in self.trees.mine_mut() {
@@ -81,6 +92,7 @@ impl Part<'_> {
         for (row, moved) in rows.iter_mut().zip(&mut moved) {
             *moved = measured_external(self, row, (None, *moved), h).map_or(*moved, |(_, moved, _)| Some(moved));
         }
+        self.measure_springs();
         self.hand(shared, Hand::Posed);
         self.sweep(rows, blocks, false);
         self.hand(shared, Hand::Back);
@@ -90,17 +102,20 @@ impl Part<'_> {
                 closed.push(i);
             }
         }
+        let sprung: Vec<usize> = self.sprung.iter().map(Sprung::tree).collect();
+        closed.retain(|t| !sprung.contains(t));
         let acted = acted_on(self, rows, |t| closed.contains(&t), closed.len());
         let mut faults = 0;
         for (i, t) in self.trees.mine_mut() {
             t.closed = closed.contains(&i) && !acted.contains(&i);
             if steps(i, t) {
-                faults += settle_momenta(t, statics, g, h);
+                let smooth = if sprung.contains(&i) { Smooth::Held } else { Smooth::Free };
+                faults += settle_momenta(t, statics, (g, h), smooth);
             }
         }
         if last {
             self.record_impulses(rows);
         }
-        Left { kept: kept_of(self, rows, &moved, h), faults }
+        Left { kept: kept_of(self, (rows, &self.sprung), &moved, h), faults }
     }
 }

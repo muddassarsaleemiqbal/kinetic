@@ -154,6 +154,10 @@ impl Person {
         speed: MetersPerSecond,
         ground: &impl Ground,
     ) -> Posture {
+        self.at_one_look(world, |person| person.runs(world, heading, speed, ground))
+    }
+
+    fn runs(&mut self, world: &World, heading: DVec3, speed: MetersPerSecond, ground: &impl Ground) -> Posture {
         let toward = flat(heading).normalize_or(DVec3::X);
         if self.is_out() {
             self.run = None;
@@ -271,7 +275,7 @@ impl Person {
     fn begin_run(&mut self, (side, ground): (usize, f64), air: Air, speed: f64) {
         self.stop_running();
         (self.lean, self.walk, self.rise) = (0.0, None, None);
-        let push = Some(Push::new(side, Running::at(MetersPerSecond::new(speed)).aerial.value()));
+        let push = Some(Push::new(side, Running::at(MetersPerSecond::new(speed)).aerial.value(), false));
         self.run = Some(Run {
             speed,
             push,
@@ -299,8 +303,8 @@ impl Person {
                 false
             }
             None if touching(run.next) && run.air.get(run.next).is_some_and(|a| a.t > 0.5 * contact) => {
-                let aerial = self.leaps_running().unwrap_or(step.aerial).value();
-                run.push = Some(Push::new(run.next, aerial));
+                let leap = self.leaps_running();
+                run.push = Some(Push::new(run.next, leap.unwrap_or(step.aerial).value(), leap.is_some()));
                 run.ground = self.ground_height(world, run.next);
                 run.footfalls = run.footfalls.saturating_add(1);
                 true

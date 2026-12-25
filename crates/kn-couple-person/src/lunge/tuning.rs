@@ -1,6 +1,10 @@
 //! Each kind of lunge's gains, leans and times, as the search found them, to three figures (`docs/decisions.md` §539).
 
+use kn_math::det;
+use kn_person_body::Build;
+
 use super::Kind;
+use crate::rig::Person;
 
 /// A lunge's numbers.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -314,6 +318,39 @@ const CAREFUL: Tuning = Tuning {
     ..SHIFT
 };
 
+impl Tuning {
+    /// The same for someone `tall` times as tall as whom it was found for, by dynamic similarity: lengths go with the height and times
+    /// with its root (§1505).
+    #[must_use]
+    pub fn for_height(&self, tall: f64) -> Self {
+        let slow = det::sqrt(tall);
+        let spring = |[frequency, ratio]: [f64; 2]| [frequency / slow, ratio];
+        let [ahead, high, lean] = self.reaching;
+        let [leaned, rate] = self.lean;
+        Self {
+            along: self.along / slow,
+            up: self.up / slow,
+            over: self.over * tall,
+            aside: self.aside * tall,
+            alone: self.alone * tall,
+            inward: self.inward * tall,
+            body: spring(self.body),
+            pelvis: spring(self.pelvis),
+            lean: [leaned, rate / slow],
+            lever: self.lever * tall,
+            inside: self.inside * tall,
+            lifts: self.lifts * tall,
+            swing: self.swing * slow,
+            beside: self.beside * tall,
+            toes: self.toes * tall,
+            step: self.step.map(|way| way * tall),
+            reaching: [ahead * tall, high * tall, lean],
+            hands_off: self.hands_off * tall,
+            ..*self
+        }
+    }
+}
+
 impl Kind {
     /// This kind's numbers.
     #[must_use]
@@ -328,5 +365,12 @@ impl Kind {
             Self::Shift => &SHIFT,
             Self::Careful => &CAREFUL,
         }
+    }
+}
+
+impl Person {
+    /// `kind`'s numbers for this person's height.
+    pub(crate) fn tuned(&self, kind: Kind) -> Tuning {
+        kind.tuning().for_height(self.layout.build.stature() / Build::REFERENCE.stature())
     }
 }

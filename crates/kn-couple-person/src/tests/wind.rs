@@ -119,6 +119,28 @@ fn a_person_walks_in_the_wind() {
     }
 }
 
+/// A slow walk against the wind keeps to its line: within 0.4 m of it over 20 s, where it came 0.9 and 1.2 m aside (§1364).
+#[test]
+fn a_slow_walk_keeps_its_line() {
+    for blows in [5.0, 10.0] {
+        let (mut world, mut person) = super::standing_on_a_plain(DVec3::Y);
+        super::stand(&mut world, &mut person, 240);
+        let start = person.centre_of_mass(&world).0;
+        let mut aside = 0.0_f64;
+        for k in 0..240 * 20 {
+            let _ = person.in_wind(&mut world, |_| -DVec3::X * blows * (f64::from(k) / 960.0).min(1.0), AIR);
+            let speed = kn_units::MetersPerSecond::new(0.6);
+            let posture = person.walking_posture(&world, DVec3::X, speed, &|_: f64, _: f64| 0.0);
+            person.hold(&mut world, &posture);
+            world.step();
+            aside = aside.max((person.centre_of_mass(&world).0 - start).z.abs());
+        }
+        let went = person.centre_of_mass(&world).0 - start;
+        println!("{blows} m/s: went {went:.2}, {aside:.2} m aside at the most");
+        assert!(went.x > 8.0 && aside < 0.4, "{blows} m/s: {went:.2}, {aside:.2} m aside");
+    }
+}
+
 /// The wind has hold of what is over the water: of one who stands in it to the hips the upper half, and nothing of one who is
 /// under it.
 #[test]

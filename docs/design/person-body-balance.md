@@ -245,6 +245,11 @@ Virtual Model Control (VMC)** (Pratt et al. 2001, *Int. J. Robotics Research* 20
    Every joint receives a speed-dependent implicit drive (`effort = τ_ff + k_p (q_ref − q)`, `damping = k_d`), where
    `k_d` is solved **implicitly inside every Featherstone substep** (`decisions.md` #4), with total torque clamped to
    the anatomical strength table (§1.4) scaled by current muscular fatigue (`person-physiology-camera.md` §1).
+   As built (`kn-couple-person` `drives.rs`, `stood.rs`; `docs/decisions.md` §1500 to §1503): the gains are one set for a standing
+   leg, one for a swinging one and one for a bearing arm, fitted to contacts and joints that are solved to their exact answer.
+   On top of them the hip that swings a walk's leg is a little stiffer and less damped, the ankle a walk goes over gives at 0.7
+   of its strength so that the body rolls over the foot, and a sole's sideways torque is held to what the load on it carries.
+   A foot counts as on its ground until its ankle has risen a millimetre from where it last bore.
 4. **Why it NEVER jitters:**
    - **Unconditional stability:** Implicit damping inside `Drive` eliminates high-frequency PD ringing even when feet
      impact rigid concrete or steel decks at 240 Hz (`c h / J` stable to $> 100$ per `decisions.md` #4).

@@ -25,6 +25,9 @@ const REACHED: f64 = 0.03;
 /// The load under which a foot down in a standing step is held by its ankle, N (tried, §958): fed the torque meant for a loaded one, it spun on
 /// its toe.
 const LIGHT: f64 = 40.0;
+/// How far under where it is such a foot's leg holds it, m, so that one that only brushes the ground with its toe comes down (tried,
+/// §1505).
+const LET_DOWN: f64 = 0.005;
 /// How far over a step's nose the foot is held until its heel is past it, m (§468).
 const NOSE_CLEAR: f64 = 0.04;
 /// The heel's highest asked over the toes, rad: past it only as far as the foot already stands (estimate, §539), and
@@ -53,7 +56,7 @@ impl Person {
         (heading, pelvis, short): (DVec3, DQuat, Option<f64>),
     ) -> Posture {
         let mut posture = Posture::default();
-        let k = lunge.kind.tuning();
+        let k = self.tuned(lunge.kind);
         let axis = DVec3::Y.cross(heading).normalize_or(DVec3::Z);
         let (c, _) = self.centre_of_mass(world);
         for side in [0, 1] {
@@ -75,7 +78,8 @@ impl Person {
             // In a standing step the foot that has come down stays where it did.
             let standing = lunge.kind.is_standing_step();
             let light = standing && toes.is_none() && self.pushed_up(world, leg.foot) < LIGHT;
-            let held = if standing && side == lunge.front { lunge.foot.with_y(ankle.y) } else { ankle };
+            let down = if light { LET_DOWN } else { 0.0 };
+            let held = if standing && side == lunge.front { lunge.foot.with_y(ankle.y - down) } else { ankle };
             if let Some(slot) = posture.feet.get_mut(side) {
                 let twist = (moment - (at - ankle).cross(force)).y;
                 *slot = Some(Support { at, force, twist });
@@ -134,10 +138,13 @@ impl Person {
         side: usize,
         (ankle, axis): (DVec3, DVec3),
     ) -> Option<(DVec3, DQuat)> {
-        let k = lunge.kind.tuning();
+        let k = self.tuned(lunge.kind);
         let leg = Leg::of(side);
         let level = self.landing_level(lunge, leg);
-        let lifted = self.ground_under(world, leg.foot).is_none();
+        // A foot that has only just come off the ground bears again by itself, but one that comes up from hands and feet lifts early (§1501).
+        let on =
+            if lunge.uses_hands() { self.ground_under(world, leg.foot) } else { self.stands_upon(world, leg.foot) };
+        let lifted = on.is_none();
         let on_path = |path: kn_person_motion::gait::SwingPath, t: f64, time: f64, press: f64| {
             if t < time {
                 path.at(t / time)
@@ -194,7 +201,7 @@ impl Person {
     /// The arms of a rise from the ground: a hand that bears keeps its wrist where it is planted, its load fed forward,
     /// until its arm runs out or the body stands high enough; one that has let go hangs down.
     fn lunge_arms(&self, world: &World, lunge: &mut Lunge, shared: &Shared, heading: DVec3, posture: &mut Posture) {
-        let k = lunge.kind.tuning();
+        let k = self.tuned(lunge.kind);
         let across = DVec3::Y.cross(heading);
         let stands = (lunge.kind, lunge.foot);
         let level = lunge.foot.y - self.sole_plan().ankle.value();

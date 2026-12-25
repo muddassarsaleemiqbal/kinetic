@@ -170,10 +170,13 @@ impl World {
             let (mut broad, mut now) = (core::mem::take(&mut self.broad), core::mem::take(&mut self.now));
             let world: &Self = self;
             let pushed = world.pushed_trees();
-            let changed =
-                broad.refresh_active(&mut now, &world.bodies, &world.active.bodies, kn_units::Seconds::new(dt), |b| {
-                    world.now_of(b, &pushed)
-                });
+            let changed = broad.refresh_active(
+                &mut now,
+                (&world.bodies, &world.groups),
+                &world.active.bodies,
+                kn_units::Seconds::new(dt),
+                |b| world.now_of(b, &pushed),
+            );
             (self.broad, self.now) = (broad, now);
             if changed {
                 self.active.edges = self.active_edges();

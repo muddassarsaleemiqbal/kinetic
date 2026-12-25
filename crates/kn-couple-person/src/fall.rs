@@ -75,6 +75,10 @@ impl Person {
     /// horizontal unit vector, world.
     #[must_use]
     pub fn balance_posture(&mut self, world: &World, heading: DVec3) -> Posture {
+        self.at_one_look(world, |person| person.balances(world, heading))
+    }
+
+    fn balances(&mut self, world: &World, heading: DVec3) -> Posture {
         self.read_blows(world);
         self.goes_along(world);
         if let Some(posture) = self.hanging(world) {

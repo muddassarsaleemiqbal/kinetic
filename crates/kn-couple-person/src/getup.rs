@@ -104,7 +104,7 @@ impl Person {
         }
         let (normal, along) = self.lies_along(ahead);
         // A push square to a slope carries the body down it: the limbs are set to lean against that.
-        let down = (down + flat(normal) * self.rises_as(world).tuning().leans).normalize_or(down);
+        let down = (down + flat(normal) * self.tuned(self.rises_as(world)).leans).normalize_or(down);
         for joint in [Joint::ShoulderLeft, Joint::ShoulderRight, Joint::HipLeft, Joint::HipRight] {
             set(joint, self.child_toward(world, joint, down));
         }

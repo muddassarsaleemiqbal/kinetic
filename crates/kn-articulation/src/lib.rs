@@ -17,6 +17,7 @@ mod composite;
 mod dynamics;
 mod entry;
 mod external;
+mod flat;
 mod joint;
 mod kinematics;
 mod lean;
@@ -32,6 +33,7 @@ mod rk4;
 mod slide;
 mod sparse;
 mod spin;
+mod sprung;
 mod stiff;
 mod transmitted;
 mod tree;
@@ -51,6 +53,8 @@ pub use rest::{
     SLEEP_RANGE, SLEEP_SPEED, WINDOW, WINDOW_SPEED, excursion, fastest_point, in_strict_range, renew, sleep, speed,
 };
 pub use rigid::{FreeMotion, Rigid, free_motion, spin_held};
+pub use rk4::Smooth;
 pub use slide::Slide;
+pub use sprung::Kept;
 pub use stiff::{MAX_TURN, own_inertia};
 pub use tree::{Held, HeldRow, JointPos, Link, LinkDynamics, Parent, RigidPart, RootStage, Stage, Tree, world_inertia};

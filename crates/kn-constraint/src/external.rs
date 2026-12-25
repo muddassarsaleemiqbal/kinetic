@@ -62,7 +62,8 @@ use crate::rows::{Kind, NO_FAST, Owner, Row, Side};
 use crate::solve::MAX_PUSH;
 use crate::view::View;
 use kn_articulation::{ExternalKind, ExternalSide, JointPlace, JointPos, Parent};
-use kn_body::Pose;
+use kn_body::{BodyEntry, Place, Pose};
+use kn_contact::ContactSet;
 pub(crate) use spring::{STIFF, is_past, is_stiff};
 use spring::{averaged, damped_at, moved_on, ringing, spring_force, steady};
 
@@ -70,8 +71,9 @@ use spring::{averaged, damped_at, moved_on, ringing, spring_force, steady};
 const ENTRIES: usize = 256;
 
 impl Scene<'_> {
-    /// External row `ei`'s row, its kept impulse rescaled to this substep.
-    pub(crate) fn external_rows(&self, ei: usize, rows: &mut Vec<Row>) {
+    /// External row `ei`'s row, its kept impulse rescaled to this substep; `gives` how fast an impulse along it sets it going, nought
+    /// if its block is to find that.
+    pub(crate) fn external_rows(&self, (ei, gives): (usize, f64), rows: &mut Vec<Row>) {
         let Some(e) = self.externals.get(ei) else { return };
         let h = self.substep();
         let sides = self.external_sides(ei);
@@ -97,7 +99,7 @@ impl Scene<'_> {
                 curve: 0.0,
                 end: None,
                 spring: None,
-                gives: 0.0,
+                gives,
                 turns: false,
                 saturated,
                 mean: e.mean,
@@ -160,7 +162,6 @@ impl Scene<'_> {
     /// whose tread slides reads it into its carcass; one whose tread holds is carried by its travel (`series::carry`).
     pub(crate) fn free_motion(&self, row: &Row, h: f64) -> (f64, f64, f64) {
         let link = |tree: usize, link: usize| self.trees.get(tree).and_then(|t| t.links.get(link));
-        let rate = if h > 0.0 { 1.0 / h } else { 0.0 };
         row.sides.iter().fold((0.0, 0.0, 0.0), |(travel, was, curve), s| {
             let (dx, u, bend) = match *s {
                 Side::Body { tree, link: l, j, .. } if self.holds(tree) => {
@@ -176,17 +177,9 @@ impl Scene<'_> {
                         .map_or(0.0, |v| v.dot(j)),
                     0.0,
                 ),
-                Side::Dof { tree, link: l, j } if self.holds(tree) => link(tree, l).map_or((0.0, 0.0, 0.0), |k| {
-                    let free = k.rk.qd_free.dot(j);
-                    match (k.q, k.rk.start) {
-                        (JointPos::Angle(q), Some(JointPos::Angle(s)))
-                        | (JointPos::Travel(q), Some(JointPos::Travel(s))) => {
-                            let dq = (q - s) * j.x;
-                            (dq, 2.0 * dq * rate - free, dq - 0.5 * h * (k.rk.qd_start.dot(j) + free))
-                        }
-                        _ => (h * free, free, 0.0),
-                    }
-                }),
+                Side::Dof { tree, link: l, j } if self.holds(tree) => {
+                    link(tree, l).map_or((0.0, 0.0, 0.0), |k| dof_travel(k, j, h))
+                }
                 Side::Dof { .. } | Side::Still => (0.0, 0.0, 0.0),
             };
             (travel + dx, was + u, curve + bend)
@@ -263,17 +256,23 @@ impl Scene<'_> {
         let any = self.lone.roster.soft;
         let geared: std::collections::BTreeSet<usize> =
             self.couplings.iter().filter(|_| any).flat_map(|c| c.terms.iter().map(|t| t.0)).collect();
-        let bears = if any { self.bearing_trees() } else { Vec::new() };
-        let (bodies, joints) = (self.bodies, &*self.joints);
+        // Which trees do not hang from the world by a joint alone: they are free, or a contact, a rope or an external row bears on one
+        // of their bodies. The last is asked only for a tree that does hang there.
+        let (bodies, joints, trees) = (self.bodies, &*self.joints, &*self.trees);
+        let hangs =
+            |t: usize| trees.get(t).and_then(|t| t.links.first()).is_some_and(|l| matches!(l.parent, Parent::World(_)));
+        let (contacts, borne) = (&*self.contacts, std::sync::OnceLock::new());
+        let nodes = self.ropes.iter().flat_map(|r| &r.nodes).map(|n| n.body);
+        let on_bodies = nodes.chain(self.lone.roster.on_bodies.iter().copied());
+        let borne_trees = || borne_trees(bodies, trees.len(), contacts, on_bodies.clone());
+        let bears = |t: usize| !hangs(t) || borne.get_or_init(borne_trees).get(t).copied().unwrap_or(true);
         let carries = |e: &kn_articulation::ExternalEntry| {
             shoves(e, bodies, &loops)
                 || soft(e)
                     && e.sides.iter().flatten().all(|s| match *s {
                         ExternalSide::Body { .. } => false,
                         ExternalSide::Dof { joint, .. } => match joints.get(joint).map(|j| j.place) {
-                            Some(JointPlace::Tree { tree, .. }) => {
-                                !bears.get(tree).copied().unwrap_or(true) || geared.contains(&joint)
-                            }
+                            Some(JointPlace::Tree { tree, .. }) => !bears(tree) || geared.contains(&joint),
                             _ => false,
                         },
                     })
@@ -283,29 +282,6 @@ impl Scene<'_> {
             may_hold(e).then_some(ei)
         };
         through(self.externals, (ENTRIES, &[]), hold).into_iter().flatten().collect()
-    }
-
-    /// Which trees do not hang from the world by a joint alone: they are free, or a contact, a rope or an external row bears on
-    /// one of their bodies.
-    fn bearing_trees(&self) -> Vec<bool> {
-        let hangs = |t: &kn_articulation::Tree| t.links.first().is_some_and(|l| matches!(l.parent, Parent::World(_)));
-        let mut bears: Vec<bool> = self.trees.iter().map(|t| !hangs(t)).collect();
-        let mut mark = |body: usize| {
-            if let Some(kn_body::Place::Link { tree, .. }) = self.bodies.get(body).map(|b| b.place)
-                && let Some(b) = bears.get_mut(tree)
-            {
-                *b = true;
-            }
-        };
-        for pair in self.contacts.pairs().iter().filter(|p| !self.contacts.points_of(p).is_empty()) {
-            mark(pair.a);
-            mark(pair.b);
-        }
-        for node in self.ropes.iter().flat_map(|r| &r.nodes) {
-            mark(node.body);
-        }
-        self.lone.roster.on_bodies.iter().for_each(|&body| mark(body));
-        bears
     }
 
     /// Whether a row's sides are joints' coordinates alone, on trees that hold forces (at least one): a row whose
@@ -335,10 +311,29 @@ impl Scene<'_> {
     }
 }
 
+/// Which of `n` trees a contact, or a row or rope `on_bodies`, bears on.
+fn borne_trees(
+    bodies: &[BodyEntry],
+    n: usize,
+    contacts: &ContactSet,
+    on_bodies: impl Iterator<Item = usize>,
+) -> Vec<bool> {
+    let mut borne = vec![false; n];
+    let touching = contacts.pairs().iter().filter(|p| !contacts.points_of(p).is_empty()).flat_map(|p| [p.a, p.b]);
+    for body in touching.chain(on_bodies) {
+        if let Some(Place::Link { tree, .. }) = bodies.get(body).map(|b| b.place)
+            && let Some(b) = borne.get_mut(tree)
+        {
+            *b = true;
+        }
+    }
+    borne
+}
+
 /// An external row's terms (`block.rs`, `Terms`) at its velocity `v`: of kind `kind`, at its position `c` (with the
 /// drift, `drift.rs`, so `c + h J v` is where the substep leaves it), its impulse `lambda` as it stands, over a substep
 /// `h`, biased or `relaxing`.
-pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v: f64, relaxing: bool) -> Terms {
+pub(crate) fn external_terms(kind: &ExternalKind, at: &At, lambda: f64, h: f64, v: f64, relaxing: bool) -> Terms {
     let rigid = |r: f64, lo: f64, hi: f64| Terms { r, lo, hi, soft: 0.0 };
     let c = at.c;
     // While biased, a rate or a damper reads the row's true rate, `v` and the free motion's travel beyond `h J v`
@@ -360,7 +355,7 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
             kn_math::det::max(c / h, -MAX_PUSH)
         }
     };
-    match kind {
+    match *kind {
         ExternalKind::Bounded { cap, slope, rate } => {
             let most = h * kn_math::det::max(cap + slope * true_rate.abs(), 0.0);
             // Held at its cap, the row is a steady force on its sides, as a crush zone folding at its force is, and
@@ -482,7 +477,7 @@ pub(crate) fn may_hold(e: &kn_articulation::ExternalEntry) -> bool {
 /// Such a row is an equality for that substep, as a joint's stop that pushes or its friction that sticks is
 /// (`project.rs`): left out, the projection of a coupling in its block put the coupling's correction on the side the
 /// row held, and a rigid clutch under load drifted by the free motion's curvature each substep (issue #114).
-fn holds_in_projection(kind: ExternalKind, at: At, lambda: f64, h: f64, v: f64) -> bool {
+fn holds_in_projection(kind: &ExternalKind, at: &At, lambda: f64, h: f64, v: f64) -> bool {
     // A series row's bound is its friction ellipse, shared with its partner (`series.rs`): never an equality here.
     if matches!(kind, ExternalKind::Series { .. }) {
         return false;
@@ -526,6 +521,19 @@ fn base(kind: ExternalKind) -> f64 {
         | ExternalKind::OneWay { .. }
         | ExternalKind::Resist { .. }
         | ExternalKind::Series { .. } => 0.0,
+    }
+}
+
+/// How far a row `j` on the joint of link `k` moved through the free motion of a substep `h`, with its start rate and its
+/// curvature ([`Scene::free_motion`]).
+pub(crate) fn dof_travel(k: &kn_articulation::Link, j: kn_math::DVec3, h: f64) -> (f64, f64, f64) {
+    let free = k.rk.qd_free.dot(j);
+    match (k.q, k.rk.start) {
+        (JointPos::Angle(q), Some(JointPos::Angle(s))) | (JointPos::Travel(q), Some(JointPos::Travel(s))) => {
+            let (dq, rate) = ((q - s) * j.x, if h > 0.0 { 1.0 / h } else { 0.0 });
+            (dq, 2.0 * dq * rate - free, dq - 0.5 * h * (k.rk.qd_start.dot(j) + free))
+        }
+        _ => (h * free, free, 0.0),
     }
 }
 

@@ -7,6 +7,7 @@
 //! - [`brace`]: leaning into a push the hands give, the boots' friction taking it.
 //! - [`climb`]: climbing a ladder, the reduced climber's holds as rows on its rungs, three points always holding.
 //! - [`crouch`]: crouching, the knees bent and the trunk ahead over the feet.
+//! - `drives`: how firmly a leg's drives hold for what the leg does.
 //! - [`getup`]: getting up from lying face down onto hands and feet, through the drives alone (§4.4).
 //! - [`ground`]: the boot's sinkage in soft soil and snow, by `kn-terrain-soil`'s Bekker–Reece law.
 //! - [`hands`]: an arm reaching a grip by `kn-person-interact`'s reach, and a grasp holding the hand to a control
@@ -29,6 +30,7 @@
 //!   quiet-stance point, and the hip strategy's pike past the soles' reach.
 //! - [`step`]: the capture step when the hips cannot hold it either: the reaction, the free leg's swing to where the
 //!   capture point will be, the weight's shift onto it, and the rear foot closing up.
+//! - `stood`: what each foot stands on, or stood on till just now.
 //! - [`stop`]: each ankle's stop at the end of its dorsiflexion.
 //! - [`stoop`]: both hands at one's work, and the trunk bent over it.
 //! - [`tool`]: a tool picked up, brought where it is wanted and put down.
@@ -48,6 +50,7 @@ mod brace;
 pub mod climb;
 pub mod column;
 pub mod crouch;
+mod drives;
 mod drown;
 pub mod fall;
 pub mod getup;
@@ -78,6 +81,7 @@ pub mod soles;
 pub mod stand;
 pub mod statics;
 pub mod step;
+mod stood;
 pub mod stoop;
 pub mod stop;
 mod support;

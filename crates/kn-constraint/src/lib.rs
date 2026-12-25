@@ -27,6 +27,7 @@ mod scene;
 mod series;
 mod settings;
 mod solve;
+mod springs;
 mod substep;
 mod turning;
 mod view;

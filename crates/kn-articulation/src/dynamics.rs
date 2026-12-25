@@ -65,6 +65,10 @@ fn compliance(
     parent_frame_rot: kn_math::DQuat,
 ) -> (DVec3, f64) {
     let (k, d) = spring_and_damper(desc);
+    // Most joints have neither, and a ball's turn from rest is dear to read.
+    if k == 0.0 && d == 0.0 {
+        return (DVec3::ZERO, 0.0);
+    }
     let x = match q {
         JointPos::Angle(a) => DVec3::new(a, 0.0, 0.0),
         JointPos::Travel(t) => DVec3::new(t, 0.0, 0.0),
@@ -76,7 +80,7 @@ fn compliance(
 
 /// A joint's spring stiffness and damping on its own coordinates: a slider's linear pair, a hinge's or a ball's
 /// angular one; none on a fixed joint, and none here on a bushing, whose springs are its own (`slide.rs`, `forces`).
-fn spring_and_damper(desc: &JointDesc) -> (f64, f64) {
+pub(crate) fn spring_and_damper(desc: &JointDesc) -> (f64, f64) {
     let c = desc.compliance;
     match desc.kind {
         JointKind::Slider { .. } => (c.linear_stiffness.value(), c.linear_damping.value()),
@@ -107,6 +111,7 @@ impl Tree {
         steps: (f64, f64),
         condition: Option<f64>,
     ) -> bool {
+        self.flat.left(false);
         self.root_sv = Sv::new(self.root_w, self.root_v);
         self.outward_velocities(statics, g, steps);
         self.inward_inertias(condition);
@@ -390,7 +395,7 @@ fn reduce(link: &mut crate::Link, condition: Option<f64>) -> (Si, Sv) {
     let ia = if dy.n == 3 {
         reduce_ball(dy, link.slide.as_deref().map(|s| s.turn_armature), condition)
     } else {
-        reduce_axis(dy)
+        reduce_axis(dy, 0.0)
     };
     let pa = dy.pa + ia.mul_motion(dy.c) + dy.u_mul(dy.d_solve(dy.uu));
     match link.slide.as_deref_mut() {
@@ -399,15 +404,25 @@ fn reduce(link: &mut crate::Link, condition: Option<f64>) -> (Si, Sv) {
     }
 }
 
-/// `U`, `D⁻¹` and `Iᴬ − U D⁻¹ Uᵀ` for a joint of one axis, or for none.
-fn reduce_axis(dy: &mut crate::LinkDynamics) -> Si {
+/// The inertia part of [`reduce`] for a link without a slide whose articulated inertia stands in `dy.ia`, with `spring` on its
+/// joint's coordinates beside its armature: its `U` and `D⁻¹`, and the inertia it passes to its parent (`sprung.rs`).
+pub(crate) fn reduce_inertia(dy: &mut crate::LinkDynamics, spring: DMat3) -> Si {
+    if dy.n == 3 {
+        reduce_ball(dy, (spring != DMat3::ZERO).then_some(spring), None)
+    } else {
+        reduce_axis(dy, spring.x_axis.x)
+    }
+}
+
+/// `U`, `D⁻¹` and `Iᴬ − U D⁻¹ Uᵀ` for a joint of one axis with `spring` on it, or for none.
+fn reduce_axis(dy: &mut crate::LinkDynamics, spring: f64) -> Si {
     dy.u = [Sv::ZERO; 3];
     if dy.n != 1 {
         dy.dinv = if dy.locked { DMat3::ZERO } else { DMat3::IDENTITY };
         return dy.ia;
     }
     let u = dy.ia.mul_motion(dy.s[0]);
-    let d = dy.s[0].dot(u) + dy.armature;
+    let d = dy.s[0].dot(u) + dy.armature + spring;
     // `diag(d, 1, 1)⁻¹` as its cofactors give it (`kn_body::spatial::inverse`).
     let by = 1.0 / d;
     let answers = !dy.locked && d.is_finite() && d.abs() > f64::MIN_POSITIVE && by.is_finite();
@@ -416,7 +431,8 @@ fn reduce_axis(dy: &mut crate::LinkDynamics) -> Si {
     dy.ia.sub_outer(u, u, dy.dinv.x_axis.x)
 }
 
-/// `U`, `D⁻¹` and what a ball passes to its parent (`turn`: a bushing's armature by axis).
+/// `U`, `D⁻¹` and what a ball passes to its parent (`turn`: a bushing's armature by axis, or springs on its
+/// joint, beside its own).
 fn reduce_ball(dy: &mut crate::LinkDynamics, turn: Option<DMat3>, condition: Option<f64>) -> Si {
     let anchor = ball_anchor(&dy.s);
     // The shift to the anchor (`Si::shift`), whose rotational block alone the floor below changes.
@@ -443,7 +459,7 @@ fn reduce_ball(dy: &mut crate::LinkDynamics, turn: Option<DMat3>, condition: Opt
     }
     dy.dinv = inverse_unless(dy.locked, d);
     match turn {
-        Some(turn) => ball_projected_by(&about, &dy.dinv, turn).shift(anchor),
+        Some(turn) => ball_projected_by(&about, &dy.dinv, on_diagonal(turn, dy.armature)).shift(anchor),
         None => ball_projected(&about, &dy.dinv, dy.armature, anchor),
     }
 }

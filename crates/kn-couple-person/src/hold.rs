@@ -15,6 +15,7 @@ use kn_math::{DQuat, DVec3, rotation_vector};
 use kn_person_body::{Joint, Segment};
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, Film, RowSide, World};
 
+use crate::drives::Drives;
 use crate::rig::{Person, RowSet, is_arm};
 use crate::statics::Support;
 
@@ -99,6 +100,13 @@ impl Posture {
         self.giving.get(side).copied().flatten()
     }
 
+    /// Whether each foot carries at least [`BEARS`] of what both do.
+    fn shares_the_weight(&self) -> bool {
+        let loads = self.feet.map(|f| f.map_or(0.0, |s| s.force.y));
+        let both: f64 = loads.iter().sum();
+        loads.iter().all(|load| *load >= BEARS * both)
+    }
+
     /// Sets `joint`'s offset.
     pub(crate) fn set(&mut self, joint: Joint, offset: DQuat) {
         if let Some(o) = self.offsets.get_mut(joint.index()) {
@@ -117,6 +125,9 @@ const TURN: f64 = 1e-2;
 /// little every step, and setting a row restarts its solve; a cap 5 % off changes no held posture, only how hard a
 /// push the foot takes before it rolls (estimate).
 const CAP: f64 = 0.05;
+
+/// The share of the weight under which a foot does not hold the body's turn with the other (estimate, §1501).
+const BEARS: f64 = 0.1;
 
 /// How much more a muscle holds while it is drawn out than standing: 1.4 (Zajac, *Crit. Rev. Biomed. Eng.* 17, 1989).
 pub(crate) const DRAWN: f64 = 1.4;
@@ -213,9 +224,11 @@ impl Person {
             let g = posture.gravity.unwrap_or(world.settings().gravity);
             self.static_torques_under(world, &posture.feet, &posture.hands, g)
         };
-        let grounds = [Segment::FootLeft, Segment::FootRight].map(|foot| self.ground_under(world, foot));
+        self.mark_stood(world);
+        let grounds = [Segment::FootLeft, Segment::FootRight].map(|foot| self.stands_upon(world, foot));
+        let drives = self.drives(world);
         for (joint, torque) in Joint::ALL.iter().zip(statics) {
-            self.hold_joint((world, &mut orders), (*joint, torque), posture, grounds);
+            self.hold_joint((world, &mut orders), (*joint, torque), posture, (grounds, &drives));
         }
         self.hold_stops(world, &mut orders);
         orders
@@ -274,7 +287,7 @@ impl Person {
         (world, orders): (&World, &mut Vec<Order>),
         (joint, statics): (Joint, DVec3),
         posture: &Posture,
-        grounds: [Option<BodyId>; 2],
+        (grounds, drives): ([Option<BodyId>; 2], &Drives),
     ) {
         let i = joint.index();
         let gains = self.gains_for(joint, posture);
@@ -297,14 +310,15 @@ impl Person {
             Joint::HipRight | Joint::KneeRight => posture.yielding.get(1).copied().flatten(),
             _ => None,
         };
-        let (share, ratio) = own.unwrap_or((posture.stiffness, posture.damping_ratio));
-        let g = gain.scaled(share, ratio);
+        let own = own.unwrap_or((posture.stiffness, posture.damping_ratio));
+        let g = self.driven(gain, own, drives, (joint, posture));
         let hinge = rows.get(1).is_some_and(Option::is_none);
         let sole = match joint {
             Joint::AnkleLeft => posture.soles.first().copied().flatten(),
             Joint::AnkleRight => posture.soles.get(1).copied().flatten(),
             _ => None,
         };
+        let sole = sole.map(|s| self.sole_carries(world, joint.child(), s, drives));
         let standing = match joint {
             Joint::AnkleLeft => {
                 self.stance(orders, 0, posture.ankle_torques.first().copied().flatten().zip(grounds[0]))
@@ -316,8 +330,10 @@ impl Person {
         };
         // A twist spring is slack only while both feet stand, asked to and down: on one foot, the ground's grip alone
         // would let the swinging leg turn the body about the stance foot, as it did a foot still in the air after a
-        // closing step (§375).
-        let both = posture.ankle_torques.iter().all(Option::is_some) && grounds.iter().all(Option::is_some);
+        // closing step (§375); nor while one of them hardly bears (§1501).
+        let both = posture.ankle_torques.iter().all(Option::is_some)
+            && grounds.iter().all(Option::is_some)
+            && posture.shares_the_weight();
         let gives = posture.gives(joint).is_some();
         let turning = self
             .bodies

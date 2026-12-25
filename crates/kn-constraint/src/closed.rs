@@ -38,7 +38,8 @@ impl Scene<'_> {
             .map(|(rows, &count)| acted_on(scene, rows, is_closed, count))
             .flatten_iter()
             .collect();
-        for t in acted.into_iter().chain(self.joined_outside()) {
+        let sprung = islands.sprung.iter().flatten().map(crate::springs::Sprung::tree);
+        for t in acted.into_iter().chain(self.joined_outside()).chain(sprung) {
             if let Some(c) = closed.get_mut(t) {
                 *c = false;
             }

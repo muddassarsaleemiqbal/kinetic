@@ -41,8 +41,8 @@ pub(crate) const CHANGING: f64 = 0.7;
 pub(crate) const UPHILL: f64 = 0.7;
 /// How soon after a foot has left the ground they start down, walking, s (tried, §1266).
 const LEAVES: f64 = 0.03;
-/// How still they stand before they go down, m/s, and for how long, s (tried, §1266).
-const STILL: f64 = 0.05;
+/// How long they stand still before they go down, s (tried, §1266): gone down on a foot that had just come down, its leg turned out
+/// under them.
 const SETTLED: f64 = 0.3;
 /// How far apart they set their feet after a walk to go down, over the stance width at rest (tried, §1266).
 const WIDER: f64 = 1.6;
@@ -66,8 +66,6 @@ pub(crate) struct Crouch {
     pub(crate) bent_at: Option<u32>,
     /// Whether they walk uphill.
     pub(crate) climbs: bool,
-    /// How long they have stood still before they go down, s.
-    stood: f64,
 }
 
 impl Crouch {
@@ -101,16 +99,6 @@ impl Person {
         if self.crouch.aim() > 0.0 { aside.clamp_length_min(width * WIDER) } else { aside }
     }
 
-    /// Whether they have stood still on both feet for [`SETTLED`], moved on by a step of the world: gone down on a foot that had
-    /// just come down, its leg turned out under them.
-    fn settles(&mut self, world: &World) -> bool {
-        let stands = [0, 1].iter().all(|s| self.ground_under(world, Leg::of(*s).foot).is_some());
-        let still = (self.centre_of_mass(world).1 - self.support.velocity).length() < STILL;
-        let stood = if stands && still { self.crouch.stood + world.settings().step.value() } else { 0.0 };
-        self.crouch.stood = stood;
-        stood >= SETTLED
-    }
-
     /// Whether they are as low as they are to walk.
     pub(crate) fn crouched_to_walk(&self) -> bool {
         (self.crouch.low - det::min(self.crouch.aim(), WALKED)).abs() < 1e-6
@@ -124,7 +112,7 @@ impl Person {
             self.crouch.low = 0.0;
             return None;
         }
-        if low <= 0.0 && (asked <= 0.0 || !self.settles(world)) {
+        if low <= 0.0 && (asked <= 0.0 || self.still_for < SETTLED) {
             return None;
         }
         let rate = RATE * world.settings().step.value();

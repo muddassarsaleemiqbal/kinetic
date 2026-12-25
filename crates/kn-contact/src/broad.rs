@@ -144,9 +144,13 @@ impl Broad {
 
     /// Every body whose enlarged box overlaps body `a`'s, as pairs (lower first), once each, appended to `out`:
     /// a moved small body finds overlaps with big bodies in parallel, while a moved big body only tests unmoved small
-    /// bodies and higher-index moved big bodies so step 0 distributes ground queries across all worker threads.
-    fn query(&self, a: usize, also: impl Fn(usize) -> bool, out: &mut Vec<(usize, usize)>) {
+    /// bodies and higher-index moved big bodies so step 0 distributes ground queries across all worker threads. Bodies of one of
+    /// `groups` never touch and are no pair: a person's sixteen parts stand in each other's boxes, and a hundred people had 12,000
+    /// such pairs found, sorted and thrown away at every step.
+    fn query(&self, a: usize, also: impl Fn(usize) -> bool, groups: &[u32], out: &mut Vec<(usize, usize)>) {
         let Some(fa) = self.fat_of(a) else { return };
+        let group = groups.get(a).copied().unwrap_or(0);
+        let apart = |b: usize| group != 0 && groups.get(b) == Some(&group);
         let from = out.len();
         if fa.big() {
             for (b, fb) in self.fat.iter().enumerate() {
@@ -155,13 +159,13 @@ impl Broad {
                 }
                 let Some(fb) = fb.as_ref() else { continue };
                 let skip = if fb.big() { also(b) && b < a } else { also(b) };
-                if !skip && fb.overlaps(fa) {
+                if !skip && !apart(b) && fb.overlaps(fa) {
                     out.push((a.min(b), a.max(b)));
                 }
             }
         } else {
             for &b in &self.big {
-                if b != a && self.fat_of(b).is_some_and(|fb| fb.overlaps(fa)) {
+                if b != a && !apart(b) && self.fat_of(b).is_some_and(|fb| fb.overlaps(fa)) {
                     out.push((a.min(b), a.max(b)));
                 }
             }
@@ -170,6 +174,7 @@ impl Broad {
                     if let Ok(b) = usize::try_from(b)
                         && b != a
                         && !(also(b) && b < a)
+                        && !apart(b)
                         && self.fat_of(b).is_some_and(|fb| fb.overlaps(fa))
                     {
                         out.push((a.min(b), a.max(b)));
@@ -199,7 +204,7 @@ impl Broad {
     /// pairs again. `moved` is sorted by body. Every pass over the cells and pairs runs on the thread pool; a
     /// moved body is told by a flag, where a binary search in `moved` for each of some 80,000 cells and pairs took
     /// a 10,000-box pile's first step 9 ms on one thread.
-    fn update(&mut self, moved: &[(usize, Option<Bounds>)]) {
+    fn update(&mut self, moved: &[(usize, Option<Bounds>)], groups: &[u32]) {
         let mut flags = vec![false; self.fat.len()];
         for &(b, fat) in moved {
             if let Some(slot) = self.fat.get_mut(b) {
@@ -249,7 +254,7 @@ impl Broad {
                 .flat_map_iter(|chunk| {
                     let mut out = Vec::new();
                     for &(b, _) in chunk {
-                        self.query(b, is_moved, &mut out);
+                        self.query(b, is_moved, groups, &mut out);
                     }
                     out
                 })
@@ -354,11 +359,11 @@ impl Broad {
     /// Reads every body's pose and motion for the step into `now` (each from `read`) and, in the same pass, looks
     /// at the bodies that may have moved (every body when one was added or moved by hand, as the world's `moves`
     /// count tells, else the awake ones), keeps their bounds, and gives those that left their enlarged boxes new
-    /// ones.
+    /// ones. `moves` counts up when a body changes its group too (`groups`, by body; 0 is none).
     pub fn refresh(
         &mut self,
         now: &mut Vec<Now>,
-        bodies: &[BodyEntry],
+        (bodies, groups): (&[BodyEntry], &[u32]),
         moves: u64,
         dt: f64,
         read: impl Fn(usize) -> Now + Sync,
@@ -397,7 +402,7 @@ impl Broad {
             })
             .collect();
         if !moved.is_empty() {
-            phase("broad.update", || self.update(&moved));
+            phase("broad.update", || self.update(&moved, groups));
         }
     }
 
@@ -458,7 +463,7 @@ impl Broad {
     pub fn refresh_active(
         &mut self,
         now: &mut [Now],
-        bodies: &[BodyEntry],
+        (bodies, groups): (&[BodyEntry], &[u32]),
         active: &[usize],
         dt: kn_units::Seconds,
         read: impl Fn(usize) -> Now,
@@ -486,7 +491,7 @@ impl Broad {
         if moved.is_empty() {
             return false;
         }
-        self.update(&moved);
+        self.update(&moved, groups);
         true
     }
 
@@ -505,7 +510,8 @@ impl Broad {
             self.paths.push(other.paths.get(b).copied().flatten());
         }
         if !moved.is_empty() {
-            self.update(&moved);
+            // Without the bodies' groups: [`Broad::pairs`] leaves out those of one group.
+            self.update(&moved, &[]);
         }
     }
 }

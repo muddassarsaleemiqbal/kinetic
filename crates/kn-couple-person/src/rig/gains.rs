@@ -96,6 +96,13 @@ impl Gain {
         if k == 0 { (-self.extension, self.flexion) } else { (-self.lateral, self.lateral) }
     }
 
+    /// The same drive with `share` of its strength.
+    #[must_use]
+    pub(crate) fn held_at(self, share: f64) -> Self {
+        let [flexion, extension, lateral] = [self.flexion, self.extension, self.lateral].map(|most| most * share);
+        Self { flexion, extension, lateral, ..self }
+    }
+
     /// The same drive with its stiffness and damping scaled by `share` (a braced fall's).
     #[must_use]
     pub fn scaled(&self, share: f64, damping_ratio: f64) -> Self {

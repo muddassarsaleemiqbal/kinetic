@@ -45,6 +45,9 @@ impl Tree {
     /// Every link's `Ω` from the substep's articulated quantities, in one outward pass (see the module). A lone
     /// body's is its inverse inertia, its whole response.
     pub fn compute_omega(&mut self) {
+        if self.omega_flat() {
+            return;
+        }
         let root = self.root_ia_inv;
         for i in 0..self.links.len() {
             let Some(link) = self.links.get(i) else { continue };

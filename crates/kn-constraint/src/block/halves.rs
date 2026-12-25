@@ -9,7 +9,7 @@
 //! with nothing taken away: a row that its joints hold altogether comes out as nothing, not as the rounding of two large
 //! numbers (decisions §1356).
 
-use kn_articulation::{Parent, Tree, u_mul, ut};
+use kn_articulation::{Parent, Tree};
 use kn_body::Sv;
 use kn_math::DVec3;
 
@@ -35,6 +35,9 @@ pub(super) struct Halves {
     /// Each row's `u` at every joint of the span and `p` at its free root, and the same by `D⁻¹` and `I⁻¹`.
     halves: Vec<f64>,
     weighed: Vec<f64>,
+    /// The coordinates of the free root, the first of them, and the range of the others that each row reaches.
+    root: usize,
+    reach: Vec<(usize, usize)>,
 }
 
 impl Halves {
@@ -56,7 +59,15 @@ impl Halves {
         if n > ROWS && width > COORDINATES {
             return None;
         }
-        let mut out = Self { width, halves: vec![0.0; n * width], weighed: vec![0.0; n * width] };
+        let free = |l: &usize| t.links.get(*l).is_some_and(|link| link.parent == Parent::Free);
+        let root = if span.first().is_some_and(free) { 6 } else { 0 };
+        let mut out = Self {
+            width,
+            halves: vec![0.0; n * width],
+            weighed: vec![0.0; n * width],
+            root,
+            reach: Vec::with_capacity(n),
+        };
         let mut w = vec![Brought::default(); span.len()];
         let rows = out.halves.chunks_exact_mut(width.max(1)).zip(out.weighed.chunks_exact_mut(width.max(1)));
         for (r, (half, weighed)) in rows.enumerate() {
@@ -70,6 +81,7 @@ impl Halves {
                     Term::Joint(_, j) => x.su += j,
                 }
             }
+            let mut reach = (width, root);
             // Leaves first.
             for ((i, &l), &start) in span.iter().enumerate().zip(&starts).rev() {
                 let (Some(link), Some(x)) = (t.links.get(l), w.get(i).copied().filter(|x| x.reached)) else { continue };
@@ -82,18 +94,20 @@ impl Halves {
                     }
                     continue;
                 }
-                let su = x.su - ut(&dy.s, x.sp);
-                let q = dy.dinv * su;
+                let su = x.su - dy.s_onto(x.sp);
+                let q = dy.d_solve(su);
+                reach = (reach.0.min(start), reach.1.max(start + dy.n));
                 put(half, start, su.to_array().get(..dy.n).unwrap_or(&[]));
                 put(weighed, start, q.to_array().get(..dy.n).unwrap_or(&[]));
                 let Parent::Link(p) = link.parent else { continue };
-                let up = if dy.n == 0 { x.sp } else { x.sp + u_mul(&dy.u, q) };
+                let up = if dy.n == 0 { x.sp } else { x.sp + dy.u_mul(q) };
                 let shift = t.links.get(p).map_or(DVec3::ZERO, |q| dy.at - q.dyn_.at);
                 if let Some(parent) = w.get_mut(place(p)) {
                     parent.sp += up.shift_force(shift);
                     parent.reached = true;
                 }
             }
+            out.reach.push(reach);
         }
         Some(out)
     }
@@ -119,9 +133,19 @@ impl Halves {
 
     /// How fast a unit impulse along row `c` moves row `r` along itself.
     fn entry(&self, r: usize, c: usize) -> f64 {
-        let row = |of: &'_ [f64], k: usize| k * self.width..((k + 1) * self.width).min(of.len());
-        let half = self.halves.get(row(&self.halves, r)).unwrap_or(&[]);
-        dot(half, self.weighed.get(row(&self.weighed, c)).unwrap_or(&[]))
+        let half = self.halves.get(r * self.width..(r + 1) * self.width).unwrap_or(&[]);
+        let weighed = self.weighed.get(c * self.width..(c + 1) * self.width).unwrap_or(&[]);
+        let part = |from: usize, to: usize| match (half.get(from..to), weighed.get(from..to)) {
+            (Some(half), Some(weighed)) => dot(half, weighed),
+            _ => 0.0,
+        };
+        // Both reach the root, and beyond it what their ranges share: two limbs share nothing.
+        let ((a, b), (c, d)) = match (self.reach.get(r), self.reach.get(c)) {
+            (Some(r), Some(c)) => (*r, *c),
+            _ => return 0.0,
+        };
+        let (from, to) = (a.max(c), b.min(d));
+        part(0, self.root) + if from < to { part(from, to) } else { 0.0 }
     }
 }
 

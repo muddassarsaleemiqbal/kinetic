@@ -12,7 +12,7 @@ use kn_articulation::ExternalKind;
 /// The spring's place at the substep's end gives the same force, but only as nearly as the bodies went where the pass took them.
 /// A stop a step meets a hundred times over turns a tenth of a millimetre there into thousands of newtons, and read so it
 /// threw a 2.5 kg block off at 109 m/s that had met it at 10 (decisions §865).
-pub(super) fn spring_force(kind: ExternalKind, at: At, lambda: f64, h: f64, (rate, end): (f64, f64)) -> Option<f64> {
+pub(super) fn spring_force(kind: ExternalKind, at: &At, lambda: f64, h: f64, (rate, end): (f64, f64)) -> Option<f64> {
     let ExternalKind::Compliant { stiffness, damping, least, most, .. } = kind else { return None };
     // What it would have were it solved again from where the pass left its row.
     let stands = pulls_at(kind, at.mean, at.start, end);
@@ -127,7 +127,7 @@ pub(super) fn ringing(stiffness: f64, gives: f64, h: f64) -> f64 {
 /// opposite a row at rest under it keeps: no more than the rate the row had, and a hundredth of a radian or a metre a substep.
 /// Held forces that fling a light arm between two hard springs bend its free motion by a fifth of a radian once, and what
 /// stills the springs' ringing took that for the rate to leave it at: 47 rad/s, with a third of a ton on it (decisions §1469).
-pub(super) fn steady(at: At, h: f64) -> f64 {
+pub(super) fn steady(at: &At, h: f64) -> f64 {
     let bends = at.curve / h;
     let had = at.was - 2.0 * bends;
     let most = had.abs() + BENDS / h;
@@ -159,7 +159,7 @@ fn takes(kind: ExternalKind, gives: f64, h: f64) -> f64 {
 ///
 /// The biased pass moves the positions with half the impulse as before, `F̄` taken linear about the rate `rate` it stands
 /// at; the relaxing pass gives the rest over the path the move took.
-pub(super) fn averaged((k, c): (f64, f64), (least, most): (f64, f64), at: At, h: f64, (v, rate): (f64, f64)) -> Terms {
+pub(super) fn averaged((k, c): (f64, f64), (least, most): (f64, f64), at: &At, h: f64, (v, rate): (f64, f64)) -> Terms {
     if let Some(force) = at.spring {
         let force = kn_math::det::clamp(force, least, most);
         // A spring that pulls and pushes is stilled where it beats far faster than the substep, as one read at its end

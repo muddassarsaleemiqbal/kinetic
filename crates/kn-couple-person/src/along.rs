@@ -92,6 +92,7 @@ impl Person {
         if let Some(w) = self.walk.as_mut() {
             w.next = w.next.map(|p| p.moved(|at| moved.on(at), moved.by.y));
             w.placed = w.placed.map(|p| moved.on_plane(p));
+            w.line = w.line.map(|l| l.moved(|at| moved.on_plane(at)));
         }
         if let Some(l) = self.landing.as_mut() {
             (l.predicted, l.ankle, l.capture) =

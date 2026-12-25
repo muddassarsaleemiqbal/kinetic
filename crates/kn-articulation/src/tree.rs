@@ -285,7 +285,7 @@ impl Default for LinkDynamics {
 }
 
 /// A tree of links.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Tree {
     /// Links in topological order: every parent before its children. Empty when the tree has been dissolved.
     pub links: Vec<Link>,
@@ -340,6 +340,39 @@ pub struct Tree {
     /// The joint stops leaned on through the current free motion (`lean.rs`), empty outside it.
     #[serde(skip)]
     pub leaning: crate::lean::Leaning,
+    /// It laid out for its free motion (`flat.rs`), kept for its answers and its momenta's move until the substep's end. Not saved, and left
+    /// out of its printout: all of it is found again from the rest.
+    #[serde(skip)]
+    pub flat: crate::flat::Laid,
+}
+
+impl core::fmt::Debug for Tree {
+    // As derived, but `flat`.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Tree")
+            .field("links", &self.links)
+            .field("root_w", &self.root_w)
+            .field("root_v", &self.root_v)
+            .field("root_sv", &self.root_sv)
+            .field("root_ia_inv", &self.root_ia_inv)
+            .field("asleep", &self.asleep)
+            .field("still_time", &self.still_time)
+            .field("rest", &self.rest)
+            .field("touched", &self.touched)
+            .field("rest_age", &self.rest_age)
+            .field("poked", &self.poked)
+            .field("root_rk", &self.root_rk)
+            .field("held", &self.held)
+            .field("pending_root", &self.pending_root)
+            .field("pending", &self.pending)
+            .field("path", &self.path)
+            .field("rigid", &self.rigid)
+            .field("stale", &self.stale)
+            .field("closed", &self.closed)
+            .field("start", &self.start)
+            .field("leaning", &self.leaning)
+            .finish()
+    }
 }
 
 /// A force on a link held through a substep's free motion (see `held.rs` in `kn-constraint`): a loop joint's at a

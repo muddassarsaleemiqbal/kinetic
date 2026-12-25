@@ -51,6 +51,7 @@ mod down;
 mod hangs;
 mod high;
 mod lift;
+mod line;
 mod pace;
 mod pitch;
 mod spot;
@@ -158,6 +159,11 @@ pub(crate) struct Walk {
     pub(crate) after_run: bool,
     /// Whether a high step is near ahead ([`high`]).
     lunges: bool,
+    /// The line it keeps, and how far its feet are turned toward it, rad ([`line`]).
+    #[serde(default)]
+    pub(crate) line: Option<line::Line>,
+    #[serde(default)]
+    steers: f64,
 }
 
 impl Walk {
@@ -184,6 +190,8 @@ impl Walk {
             drag: 0.0,
             after_run: false,
             lunges: false,
+            line: None,
+            steers: 0.0,
         }
     }
 }
@@ -224,6 +232,16 @@ impl Person {
     /// the world. Pushes and losses of balance are taken as standing takes them.
     #[must_use]
     pub fn walking_posture(
+        &mut self,
+        world: &kn_physics::World,
+        heading: DVec3,
+        speed: MetersPerSecond,
+        ground: &impl Ground,
+    ) -> Posture {
+        self.at_one_look(world, |person| person.walks(world, heading, speed, ground))
+    }
+
+    fn walks(
         &mut self,
         world: &kn_physics::World,
         heading: DVec3,
@@ -388,7 +406,13 @@ impl Person {
         }
         let (c, _) = self.centre_of_mass(world);
         let down = c.y - ground.height(c.x, c.z) < DOWN * self.layout.centre_of_mass().y;
-        down || (self.trunk(world) * DVec3::Y).y < TIPPED
+        let down = down || (self.trunk(world) * DVec3::Y).y < TIPPED;
+        if down {
+            // Whatever their capture point says: one who had tipped over beside their own feet in shallow water stood on for the machine
+            // until they drowned (§1502).
+            self.fall.goes_down();
+        }
+        down
     }
 
     /// The speed walked up a slope, of `speed` asked for: no faster than the legs lift the body, [`LIFTS`].
@@ -442,6 +466,11 @@ impl Person {
         else {
             return;
         };
+        let on = st + heading * LEAST_RUN;
+        let rises = (ground.height(on.x, on.z) - ground.height(st.x, st.z)) / LEAST_RUN;
+        walk.keep_line(self.centre_of_mass(world).0, heading, self.is_turning());
+        walk.steer((st + free) * 0.5, rises, self.crouch.low > 0.0);
+        let heading = walk.steered(heading);
         // The left foot steps out to the left of the right, and the right to the right of the left.
         let across = DVec3::Y.cross(heading);
         let out = if side == 0 { 1.0 } else { -1.0 };
@@ -637,6 +666,7 @@ impl Person {
         stance: &Stance,
     ) -> Option<(DVec3, DVec3)> {
         let walk = self.walk?;
+        let heading = walk.steered(heading);
         let cadence = walk.cadence.swing.value();
         let (path, left, rest) = match (sw.plan, sw.phase) {
             (Some(plan), p) if p != crate::step::Phase::Shift => {

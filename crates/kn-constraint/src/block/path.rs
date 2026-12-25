@@ -72,7 +72,8 @@ impl Part<'_> {
         let own: Vec<usize> = places.iter().filter_map(|&k| members.get(k)).copied().collect();
         let mut a = vec![0.0; own.len() * own.len()];
         let on = self.trees.get(tree).filter(|_| self.trees.slot(tree).is_some());
-        let span = on.map(|t| assemble(t, tree, rows, (&own, 0), &mut a));
+        let sides = |k: usize| own.get(k).and_then(|&r| rows.get(r)).map(|r| &r.sides);
+        let span = on.map(|t| assemble(t, tree, sides, (own.len(), 0), &mut a));
         (TreePart { places, a }, span)
     }
 
@@ -151,11 +152,12 @@ impl Part<'_> {
                 }
             }
         } else {
+            let sides = |k: usize| members.get(k).and_then(|&r| rows.get(r)).map(|r| &r.sides);
             for tree in trees {
                 if self.trees.slot(tree).is_some()
                     && let Some(t) = self.trees.get(tree)
                 {
-                    spans.push((tree, assemble(t, tree, rows, (&members, 0), &mut a)));
+                    spans.push((tree, assemble(t, tree, sides, (n, 0), &mut a)));
                 }
             }
         }
@@ -190,7 +192,7 @@ impl Part<'_> {
         let mut own = [0.0];
         for tree in row_trees(row).into_iter().flatten().filter(|&t| self.trees.slot(t).is_some()) {
             if let Some(t) = self.trees.get(tree) {
-                let _ = assemble(t, tree, core::slice::from_ref(row), (&[0], 0), &mut own);
+                let _ = assemble(t, tree, |_| Some(&row.sides), (1, 0), &mut own);
             }
         }
         let [own] = own;
@@ -206,44 +208,11 @@ impl Part<'_> {
             members.iter().filter_map(|&r| rows.get(r)).flat_map(|r| row_trees(r).into_iter().flatten()).collect();
         trees.sort_unstable();
         trees.dedup();
-        let span = |tree| Some((tree, paths(self.trees.get(tree)?, tree, rows, &members)));
+        let sides = || members.iter().filter_map(|&r| rows.get(r)).map(|r| &r.sides);
+        let span = |tree| Some((tree, paths(self.trees.get(tree)?, tree, sides())));
         let spans = trees.into_iter().filter(|&t| self.trees.slot(t).is_some()).filter_map(span).collect();
         let reduced = Reduced::new(rows, &members, &a, &free);
         Block { rows: members, a, free, reduced, spans, ..Block::default() }
-    }
-
-    /// The contact rows of `rows` from `first` on as a block, and what a unit impulse along each gives each row of `beside`, a
-    /// contact at a time. With `between`, what each row of `beside` gives the others too.
-    pub(crate) fn contacts_beside(
-        &self,
-        rows: &[Row],
-        first: usize,
-        (beside, between): (&[usize], bool),
-    ) -> (Block, Vec<f64>, Vec<f64>) {
-        let members: Vec<usize> = beside.iter().copied().chain(first..rows.len()).collect();
-        let (from, n) = (beside.len(), members.len());
-        let walked = if between { 0 } else { from };
-        let mut a = vec![0.0; n * n];
-        let mut trees: Vec<usize> = members
-            .iter()
-            .skip(walked)
-            .filter_map(|&r| rows.get(r))
-            .flat_map(|r| row_trees(r).into_iter().flatten())
-            .collect();
-        trees.sort_unstable();
-        trees.dedup();
-        let mut spans = Vec::new();
-        for tree in trees.into_iter().filter(|&tree| self.trees.slot(tree).is_some()) {
-            if let Some(t) = self.trees.get(tree) {
-                spans.push((tree, assemble(t, tree, rows, (&members, walked), &mut a)));
-            }
-        }
-        let entry = |r: usize, c: usize| super::at(&a, n, r, c);
-        let across = (from..n).flat_map(|c| (0..from).map(move |r| (r, c))).map(|(r, c)| entry(r, c)).collect();
-        let own = (from..n).flat_map(|r| (from..n).map(move |c| (r, c))).map(|(r, c)| entry(r, c)).collect();
-        let among = if between { from } else { 0 };
-        let between = (0..among).flat_map(|r| (0..among).map(move |c| (r, c))).map(|(r, c)| entry(r, c)).collect();
-        (Block { rows: (first..rows.len()).collect(), a: own, spans, ..Block::default() }, across, between)
     }
 
     /// Every row's velocity in a block, read in one outward pass over the block's paths of the pending impulses, as
@@ -341,11 +310,16 @@ fn entries_at<'a>(r: usize, parts: impl Iterator<Item = &'a TreePart>) -> super:
     out
 }
 
-/// Tree `tree`'s part of a block's `A` (rows `members`, the columns from `from` on) added into `a`, and the block's paths
-/// on it: the links on its rows' paths to the root, by index.
-fn assemble(t: &Tree, tree: usize, rows: &[Row], (members, from): (&[usize], usize), a: &mut [f64]) -> Vec<usize> {
-    let n = members.len();
-    let span = paths(t, tree, rows, members);
+/// Tree `tree`'s part of a block's `A` (`n` rows, each by its `sides`, the columns from `from` on) added into `a`, and the
+/// block's paths on it: the links on its rows' paths to the root, by index.
+pub(super) fn assemble<'s>(
+    t: &Tree,
+    tree: usize,
+    sides: impl Fn(usize) -> Option<&'s [Side; 3]>,
+    (n, from): (usize, usize),
+    a: &mut [f64],
+) -> Vec<usize> {
+    let span = paths(t, tree, (0..n).filter_map(&sides));
     let mut map = vec![usize::MAX; t.links.len()];
     for (i, &l) in span.iter().enumerate() {
         if let Some(m) = map.get_mut(l) {
@@ -356,8 +330,8 @@ fn assemble(t: &Tree, tree: usize, rows: &[Row], (members, from): (&[usize], usi
     let mut terms = Vec::with_capacity(2 * n);
     let mut ends = Vec::with_capacity(n + 1);
     ends.push(0);
-    for row in members.iter().filter_map(|&r| rows.get(r)) {
-        for side in &row.sides {
+    for row in 0..n {
+        for side in sides(row).into_iter().flatten() {
             match *side {
                 Side::Body { tree: tt, link, j, .. } if tt == tree => terms.push(Term::Body(place(link), j)),
                 Side::Dof { tree: tt, link, j } if tt == tree => terms.push(Term::Joint(place(link), j)),
@@ -414,11 +388,11 @@ fn assemble(t: &Tree, tree: usize, rows: &[Row], (members, from): (&[usize], usi
 }
 
 /// The links on the paths to the root of the rows' links on `tree`, by index.
-fn paths(t: &Tree, tree: usize, rows: &[Row], members: &[usize]) -> Vec<usize> {
+fn paths<'s>(t: &Tree, tree: usize, rows: impl Iterator<Item = &'s [Side; 3]>) -> Vec<usize> {
     let mut seen = vec![false; t.links.len()];
     let mut span = Vec::new();
-    for row in members.iter().filter_map(|&r| rows.get(r)) {
-        for side in &row.sides {
+    for sides in rows {
+        for side in sides {
             let (Side::Dof { tree: tt, link, .. } | Side::Body { tree: tt, link, .. }) = *side else { continue };
             if tt != tree {
                 continue;

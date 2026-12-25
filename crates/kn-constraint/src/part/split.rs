@@ -44,6 +44,8 @@ pub(crate) struct Islands {
     /// Whether an external row says of itself what the world must know before the substep is over: one along a line, whose way it
     /// keeps, or a tread's, which slides with its partner's.
     pub(crate) told: bool,
+    /// Each part's trees that answer with their springs this substep.
+    pub(crate) sprung: Vec<Vec<crate::springs::Sprung>>,
     /// The trees' sets (kept for its storage).
     root: kn_math::UnionFind,
 }
@@ -94,7 +96,7 @@ impl Scene<'_> {
         out.clear();
         let wakes = |t: u32| usize::try_from(t).ok().and_then(|t| awake.get(t)).copied().unwrap_or(false);
         match member {
-            Member::Joint(_, tree) => out.extend(Some(tree).filter(|&t| wakes(t))),
+            Member::Joints(.., tree) => out.extend(Some(tree).filter(|&t| wakes(t))),
             Member::Loop(ji) => {
                 if let Some(j) = self.joints.get(ji) {
                     out.extend(self.awake_tree(j.parent));
@@ -116,7 +118,7 @@ impl Scene<'_> {
                     out.extend(self.awake_tree(n.body));
                 }
             }
-            Member::External(ei) => {
+            Member::Externals(ei, _) => {
                 out.extend(self.lone.roster.sides.get(ei).into_iter().flatten().copied().filter(|&t| wakes(t)));
             }
             Member::Pair(pi) => {
@@ -132,11 +134,19 @@ impl Scene<'_> {
     fn members(&self) -> Vec<Member> {
         let mut out = Vec::new();
         let roster = &self.lone.roster;
-        out.extend(roster.in_trees.iter().map(|&(ji, tree)| Member::Joint(ji, tree)));
+        let mut from = 0;
+        for run in roster.in_trees.chunk_by(|a, b| a.1 == b.1) {
+            out.extend(run.first().map(|&(_, tree)| Member::Joints(from, from + run.len(), tree)));
+            from += run.len();
+        }
         out.extend(roster.loops.iter().copied().map(Member::Loop));
         out.extend((0..self.couplings.len()).map(Member::Coupling));
         out.extend(self.lone.general_ropes.iter().copied().map(Member::Rope));
-        out.extend((0..self.externals.len()).map(Member::External));
+        from = 0;
+        for run in roster.sides.chunk_by(|a, b| a == b) {
+            out.push(Member::Externals(from, from + run.len()));
+            from += run.len();
+        }
         out.extend(self.lone.general.iter().map(|&pi| Member::Pair(pi)));
         out
     }
@@ -214,12 +224,15 @@ impl Scene<'_> {
                 .unwrap_or(still);
             let Some(list) = islands.parts.get_mut(part) else { continue };
             match m {
-                Member::Joint(ji, _) if part != still => list.joints.push(ji),
-                Member::Joint(..) => {}
+                Member::Joints(from, to, _) if part != still => {
+                    let run = self.lone.roster.in_trees.get(from..to).unwrap_or(&[]);
+                    list.joints.extend(run.iter().map(|&(ji, _)| ji));
+                }
+                Member::Joints(..) => {}
                 Member::Loop(ji) => list.loops.push(ji),
                 Member::Coupling(ci) => list.couplings.push(ci),
                 Member::Rope(ri) => list.ropes.push(ri),
-                Member::External(ei) => list.externals.push(ei),
+                Member::Externals(from, to) => list.externals.extend(from..to),
                 Member::Pair(pi) => list.pairs.push(pi),
             }
         }
@@ -228,6 +241,8 @@ impl Scene<'_> {
         islands.rows.resize_with(still + 1, Vec::new);
         islands.blocks.truncate(still + 1);
         islands.blocks.resize_with(still + 1, Vec::new);
+        islands.sprung.truncate(still + 1);
+        islands.sprung.resize_with(still + 1, Vec::new);
         self.lone.islands = islands;
     }
 
@@ -284,20 +299,29 @@ impl Scene<'_> {
                 shared_trees,
                 trees: Trees { place, me: u32::try_from(p).unwrap_or(NO_PART), mine, others },
                 chain: crate::solve::Chain::default(),
+                sprung: Vec::new(),
             })
             .collect();
-        let kept = islands.rows.iter_mut().zip(&mut islands.blocks);
-        crate::home::at_home(parts.into_iter().zip(kept), |(mut part, (rows, blocks))| f(&mut part, rows, blocks))
+        let kept = islands.rows.iter_mut().zip(&mut islands.blocks).zip(&mut islands.sprung);
+        crate::home::at_home(parts.into_iter().zip(kept), |(mut part, ((rows, blocks), sprung))| {
+            part.sprung = core::mem::take(sprung);
+            let out = f(&mut part, rows, blocks);
+            *sprung = core::mem::take(&mut part.sprung);
+            out
+        })
     }
 }
 
-/// One member of the general solver.
+/// One member of the general solver, or a run of them on the same trees: a person's fifteen joints and thirty-seven muscles are one
+/// look each.
 #[derive(Clone, Copy, Debug)]
 enum Member {
-    Joint(usize, u32),
+    /// The joints from one place in [`Roster::in_trees`](crate::roster::Roster) to another, and their tree.
+    Joints(usize, usize, u32),
     Loop(usize),
     Coupling(usize),
     Rope(usize),
-    External(usize),
+    /// The external rows from one to another.
+    Externals(usize, usize),
     Pair(usize),
 }

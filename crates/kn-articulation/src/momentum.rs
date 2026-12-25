@@ -70,18 +70,38 @@
 use kn_body::{Pose, Sv};
 use kn_math::{DVec3, det};
 
+use super::flat::Flat;
 use super::response::Source;
+use super::rk4::Smooth;
 use super::{Link, Parent, Tree};
 use crate::joint::JointKind;
 
 impl Tree {
     /// Sets the rates and the free root's velocity to keep the links' momenta, read from their velocities as the
     /// constraint solver left them, through the move to the current configuration.
-    pub fn keep_momenta(&mut self, statics: &[Pose], g: DVec3, h: f64) {
+    ///
+    /// How it is `smooth` says how far the solve is refined: to the last bit, or, for a body its muscles hold up, until what is left is
+    /// [`ENOUGH`] of what the move changed.
+    pub fn keep_momenta(&mut self, statics: &[Pose], g: DVec3, h: f64, smooth: Smooth) {
         // A shaft in the world's bearings has its momentum by its rate alone, at any angle: kept already.
         if self.is_lone() || self.links.is_empty() || self.only_spins() {
             return;
         }
+        let (momenta, held) = self.momenta_kept(g, h);
+        // The articulated inertias of the new configuration with those armatures and nothing else: with no step
+        // the dampers and drives add no implicit armature (`h c`), which would take their damping out of the motion
+        // again. Its pass also reads the links' velocities there at the rates as they stand.
+        let enough = if smooth == Smooth::Held { ENOUGH } else { 0.0 };
+        if let Some(flat) = Flat::again(self, statics, g, h) {
+            // A body that its muscles hold up takes its next step's length without this one's last accelerations (`rk4.rs`, `step_length`).
+            self.settle_flat(flat, (&momenta, &held), enough, smooth == Smooth::Free);
+        } else if self.articulated_body_with(statics, g, (0.0, h), Some(0.0)) {
+            self.move_to(&momenta, &held, enough);
+        }
+    }
+
+    /// The links' momenta to be kept through the move, each about its link's centre, and each joint's armature with the rates it is held at.
+    pub(crate) fn momenta_kept(&mut self, g: DVec3, h: f64) -> (Vec<Sv>, Vec<(f64, DVec3)>) {
         let mut momenta: Vec<Sv> = self
             .links
             .iter()
@@ -116,14 +136,7 @@ impl Tree {
                 (spring + l.dyn_.geometric, carried(l))
             })
             .collect();
-        // The articulated inertias of the new configuration with those armatures and nothing else: with no step
-        // the dampers and drives add no implicit armature (`h c`), which would take their damping out of the motion
-        // again (its bias terms are not used). Its pass also reads the links' velocities there at the rates as they
-        // stand.
-        if !self.articulated_body_with(statics, g, (0.0, h), Some(0.0)) {
-            return;
-        }
-        self.move_to(&momenta, &held);
+        (momenta, held)
     }
 
     /// Moves its rates and free root's velocity, from where they stand, to the motion its joints allow closest, in its
@@ -139,7 +152,7 @@ impl Tree {
         // The geometric stiffness's armature goes on turning as it did (`stiff.rs`): with the springs' step next to nothing, theirs is not in it.
         let held: Vec<(f64, DVec3)> = self.links.iter().map(|l| (l.dyn_.geometric, l.qd)).collect();
         if self.articulated_body_with(statics, DVec3::ZERO, (0.0, f64::MIN_POSITIVE), Some(0.0)) {
-            self.move_to(p, &held);
+            self.move_to(p, &held, 0.0);
         }
     }
 
@@ -159,8 +172,10 @@ impl Tree {
     /// `held` gives each joint's armature `A` and its rates `q̇₀` before the move, or is empty: the solve is then of
     /// `(M + A) q̇ = Jᵀ p + A q̇₀`, the momenta held in the mass the free motion moved them with, each spring's share
     /// of its joint's rate kept.
-    pub(super) fn move_to(&mut self, p: &[Sv], held: &[(f64, DVec3)]) {
-        let mut last = f64::INFINITY;
+    ///
+    /// It is refined until what is left is `enough` of what there was, or as far as rounding lets it.
+    pub(super) fn move_to(&mut self, p: &[Sv], held: &[(f64, DVec3)], enough: f64) {
+        let (mut last, mut first) = (f64::INFINITY, f64::INFINITY);
         // The rates before the last solve: the joints', the free root's, and the bushings' slides' in link order.
         let mut kept: (Vec<DVec3>, Sv, Vec<DVec3>) = (Vec::new(), Sv::ZERO, Vec::new());
         // Each solve is checked by the next pass's residual, the last one too (the round 21 review, nit: the last
@@ -185,7 +200,10 @@ impl Tree {
                 self.refresh_velocities();
                 return;
             }
-            if left == 0.0 || left > 0.5 * last || solve > REFINE {
+            if solve == 0 {
+                first = left;
+            }
+            if left == 0.0 || left > 0.5 * last || solve > REFINE || left <= enough * first && solve > 0 {
                 return;
             }
             last = left;
@@ -263,7 +281,10 @@ impl Tree {
 
 /// The most solves of the momenta's refinement after its first (`Tree::move_to`); it stops sooner once what is left no
 /// longer halves, two or three in all for a tree of any conditioning the engine allows.
-const REFINE: usize = 7;
+pub(crate) const REFINE: usize = 7;
+
+/// What a body held up by its muscles is refined to, of what its move changed: the first solve leaves its rounding, some 1e-13.
+const ENOUGH: f64 = 1e-9;
 
 impl Link {
     /// Its momentum about its centre of mass, as it moves now, in world axes: `(I ω, m v)`.

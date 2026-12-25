@@ -124,7 +124,7 @@ impl Person {
     /// `lunge` with the foot that steps up, `t` s on its way, brought to where the body is going rather than where it was as
     /// the foot left the ground: pushed up square to a slope the body goes down it meanwhile, and would hang behind the foot or tip over its side.
     pub(crate) fn placed_to_catch(&self, world: &World, lunge: Lunge, heading: DVec3, t: f64) -> Lunge {
-        let k = lunge.kind.tuning();
+        let k = self.tuned(lunge.kind);
         let Some(path) = lunge.path.filter(|_| lunge.kind.goes_by_the_ground() && t < FOLLOWS * k.swing) else {
             return lunge;
         };

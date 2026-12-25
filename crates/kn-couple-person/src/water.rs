@@ -116,8 +116,15 @@ impl Person {
         let lift: f64 = self.lifted(world).iter().sum();
         if mass > 0.0 { det::max(G - lift / mass, LEAST_GRAVITY * G) } else { G }
     }
+
+    /// Whether the water takes so much of their weight that they stand and step as in water.
+    pub(crate) fn is_buoyed(&self, world: &World) -> bool {
+        self.gravity(world) < BUOYED * G
+    }
 }
 
+/// The gravity left from which they stand and step as in water, over the whole (tried, §962).
+const BUOYED: f64 = 0.95;
 /// The gravity left under which water carries the body, over the whole (estimate, §962).
 pub(crate) const AFLOAT: f64 = 0.5;
 /// The least gravity counted on by one the water all but carries, over the whole (estimate, §960).

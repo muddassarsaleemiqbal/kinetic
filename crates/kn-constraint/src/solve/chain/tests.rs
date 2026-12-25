@@ -139,7 +139,7 @@ fn rows_on_their_own_matrix_read_what_the_tree_would() {
     let mut tree = machine();
     let mut reference = tree.clone();
     let pushes = [(2, 0.3, 12.0), (3, -0.1, 30.0), (1, 0.4, -9.0), (0, 0.0, 5.0), (2, -0.6, 3.0)];
-    let rows = pushes.map(|(link, turn, push)| Row {
+    let mut rows = pushes.map(|(link, turn, push)| Row {
         sides: [
             Side::Body {
                 body: link,
@@ -162,7 +162,7 @@ fn rows_on_their_own_matrix_read_what_the_tree_would() {
     {
         let place = [(0_u32, 0_u32)];
         let mut part = part(&place, &mut tree);
-        let mut near = part.near(&rows, (0, &[]), (Soft::RIGID, false), None).unwrap();
+        let mut near = part.near(&mut rows, (0, &[], &[]), (Soft::RIGID, false), None).unwrap();
         let _ = part.read_near(&rows, &mut near);
         for (i, row) in rows.iter().enumerate() {
             let Side::Body { link, j, .. } = row.sides[0] else { unreachable!() };
@@ -198,6 +198,7 @@ fn part<'a>(place: &'a [(u32, u32)], tree: &'a mut Tree) -> Part<'a> {
         shared_trees: &[],
         trees: Trees::only(place, vec![(0, tree)]),
         chain: Chain::default(),
+        sprung: Vec::new(),
     }
 }
 

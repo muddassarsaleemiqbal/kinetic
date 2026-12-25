@@ -9,6 +9,7 @@ use kn_math::{DMat3, DQuat, DVec3};
 use kn_units::{NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, NewtonSecondsPerMeter, NewtonsPerMeter};
 
 use crate::joint::Compliance;
+use crate::rk4::Smooth;
 use crate::{Held, JointDesc, JointKind, JointPos, Link, LinkDynamics, Parent, Stage, Tree};
 
 const H: f64 = 1.0 / 240.0;
@@ -128,9 +129,9 @@ fn a_branch_step_is_the_serial_step_bit_for_bit() {
     let mut serial = branched.clone();
     for step in 0..24 {
         let before = taken();
-        assert!(branched.integrate_free_with(&[], G, H, true));
+        assert!(branched.integrate_free_with(&[], G, H, (true, Smooth::Free)));
         assert_eq!(taken(), before + 1, "step {step} ran serially");
-        assert!(serial.integrate_free_with(&[], G, H, false));
+        assert!(serial.integrate_free_with(&[], G, H, (false, Smooth::Free)));
         assert_same(&branched, &serial);
         // The constraint solver's move, with no impulses: the joints and root stay where the free motion left them.
         branched.integrate_positions(&[], H);
@@ -144,8 +145,8 @@ fn a_branch_step_runs_the_same_on_one_thread() {
     let mut one = crane();
     let mut many = one.clone();
     for _ in 0..6 {
-        assert!(pool.install(|| one.integrate_free_with(&[], G, H, true)));
-        assert!(many.integrate_free_with(&[], G, H, true));
+        assert!(pool.install(|| one.integrate_free_with(&[], G, H, (true, Smooth::Free))));
+        assert!(many.integrate_free_with(&[], G, H, (true, Smooth::Free)));
         assert_same(&one, &many);
         one.integrate_positions(&[], H);
         many.integrate_positions(&[], H);
@@ -158,8 +159,8 @@ fn a_step_whose_rates_end_infinite_fails_as_the_serial_step_does() {
     branched.links[400].force = DVec3::new(f64::INFINITY, 0.0, 0.0);
     let mut serial = branched.clone();
     let before = taken();
-    assert!(!branched.integrate_free_with(&[], G, H, true));
-    assert!(!serial.integrate_free_with(&[], G, H, false));
+    assert!(!branched.integrate_free_with(&[], G, H, (true, Smooth::Free)));
+    assert!(!serial.integrate_free_with(&[], G, H, (false, Smooth::Free)));
     assert_eq!(taken(), before);
     assert_same(&branched, &serial);
 }
@@ -170,8 +171,8 @@ fn a_step_with_a_singular_root_inertia_fails_as_the_serial_step_does() {
     branched.links[300].mass = f64::NAN;
     let mut serial = branched.clone();
     let before = taken();
-    assert!(!branched.integrate_free_with(&[], G, H, true));
-    assert!(!serial.integrate_free_with(&[], G, H, false));
+    assert!(!branched.integrate_free_with(&[], G, H, (true, Smooth::Free)));
+    assert!(!serial.integrate_free_with(&[], G, H, (false, Smooth::Free)));
     assert_eq!(taken(), before);
     assert_same(&branched, &serial);
 }

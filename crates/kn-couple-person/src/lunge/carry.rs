@@ -15,6 +15,8 @@ const LEAST_WAY: f64 = 0.05;
 /// How far short of straight the rear leg is held, how short the leg must run and how far the heel must have risen for
 /// the foot to stand on its toes, m and rad (estimates, §539).
 const NEARLY_STRAIGHT: f64 = 0.005;
+/// The same for a standing step, whose rear foot stays flat (tried, §1364: 0.005, 0.01 and 0.02 alike).
+const REACHES: f64 = 0.01;
 const RUNS_OUT: f64 = 0.01;
 const RISEN: f64 = 0.08;
 /// The farthest the hips are asked from where they stand, m (estimate, §539).
@@ -67,7 +69,7 @@ impl Person {
     /// Moves the reference and the lean on by a step of the world: the centre of mass's height standing up, world, and
     /// the reference's acceleration.
     fn reference(&self, world: &World, lunge: &mut Lunge, heading: DVec3, (fa, ra): (DVec3, DVec3)) -> (f64, DVec3) {
-        let k = lunge.kind.tuning();
+        let k = self.tuned(lunge.kind);
         let dt = world.settings().step.value();
         let stance = Stance::of(&self.layout);
         let across = DVec3::Y.cross(heading);
@@ -93,6 +95,8 @@ impl Person {
                 let share = det::clamp((way - begins) / det::max(ends - begins, LEAST_WAY), 0.0, 1.0);
                 lunge.from.y + (top - lunge.from.y) * share
             }
+            // A standing step's hips no higher than the rear leg reaches (§1364).
+            Phase::Both => det::min(top, self.reached_height(world, lunge, ra)),
             _ => top,
         };
         let mut a = (goal - flat(lunge.at)) * k.along * k.along - flat(lunge.going) * 2.0 * k.along;
@@ -108,6 +112,17 @@ impl Person {
         };
         lunge.lean += det::clamp(lean - lunge.lean, -rate * dt, rate * dt);
         (top, a)
+    }
+
+    /// The greatest height of `lunge`'s reference from which its rear leg still reaches its ankle, at `ra`.
+    fn reached_height(&self, world: &World, lunge: &Lunge, ra: DVec3) -> f64 {
+        let rear = Leg::of(1 - lunge.front);
+        let (c, _) = self.centre_of_mass(world);
+        let hip = self.anchor(world, rear.hip).unwrap_or(c) + lunge.at - c;
+        let (thigh, shank) = self.leg_lengths(rear).unwrap_or_default();
+        let longest = thigh + shank - REACHES;
+        let reach = det::sqrt(det::max(longest * longest - flat(hip - ra).length_squared(), 0.0));
+        lunge.at.y - (hip.y - ra.y - reach)
     }
 }
 

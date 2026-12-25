@@ -300,3 +300,44 @@ fn a_spring_on_a_light_branch_leaves_its_tree_at_rest() {
     let moment: DVec3 = at.zip(&forces).map(|(p, &f)| (p - centre).cross(DVec3::Y * f)).sum();
     assert!(moment.x.abs() < 1e-6 * weight && moment.z.abs() < 1e-6 * weight, "moment {moment} N m about the centre");
 }
+
+/// A 100 kg trunk that nothing holds turns with two 20 kg arms out to its sides, each on a stop of its own: every push of one
+/// stop moves the trunk and so the other's arm, and no contact stands beside them to take turns with. At every step of a second the
+/// split's answer is the exact one's within 1e-6 m/s (decisions §1384; solved once each the two stood 0.22 m/s apart).
+#[test]
+fn light_branches_that_nothing_touches_agree() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, branch_blocks: false, ..Settings::default() });
+    let block = |kg: f64, size: DVec3| Material {
+        density: kn_units::KilogramsPerCubicMeter::new(kg / (size.x * size.y * size.z)),
+        ..Material::STEEL
+    };
+    let mut add = |kg: f64, size: DVec3, x: f64| {
+        w.add_body(&BodyDesc::dynamic(Shape::cuboid(size), block(kg, size), Pose::at(DVec3::X * x))).unwrap()
+    };
+    let bodies = [
+        add(100.0, DVec3::new(0.4, 0.6, 0.3), 0.0),
+        add(20.0, DVec3::new(0.8, 0.1, 0.1), 0.65),
+        add(20.0, DVec3::new(0.8, 0.1, 0.1), -0.65),
+    ];
+    let [trunk, arms @ ..] = bodies;
+    let limits = Some([-0.02, 0.02].map(kn_units::Radians::new));
+    for (arm, x) in arms.into_iter().zip([0.25, -0.25]) {
+        let d = joint_here(&w, JointKind::Hinge { limits }, trunk, arm, DVec3::X * x, DVec3::Z);
+        w.add_joint(trunk, arm, &d).unwrap();
+    }
+    let mut apart = 0.0_f64;
+    for step in 0..240 {
+        // Pushed to and fro, unevenly.
+        let push = if step % 60 < 30 { 400.0 } else { -400.0 };
+        w.apply_force(arms[0], DVec3::Y * push, DVec3::X);
+        let mut split = w.clone();
+        split.settings.branch_blocks = true;
+        w.step();
+        split.step();
+        for &b in &bodies {
+            apart = apart.max((w.velocity(b).unwrap().0 - split.velocity(b).unwrap().0).length());
+        }
+    }
+
+    assert!(apart < 1e-6, "the split's answer stands {apart} m/s from the exact one");
+}

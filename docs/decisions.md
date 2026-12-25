@@ -32072,7 +32072,7 @@ old one came to in twelve, and people's balance was fitted to the difference, wh
 
 **What changes.** Every scene with a machine standing on something has new hashes, and people's to the last bits. Row solves in the scene of all systems fell from 505 to 86 thousand a frame while people were in it too.
 
-**Left.** To fit people's balance to the exact answer, and drop the exception (`has_strength` in `solve/near.rs`).
+**Left.** To fit people's balance to the exact answer, and drop the exception (done, §1500).
 
 **Checked.** The load on its boom's beam is pushed out, step by step, and is a test. Rows on their own matrix read what the tree would, and that is one too.
 
@@ -35110,6 +35110,155 @@ to the bit in 36 scenes.
 **A trap, for whoever measures threads:** glibc's allocator made the passes 35 % slower on several threads through its locks. The
 shipped binary uses mimalloc (§1375); an example or test does not, unless it says so.
 
+## §1370 A person's muscles are in their body's own equations, and what bears on the ground is solved at once (2026-12-25, speed, idea 25 of docs/research/open-engines-2026-12.md)
+
+**Where it stood.** A standing person is some thirty compliant rows (§345), three on a ball joint and one on a hinge, a handful of stops, and
+up to twenty-four contact points under two boots. The rows made a joint block of thirty-five, with its matrix, its factorisation and its
+active set, and the block and the contacts were solved in turns, each against the other's last answer (§1355): the two press on one
+another through the same legs, so the turns came together slowly, and were cut off 2 to 10 cm/s from their answer.
+
+**The muscles.** A spring and damper on a joint's own coordinates whose impulse is a line in the rate the solve leaves,
+`λ = −S (b + j · q̇)`, is no unknown: it is a term `S j jᵀ` beside the joint's inertia, as the joint's own damper is, and the tree with those
+terms in it answers every other impulse with the muscles' answers in its velocities (`kn-articulation/src/sprung.rs`). A muscle at its
+strength is a known push. Which are which is taken from the last step, and the pass is taken again where one is found past its
+strength or asking for less than it (`kn-constraint/src/solve/sprung.rs`; 1.06 turns a pass, standing). The springs are kept as one
+line of numbers each beside the tree they are on (`springs.rs`), and not as rows.
+
+**The ground.** Beside such a tree nothing is left but the contacts and the stops that are met. Twelve points of two soles are
+thirty-six rows but only twelve numbers can be said to a body through two feet, so the active set (which points bear, which stick, which
+slide) is solved on those (`solve/near/onto.rs`): `(Ŵ⁻¹ + K) u = −Σ s c v`, `Ŵ` what the feet's own six unit impulses give them
+(`block/contacts/feet.rs`, walked in to the root six at a time), `K` the bearing rows' compliances. A set is the answer when no bearing row
+pulls, none left out closes, every sticking point is inside its cone and every sliding one slides against its friction
+(`solve/near/stand.rs`); standing and walking it is met in 1.3 solves a pass. Where no set is met in a few, the rows are swept as before.
+
+**What goes the old way**: people pressed together in one island of more than 96 contact rows; a joint row that is anything but a
+stop, a grip or a spring the substep can follow; trees with a bushing's slide or a link damped on its own.
+
+**The balance had been fitted to the turns' error** (§1355 said so): fifteen of the people's tests fell with the exact answer. It is fitted to
+the exact one now (§1500 to §1503), and `has_strength`, which kept people on the turns, is gone.
+
+## §1382 A tree's joints are stepped on a copy laid out for it (2026-12-25, speed, everything jointed that a machine's own solver does not hold)
+
+**Where a person's step stood.** With their muscles in the tree's own equations (§1370) a person's step was 935,000 instructions, and
+the free motion, the inertias at its end, the momenta moved to it and the answers to impulses were 330,000 of them. The equations
+are few: what they cost was how a link is kept. It is a kilobyte that contacts, scenes and saves read too, its inertia is about its
+centre and its joint somewhere else, and each pass found the joint's frame from its parent's pose again and moved six by six symmetric
+matrices there and back.
+
+**What is done.** `kn-articulation/src/flat.rs` lays the tree out for the substep: a link is what its joint hangs on, how it turns, and
+its motion, forces and inertia about the point of its own joint (the choice that makes a joint's subspace constant numbers there:
+Featherstone, *Rigid Body Dynamics Algorithms*, 2008, sections 5.3 and 7.2, who keeps a link's coordinates at its joint for the
+same reason). A ball then takes the angular block away whole, so what a free one passes on is a symmetric three by three and no more
+(`flat/inertia.rs`); a hinge takes one column. One loop outward finds poses, velocities, inertias and biases together where four did. The
+same layout moves the momenta (`flat/momenta.rs`), answers with the springs in it (`flat/sprung.rs`) and gives `Ω`, and with it each
+joint's own answer (`flat/omega.rs`). It is laid once and kept with the tree, never saved, and told when what it was made from changes.
+
+**What goes the old way**: a bushing that slides, a joint that leans on its stop within the step, a link damped on its own or with a
+fluid's added inertia, a wheel that only spins, and trees of 512 links and more, whose branches run side by side.
+
+**The same answers** as the passes it stands in for to 1e-11 of their size, by test, over random trees of every joint kind: motion,
+momenta, transmitted forces, answers, `Ω`. Not to the bit, so every scene with such a tree has a new hash.
+
+**Two stages where four say the same.** A tree held by its muscles moves so smoothly within a substep that the midpoint rule's two
+stages, a third order's error `h² ω Δa / 3` away from the four of Runge and Kutta's, are within 4 µm/s of them; `ω` is the fastest link's
+turning and `Δa` what a joint's acceleration changed by between the first stage and the second, both known by then, so the two more
+are taken only where that bound is passed (`rk4.rs`, `HELD`; a test holds the bound against four stages).
+
+## §1384 Joint blocks that share a tree take turns until they agree (2026-12-25, accuracy)
+
+**What was wrong.** The rows on a tree's light branches are solved in blocks of their own, one after another, each from what the
+ones before it left (§22). Where contacts stood on the tree too, blocks and contacts took turns until all agreed; where none did,
+each block was solved once a pass, and the first was left with all that the others moved. Two arms of 20 kg on
+stops, on a trunk of 100 kg that floats, stood 0.22 m/s from the answer of the whole tree in one block; a person in water, whose joints fall in
+three blocks, was left 3.3 rad/s out at a hip in the second step, and a body that is the same left and right came out lopsided.
+
+**Now** such blocks are solved again until none of their rows changes by more than a micrometre a second, at most 32 times
+(`Part::agree`). Each turn leaves about the branches' share of their tree's mass of the error before it; the two arms took some 13 and stand
+within 1e-7 m/s of the whole answer, which is a test.
+
+## §1386 What a step still asked of everything, asked once or of few (2026-12-25, speed, the people's scenes)
+
+With a hundred people's own work halved (§1370, §1382) and shared out (§1383), a tenth of the site's step was in small parts one thread did.
+
+- **The broad phase leaves out the pairs of one group** as it finds them, not after: a person's sixteen parts stand in each other's boxes,
+  and some hundred such pairs a person were found, sorted, merged and thrown away at every step (`kn-contact` `broad.rs`). A body put into a group
+  counts as moved, so that all are looked for again.
+- **The islands are found by runs**: a person's fifteen joints, or thirty-seven muscles, are on one tree and are one look, not fifty (`part/split.rs`).
+- **What a tree held through its free motion is read by the thread that moves it**: its start, if a held push could fling it, and what its stops
+  leaned on (`substep.rs`, `held/flung.rs`). Both went through every tree again.
+- **Which trees bear on something outside** is found only where a spring's tree hangs from the world by a joint, the only one it matters to
+  (`external.rs`); which joints move by their end rates only where a joint is driven or a coupling is compliant.
+- **Each tree's kind** is found by the thread that keeps the tree (`lone/constraint.rs`).
+
+
+**The same results** in every scene without people but three (the town, the big town and the electric yard, whose trees are laid flat, §1382).
+
+**What the day's work on people does**, §1370, §1382, §1384 and this, with the balance fitted anew (§1500 to §1505), against 63c794d7. Medians of five
+rounds in turn on one cloud machine with four cores, after 60 frames, 16 frames: **P1 48.8 to 17.0 ms a frame, P2 15.4 to 8.5, P3 19.5 to 11.6,
+P4 3.1 to 2.8, P5 46.0 to 21.0**; fourteen other scenes stand within 5 % of what they were.
+
+## §1385 The strokes searched again, on the joints' exact answer (2026-12-25, `kn-couple-person` `swim.rs`)
+
+**Why.** The strokes of §960 were searched on a body whose joints were solved one block after another, which left a swimmer's hip up to 3.3 rad/s
+out in a step (§1384) and turned a body that is the same left and right. On the exact answer someone let into deep water upright went on treading
+in step with a slow sinking and rising, the mouth under for 9 s at a time.
+
+**What was done.** Three strokes were searched anew from their old numbers (a separable evolution strategy with covariance adaptation: Ros and Hansen, *A simple
+modification in CMA-ES achieving linear time and space complexity*, PPSN 2008), each round on starts shaken anew, and the mean of the last round was
+taken where it did better than the best of all rounds on shaken starts.
+
+- **Treading water**, over twelve ways to be let in, from upright to upside down: the mouth is not under for longer than 0.2 s at a time from seven
+  seconds after, but for 4 of 120 shaken starts, once under for 2 to 3 s. A round takes 0.73 s.
+- **The crawl**, over eight directions to turn to and eight phases of treading before it: 16 m along the way asked in 24 s with the turn in it, where the old
+  stroke made 8. A round is held to 0.9 s and more (66 strokes a minute), without which the search took it to 0.68 s, faster than sprinters go.
+- **Standing up** in water to the chest, over eight places on a bank: 48 of 48 swimmers with shaken starts walk ashore; with the new crawl and the old way of
+  standing up 2 of 8 did.
+
+## 1389. Blocks that share a tree take their turns off the factors they kept (`kn-constraint` `solve/agree.rs`; follows §1384) (2026-12-25, speed)
+
+**Context.** §1384 has a tree's joint blocks solved over and over until none moves another by a micrometre a second. A wheel loader's
+trunk is a large block with friction and stops, dear to solve, and its light branches move it a little each time: the tests of the
+loader took more than six times as long as before §1384 (one of them over 93 s where it takes 15).
+
+**Decision.** Each block is solved once. After that a turn answers only what the others moved: the block's rows take back their change
+of velocity on the rows it left free, off the factor it kept (`Block::answer_to`, as the contacts' solve has it). When nothing moves by more
+than a thousandth of a micrometre a second each block that moved is solved again, which finds the rows that have let go or come to bear;
+where none has, that is the end. At most 8 solves.
+
+**Options.** Fewer turns, or a coarser limit: quicker, but the first block is left wrong again. One block of trunk and branches together:
+exact at once, and the dense part of the solve grows with the cube of its rows.
+
+**Checked.** The loader's test takes 14.7 s where main without §1384 takes 15.2. The two arms on a floating trunk still stand within 1e-7 m/s
+of the whole answer, and an arm held on its stop turns by less than 1e-9 rad/s there: 478 tests of the solver.
+
+## 1364. Against a wind the hips stay where the rear leg reaches, and a walk keeps to its line (`kn-couple-person` `lunge/carry.rs`, `walk/line.rs`; follows §966, §1290, §1505) (2026-12-25)
+
+**Context.** With the muscles in the body's own equations and the balance fitted to them (§1370, §1505, §1507) two tests of the stress scenes' gale failed, and
+counted over many moments of setting off it was no chance: 33 of 64 fell off the 0.38 m step in 5 m/s, and 54 of 96 who came to ice against 10 m/s; before, none.
+
+**Found.** Two things, and neither is a number of the balance.
+
+- On ice, and to stop before it, people go by standing steps. Against a wind they lean out ahead, with the hips asked to stay at full height, and the leg
+  behind runs out by a centimetre. Its heel lifts, the law goes on asking 1,000 N of that foot, and it bears 4: the body drops onto the foot ahead and topples aside.
+  Contacts that gave way a little had let the hips down by that centimetre.
+- Off the step nobody lost their balance. A walk is balanced foot by foot, and nothing said where across its way it goes. A slow one came 0.9 m aside in 12 m
+  against 5 m/s and 1.2 m against 10, always to the same side, and walked off the block's edge.
+
+**Decision.**
+
+- In a standing step the reference's height is no greater than lets the rear leg reach its ankle 1 cm short of straight.
+- A walk remembers the line it set out on. Strayed from it by more than 0.1 m, its feet go 1 rad for each metre more toward it, 0.15 rad at the most, the body
+  facing on as it did. Not on stairs and high steps, and not crouched.
+
+**Tried.** The light foot's 5 mm (§1505) taken away on ice: mends the ice alone. Its load, its tilt or how far the body is over it as the gate: no better. The free
+hip's damping (§1500) from 0.8 to 1 with its stiffness from 1 to 1.4, 13 pairs: from none to 94 of 96 fall, with no order in it. A foot set farther to the side they
+strayed to, as the pendulum has it: right at 1 m/s and wrong at 0.6, where the body follows the foot. Steering with no 0.1 m free: four tests of crouching and
+slopes fail. Steering crouched: 148 of 384 who go down as they walk fall, 3 without.
+
+**Checked.** Of 48 who cross ice against 10 m/s none falls (33 before), of 96 who stop before it none (17). Against 10 m/s a walk at 0.6 m/s stays within
+0.25 m of its line. Of 480 walks at mixed speeds, in mixed winds and on mixed slopes 16 fall, 15 before; 200 steps to a place near by all go right.
+Tests: `stops_before_ice_in_a_breeze`, `a_slow_walk_keeps_its_line`.
+
 ## 1455. The biased pass's sweeps get their own cap, left at the relaxing pass's 32 (`kn_constraint::Settings::bias_sweeps`; `lone/stages.rs`; scene G) (2026-12-25)
 
 **Context.** Four of every five solver sweeps a step belong to the BIASED pass: 10,296 a step against the relaxing
@@ -35814,9 +35963,6 @@ gyroscopic torque and the joints' springs as well as the networks.
 
 **Tests.** The engine's 93.
 
-
-
-
 ## 1474. A vehicle's notes take one place in memory, and a row of a heap is read at once (`kn-physics` `world/notes.rs`, `kn-terrain-world` `loose/block.rs`, `world/scan.rs`, `bake/layer.rs`, `kn-terrain` `weather/tick.rs`; S15, S18, S22, S25) (2026-12-25)
 
 Every number stays as it was, bit for bit. Counted again over the scenes with §1473 in:
@@ -36504,6 +36650,119 @@ The design, its files and its order are in `docs/design/loose-contacts.md`; the 
 **Rejected.** *Wider registers in 64 bits:* 96 to 88 ms on the pyramid and nothing on the cubes. *The whole engine in 32 bits:* places far from the origin and the machines' solves need 64, and neither is what a pile pays for.
 
 **Left.** The split by island is not tried (the copy switches the whole world), nor is the Mac. Row F4 still fails, by 5.4, 4.8 and 2.7, and half to three quarters of a frame is now finding contacts and making lists.
+
+## 1500. People balance on the contacts' exact answer (`kn-couple-person` `drives.rs`, `walk/swing.rs`, `step/swing.rs`; `kn-constraint` `solve/near.rs`; `person-body-balance.md` §2.3) (2026-12-25, speed S37 to S41)
+
+**The gap.** §1355 has contacts and joints agree within a turn or two, but kept people on the old turns, each solved against the other's last answer: their balance had been fitted to those, 2 to 10 cm/s from the answer in most steps, and 23 of the crate's 154 tests failed with the exact one. So people cost several times what they need to, and
+their balance leant on an error of the solver.
+
+**What the error had been doing.** In turns a foot's contact gave way a little under each push of the ankle and hip. That slack damped the swinging leg, let the body roll over a standing foot that is strong enough to hold it back, and lengthened each step. With the exact answer the same controller stands more firmly on each foot, stops
+short, and swings its leg past its place.
+
+**Decision.** `has_strength` and the turns it chose are gone: one solve for all. The controller gives by itself, by numbers, where the solver had given by accident:
+
+- The hip of a walk's swinging leg has 1.1 of its stiffness and 0.7 of its damping; that of a catching step's leg 1.2 and 0.7, on dry ground.
+- The ankle under a walk holds with 0.7 of its strength, so that the body rolls over the foot. Under a lunge out of a lean it has 0.3 of its stiffness.
+- A sole's sideways torque is held to what the load on it carries now, 0.4 of the sole's width, not to the planned load alone.
+- A swinging foot is let down by the way it has gone, not by the clock, waiting for it at most 0.12 of the swing. Let down by the clock a foot that lagged was on the ground short of its place, and the walk came out short and slow.
+- A held footfall in a turn still goes out, up to 0.1 m, as the body falls out past it. Never back in.
+- The cadence follows the pace on slopes up to 0.3, not on level ground alone; in water as before.
+- A capture step sets the feet 0.6 as far apart as they stood at the least, so that a shove from behind is not caught on a wide stance that sways.
+- On hands and feet up steep ground the sway is damped at 0.50, not 0.40; crouched, a turn on the way takes 0.85 of a standing one's, not 0.7.
+
+Running, climbing over an edge and coming up by the hands keep their drives as they were.
+
+**Found.** All 156 tests pass. Of starts mixed at random (20 each of 14 kinds: slopes, stairs, snow, stops, high steps, leans, shoves, falls, trenches, leaps), 46 of 280 go wrong, where 55 did in turns: walks down stairs, up stairs and up high steps are better, two walks up a slope of 20 go wrong where none did. The hardest shoves (17 of 20), the
+trench (10) and leaps of the greatest height (9) stay hard both ways.
+
+**Rejected.** Scaling the old gains alone: of a dozen tried on each joint, only those above helped, and some 8 of the hardest tests stayed failed; what each failure did showed the other rules, one at a time. Letting the solver keep its slack for people: it is an error by another name, and it bars people from every faster solve that comes to the answer.
+
+**What it costs for now.** The exact answer is not faster by itself: P1-site 67 to 69 ms a frame, P2 17 to 20, P3-crowd 20 to 44, P4 level, P5 63 to 68 (medians of three, a cloud machine). A person's feet are still swept, 58 sweeps a settle, and five settles in six end at the cap: the soles' corners ask for velocities no motion of the sole gives them all. A person's muscles in the tree's own equations (§1370, next) need this fit first.
+
+**Tests.** The crate's own; `runs_up_to_a_stair` has 23 s, not 21, as they now stand half a second longer at the stair's foot.
+
+## 1501. A foot barely off the ground still stands, and steps on the spot learn from the last (`stood.rs`, `hold.rs`, `walk/spot.rs`) (2026-12-25)
+
+**The gap.** A foot that carries the body rocks, and for a step now and then no contact of its sole bears. The ankle's torque then let go of the ground, the support's velocity read zero, and a landing leg was swung down again onto ground it had not left. In turns the contacts seldom let go so cleanly.
+
+**Decision.** A foot stands on its ground until its ankle has risen 1 mm from where it last bore, sunk 3 mm or shifted 20 mm. That counts for the ankle's row, the support's velocity, a walk's and a step's touchdown, and a lunge's foot. Who asks for the contact itself (a run, a landing, a get-up) still gets the contact. A twist spring goes slack only
+while each foot bears a tenth of the weight. A step on the spot is aimed off by 0.6 of what the last one missed its place by, at most 50 mm: the body going over a foot carries it some 40 mm on, the same way each time, and without this 9 of 12 trod round and round a place near by.
+
+**Tried.** 2 mm: more falls end lying. Every question about the ground answered so: runs and falls get worse.
+
+**Left.** On ice, where a foot that stands slides, and in water, which lifts it, only what bears counts.
+
+**Tests.** `steps_to_a_place_near_by`, `steps_to_a_place_while_turning`, `turns_on_the_spot`.
+
+## 1502. One who tips over in shallow water is down (`walk.rs`) (2026-12-25)
+
+**The gap.** Someone tipped over beside their own feet in shallow water had their capture point still over them, so the fall machine had them standing until they drowned.
+
+**Decision.** Where the walk already gives up, the body low or the trunk tipped, it tells the fall machine, and they get up as from any other fall. In water and on ice the hip of a catching leg keeps its old drive, with which fewer fall.
+
+**Found.** Ice they see: none of 64 fall, 3 in turns. Banks of 1 in 5 and less: 2 of 32 not out, 3 in turns. Falls in shallows: 5 of 24 not up, 6 in turns.
+
+**Tests.** `walks_out_up_a_steep_bank`, `stands_up_in_the_shallows`, `crosses_ice_they_see`.
+
+## 1503. A leap's leg pushes to the end (`run/push.rs`) (2026-12-25)
+
+**The gap.** On the exact answer leaps out of a run fell short. The leg pushes by set forces with its drives only steadying it, but the knee straightens at 10 rad/s, and against that the drives' damping took back most of the push.
+
+**Decision.** A leap's push is corrected up to 0.8 of the contact, not 0.6, and its drives have half a stride's damping ratio (0.05). A stride keeps both. The push says itself whether it is a leap: told by its flight alone, a runner slowing down was taken for one.
+
+**Tests.** `leaps_out_of_a_run`, `runs_at_the_speed_asked`.
+
+## 1504. They stand a moment before they turn, and arch back only past both soles (`stood.rs`, `stand.rs`, `walk/spot.rs`) (2026-12-25)
+
+**The gap.** On the exact answer the person lab's bench of three (`person::athletes`) lost the one who walks bent under a beam, comes up past it and stops to turn round: 3 falls in 40 such turns, none before. Two things went wrong, one start with each:
+
+- The last foot of the walk met the ground with its heel, a centimetre up at the ankle, and the first step of the turn began in the same step of the world. The body was carried over a foot that did not bear yet, and for half a second nothing brought it down.
+- That foot came down 80 mm ahead of the other. Standing, the centre of pressure may go back as far as the hind foot does (§1304), but the hips were still told that they had reached the ground's end where the front heel is, and threw the trunk back by 50°.
+
+**Decision.** The first step on the spot waits until they have stood still on both feet for 0.05 s, as a crouch waits for 0.3 s (§1266). Both read one clock, `still_for`. Not in water, which carries one off the ground. The hips' strategy begins past what the farther of the two soles reaches each way; with the feet side by side that is what it was.
+
+**Tried.** Waiting for the foot to touch, to bear 20 to 200 N, to lie flat within 1 to 3°, or for the body to be over it: each mends the first and leaves the second. The hips' reach alone mends the second and leaves the first.
+
+**Found.** None of 144 starts of that walk falls and none of 40 turns on the bench. Ice in wind, 24 starts each, new and in turns: 0 and 7 fall at 5 m/s, 6 and 4 at 6.5, 16 and 13 at 8, all 24 both ways at 10. On ice they still can't stand in a fresh breeze.
+
+**Tests.** `stops_and_turns_round_past_a_beam`, whose three starts all fell; `they_run_jump_and_crouch`.
+
+## 1505. The balance fitted once more, to muscles in the body's own equations (`drives.rs`, `lunge/limbs.rs`, `lunge/tuning.rs`) (2026-12-25)
+
+**The gap.** §1500 fitted the balance to contacts and joints that agree within a turn or two. In a person's own joints main still solved three blocks one after another where no contact stood beside them, and left the first wrong by what the others did after it. With the muscles in the tree's own equations (§1370) all of it is exact, and 7 of the 157 tests failed on the numbers of the day before.
+
+**Decision.**
+
+- The ankle under a walk holds with 0.8 of its strength, not 0.7. At 0.7 half of the slow walks up 14° never got over their first foot.
+- In a standing step the front foot can touch with its toe alone and count as down, and nothing pressed the rest of it to the ground: the body went over a foot that did not bear. A foot under less than 40 N is held 5 mm lower than it is.
+- The numbers of a rise, a step up and a standing step go with the person's height: lengths with the height, times with its root (`Tuning::for_height`). The reference build's are what they were, bit for bit.
+
+**Found.** Of 400 walks of ten kinds 16 go wrong, 31 with 0.7 and with 0.9. Of 100 steps to a place near by none does. Of 360 falls by people of five builds 79 don't stand again in 12 s, 103 without the height.
+
+**Tried.** §1309 had the lengths by the height and dropped them, 85 of 111 up and no better. Lengths alone are no better here either (14 of 60 not up, 15 without); with the times they are. The joints' stiffness by the height as well: worse. The light foot pressed 10 or 20 mm down, or carried like one in the air: it kicks the body off its other foot.
+
+**Left.** People of 1.55 and 1.60 m still fall in more than half of their rises, where those of 1.75 and 1.85 m fall in one of six. All of them get up in the end. No scene has such people yet.
+
+**Tests.** `walks_slowly_uphill`, `steps_to_a_place_near_by`, `people_of_other_builds_get_up`. `over_the_top_they_stand_up` runs 38 s, not 34: the first roll fails there and the second succeeds, and they stand still at 36 s.
+
+## 1507. A bed that pulls away is remembered through a hop, and the hips bend quicker on it (`support.rs`, `stand.rs`) (2026-12-25)
+
+**The gap.** A person who faces the way a truck bed pulls off, at 1.3 to 2.5 m/s², fell in 39 of 60 such starts on main and in 33 to 35 with the balance fitted anew. The one start the tests had stood by luck. Two things went wrong:
+
+- They sway back so hard that both feet leave the bed by a few millimetres for up to 0.1 s. With no foot down the support was forgotten: the bed's speed and pull read zero, and for the 40 ms the gate takes after they land they balanced for a floor that keeps still.
+- The hips' bend was held for 0.25 s, as against a push. The bed carries the feet out from under them all that time, and the trunk came back up too late.
+
+**Decision.** The support goes on as it did, at the pull last read, until no foot has borne on it for 0.15 s. While it pulls by more than 0.2 m/s² and grips, the hips bend 75° for 0.09 s, not 60° for 0.25 s. Wind and the ground's drag, which are fed forward with the pull, don't count as one. On ground that keeps still nothing changes.
+
+**Found.** Falls of 60 starts each, before and after: facing the pull 33 and 0; 20° off it 29 and 0; 45° off 13 and 3; away from it 27 and 1; on a bed of 0.5 grip 17 and 0. At 2.6 to 3.5 m/s² all fell and 23 do. The trunk sways back by about 30°, they shuffle back once with both feet and lean into the pull by the angle it asks for.
+
+**Tried.** The memory alone: 32 of 60. The quicker bend alone, with ten more numbers of the step searched: 29 of 120. Those ten beside the two above gain nothing and are left out. A step back at once, with no bend: nearly all fall.
+
+**Left.** Side-on to the pull with the feet at the hips' width 28 of 60 fall, as before; with the feet 0.30 m apart they stand. 135° off it 10 of 60.
+
+**Tests.** `rides_truck_beds_that_pull_away`, 12 pulls of which 5 fell; `per03a_truck_bed_dry_facing_forward`, which now stands at 1, 2 and 4 substeps.
+
+`walk.rs` had 804 lines; the pace of §503 is its own module, `walk/pace.rs`.
 
 ## 1565. The broad phase's box keeps growing on all six sides, because a tighter one loses a trailer's swing (`kn-contact`) (2026-12-25)
 

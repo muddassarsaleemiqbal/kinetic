@@ -41,7 +41,7 @@ fn searched(v: DVec3) -> (Broad, Shape, BodyEntry, f64) {
     let span = 4.0 / 240.0;
     let mut broad = Broad::default();
     let mut now = Vec::new();
-    broad.refresh(&mut now, core::slice::from_ref(&entry), 0, span, |_| read(&shape, Pose::default(), v));
+    broad.refresh(&mut now, (core::slice::from_ref(&entry), &[]), 0, span, |_| read(&shape, Pose::default(), v));
     (broad, shape, entry, span)
 }
 

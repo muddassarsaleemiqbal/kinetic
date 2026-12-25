@@ -6,6 +6,7 @@ use rayon::prelude::*;
 use super::bundle::{Bundle, Head, Lanes, MAX_POINTS};
 use super::wide::LANES;
 use super::{Lone, STILL};
+use crate::home::through;
 use kn_math::DVec3;
 
 use crate::Scene;
@@ -15,6 +16,8 @@ use kn_contact::ContactPoint;
 
 /// Pairs per task when planning.
 const PAIR_CHUNK: usize = 256;
+/// Links a task looks through for their trees' kinds, at least.
+const LINKS_A_TASK: usize = 256;
 /// Colours tried before a constraint goes to the overflow colour, which is solved in order on one thread.
 const COLOURS: u32 = 48;
 /// Constraints of a colour sorted together by their last sweep counts. Scene G's rubble on one thread: 64 took
@@ -169,6 +172,33 @@ impl Scene<'_> {
         // Trees touched by a loop joint stay with the general solver even if fixed to the world.
         let looped_tree = self.looped_trees();
         let mut lone = core::mem::take(&mut *self.lone);
+        // Each tree's kind, and whether the packed solver moves it whole (`rigid`, its kept impulses cleared), found
+        // on the thread pool (each a look into a tree, scattered in memory: one after another, a 10,000-box pile's
+        // first step spent 1 ms here) by the threads that keep the trees, then numbered in order.
+        let grain = self.trees_a_task(LINKS_A_TASK);
+        let kinds = through(self.trees, (grain, &lone.general_trees), |ti, t| {
+            let kind = if t.asleep || t.links.is_empty() {
+                Kind::Idle
+            } else if t.is_packable() {
+                Kind::Lone
+            } else if t.is_fixed_world() && !looped_tree.get(ti).copied().unwrap_or(false) {
+                Kind::Idle
+            } else {
+                Kind::General
+            };
+            let composite = t.links.first().is_some_and(|l| !l.riders.is_empty());
+            let fixed_still = matches!(kind, Kind::Idle) && !t.asleep && t.is_fixed_world();
+            t.rigid = (matches!(kind, Kind::Lone) && composite) || fixed_still;
+            if t.rigid {
+                for l in &mut t.links {
+                    l.dyn_.impulse = kn_body::Sv::ZERO;
+                    for r in &mut l.riders {
+                        r.impulse = kn_body::Sv::ZERO;
+                    }
+                }
+            }
+            kind
+        });
         lone.index.clear();
         lone.index.resize(self.trees.len(), STILL);
         lone.trees.clear();
@@ -176,38 +206,6 @@ impl Scene<'_> {
         lone.is_general.clear();
         lone.is_general.resize(self.trees.len(), false);
         lone.shared.clear();
-        // Each tree's kind, and whether the packed solver moves it whole (`rigid`, its kept impulses cleared), found
-        // on the thread pool (each a look into a tree, scattered in memory: one after another, a 10,000-box pile's
-        // first step spent 1 ms here), then numbered in order.
-        let kinds: Vec<Kind> = self
-            .trees
-            .par_iter_mut()
-            .enumerate()
-            .with_min_len(PAIR_CHUNK)
-            .map(|(ti, t)| {
-                let kind = if t.asleep || t.links.is_empty() {
-                    Kind::Idle
-                } else if t.is_packable() {
-                    Kind::Lone
-                } else if t.is_fixed_world() && !looped_tree.get(ti).copied().unwrap_or(false) {
-                    Kind::Idle
-                } else {
-                    Kind::General
-                };
-                let composite = t.links.first().is_some_and(|l| !l.riders.is_empty());
-                let fixed_still = matches!(kind, Kind::Idle) && !t.asleep && t.is_fixed_world();
-                t.rigid = (matches!(kind, Kind::Lone) && composite) || fixed_still;
-                if t.rigid {
-                    for l in &mut t.links {
-                        l.dyn_.impulse = kn_body::Sv::ZERO;
-                        for r in &mut l.riders {
-                            r.impulse = kn_body::Sv::ZERO;
-                        }
-                    }
-                }
-                kind
-            })
-            .collect();
         for (ti, kind) in kinds.into_iter().enumerate() {
             match kind {
                 Kind::Idle => {}

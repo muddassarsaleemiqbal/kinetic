@@ -38,7 +38,8 @@ pub(super) fn ball_forces(ia: &Si, aa: kn_math::DMat3, p: DVec3) -> [Sv; 3] {
 
 impl LinkDynamics {
     /// `U x`.
-    pub(crate) fn u_mul(&self, x: DVec3) -> Sv {
+    #[must_use]
+    pub fn u_mul(&self, x: DVec3) -> Sv {
         match self.n {
             0 => Sv::ZERO,
             1 => self.u[0] * x.x,
@@ -47,7 +48,8 @@ impl LinkDynamics {
     }
 
     /// `Uᵀ m`.
-    pub(crate) fn u_onto(&self, m: Sv) -> DVec3 {
+    #[must_use]
+    pub fn u_onto(&self, m: Sv) -> DVec3 {
         match self.n {
             0 => DVec3::ZERO,
             1 => DVec3::new(self.u[0].dot(m), 0.0, 0.0),
@@ -56,17 +58,20 @@ impl LinkDynamics {
     }
 
     /// `S x`.
-    pub(crate) fn s_mul(&self, x: DVec3) -> Sv {
+    #[must_use]
+    pub fn s_mul(&self, x: DVec3) -> Sv {
         along(&self.s, self.n, x)
     }
 
     /// `Sᵀ f`.
-    pub(crate) fn s_onto(&self, f: Sv) -> DVec3 {
+    #[must_use]
+    pub fn s_onto(&self, f: Sv) -> DVec3 {
         onto(&self.s, self.n, f)
     }
 
     /// `D⁻¹ x`, the first number of `x` alone counted for a joint of one freedom.
-    pub(crate) fn d_solve(&self, x: DVec3) -> DVec3 {
+    #[must_use]
+    pub fn d_solve(&self, x: DVec3) -> DVec3 {
         if self.n == 1 { DVec3::new(self.dinv.x_axis.x * x.x, 0.0, 0.0) } else { self.dinv * x }
     }
 }

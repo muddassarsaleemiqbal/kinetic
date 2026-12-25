@@ -5,7 +5,7 @@ use kn_person_balance::fall::State;
 use kn_person_body::{Build, Joint, Layout, Segment};
 use kn_person_motion::gait::plan::Ground;
 use kn_physics::{BodyDesc, BodyId, Film, Material, Pose, Settings, Shape, World};
-use kn_units::MetersPerSecond;
+use kn_units::{KilogramsPerCubicMeter, MetersPerSecond};
 
 use crate::Person;
 
@@ -25,6 +25,22 @@ impl Ground for Patch {
 
     fn grip(&self, x: f64, _: f64) -> Option<f64> {
         (self.seen && (ICE[0]..ICE[1]).contains(&x)).then_some(0.1)
+    }
+}
+
+/// Dry level ground with 3 m of ice that they see, `from` there on.
+struct Seen {
+    height: f64,
+    from: f64,
+}
+
+impl Ground for Seen {
+    fn height(&self, _: f64, _: f64) -> f64 {
+        self.height
+    }
+
+    fn grip(&self, x: f64, _: f64) -> Option<f64> {
+        (self.from..self.from + 3.0).contains(&x).then_some(0.1)
     }
 }
 
@@ -78,6 +94,30 @@ fn crosses_ice_they_see() {
         assert!(world.set_film(slabs[1], Film::ICED));
         let (far, fell) = walks((&mut world, &mut person), &Patch { height, seen: true }, speed, (24.0, 6.0));
         assert!(!fell && far > 6.0, "at {speed} m/s: {far} m, fell: {fell}");
+    }
+}
+
+/// Into a fresh breeze they walk up to ice, stop before it and go on over it a careful step at a time. Their hips stood so high in those
+/// steps that the leg behind, leaned away from, left the ground: of 96 who set off at different moments 17 fell (§1364).
+#[test]
+fn stops_before_ice_in_a_breeze() {
+    for wait in [9, 18, 27, 72] {
+        let (mut world, mut person, slabs, height) = standing(&[[-6.0, 4.0], [4.0, 7.0], [7.0, 20.0]], 0.7);
+        assert!(world.set_film(slabs[1], Film::ICED));
+        let ground = Seen { height, from: 4.0 };
+        for n in 0..240 * 9 {
+            let blows = -DVec3::X * (f64::from(n) / 96.0).min(10.0);
+            let _ = person.in_wind(&mut world, |_| blows, KilogramsPerCubicMeter::new(1.225));
+            let posture = if n < 240 + wait {
+                person.balance_posture(&world, DVec3::X)
+            } else {
+                person.walking_posture(&world, DVec3::X, MetersPerSecond::new(1.0), &ground)
+            };
+            person.hold(&mut world, &posture);
+            world.step();
+        }
+        let c = person.centre_of_mass(&world).0;
+        assert!(person.fall_state() == State::Standing && c.y - height > 0.8 && c.x > 2.5, "{wait}: {c}");
     }
 }
 
