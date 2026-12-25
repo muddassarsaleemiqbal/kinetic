@@ -35019,6 +35019,7 @@ edge and crosses once it has gone by, where it asked for one who stands still: t
 and stroll along the lane while they wait.
 
 **Not done.** Full bodies turn and stop, and don't sidestep yet.
+
 ## §1380 People are told what their muscles do side by side, and what a world is made of is asked again only when it has changed (2026-12-25, speed, the people's scenes)
 
 **Where a step's time stands.** A timeline of one step of P1 (a hundred people, 1,500 links) on four threads, built with the
@@ -35112,6 +35113,7 @@ exists: it broke members whose load the first break had already taken away. Also
 which sounds physical and is not: load crosses a few metres of steel in tens of microseconds, far inside a 240 Hz
 step, so a front that completes within one step is the honest answer where the loads really are there.
 
+
 **Left.** The rubble case, and it is now known to be dear. The cure in view was to solve a path again inside the step
 after each break, as §1446 does for what a blow breaks. Both measurements are in since: of about 9.6 members past
 their ultimate in a step of the stress collapse, 1.3 break, 2.0 wait for the work cap and the rest are held by the
@@ -35121,10 +35123,12 @@ turn). Doing that for every break, where seven of nine are waiting, would cost s
 So the honest next step is not to extend it but to find which of those seven really need their own solve: a member
 whose own load path the break did not touch needs none, and `apart` already answers that question for a tree. Until
 someone measures that, the rubble front stays paced by the step and the gate should say so.
+
 **Left.** The rubble case. The cure is to solve a path again inside the step after each break, as session 5's §1446
 does for what a blow breaks, so the step ends with the front at rest; the cost is one solve a break, and
 `BREAKS_A_STEP` stays as the cap on the work. That waits for §1446 to land, and the measurement to take first is how
 often the cap actually binds in G, since if it binds only in the opening frames the fix need only hold there.
+
 
 ## 1458. A long run counts what its scene's accounts say (`roadmap/phase-1-gate.md` row R5) (2026-12-25)
 
@@ -35151,3 +35155,22 @@ The alternative was a second closure for the accounts, or a count kept inside ea
 what every caller passes for no gain, and a count inside each scene puts the same reading in ten places and lets
 them drift apart. One `Frame` keeps the reading in one place and lets a scene stay silent where it has nothing to
 say.
+
+
+## §1468 A calm pack's cells are looked at sixty times a second (`kn-storage`, `pack/wait.rs`) (2026-12-25, speed S23)
+
+**Context.** Three quarters of scene M5's instructions were its packs' 72,000 cells, each stepped with its network 240 times a second. Two packs side by side on two threads bought nothing (session 6), and a cell's impedance once a step (§1413) is on main. But nothing in a sound lithium-ion cell moves in less than seconds: its pairs' time constants are 10 and 200 s, its charge, heat and age slower still.
+
+**Decision.** The cells of a pack whose every cell is sound, unlit and below 60 °C wait up to 1/60 s, a whole number of its network's steps, and are then stepped once for all of it, each by its own exact step.
+- In between the pack is the sums over its cells: its line, which holds for the wait, and what its books need. A step costs the pack a few sums whatever its number of cells.
+- What it carried waits: the charge, the mean of the current's square, and what went in. So the cells give and take the charge exactly, heat by what each step's current made in their resistance, and lose what each charge loses to side reactions. The books of every step close by themselves, and the last step of a wait takes up the rest.
+- The current's limit, the contactors, pre-charge, insulation and the fuse are watched every step as before. The cells' own limits (voltage, heat, cold charge) and their balancing are looked at when the cells are, sixty times a second, as real management systems do ten to a hundred times.
+- A touch from outside (a nail, a new charge, a temperature) first gives the cells what waits for them, and the pack is looked at every step until it is calm again. A lead-acid battery, whose line on charge is a curve, never waits.
+- A network that steps at 1/60 s or slower sees no change, to the last bit.
+
+**Effect.** M5's packs take 14 million instructions a frame where they took 55. New hashes for the scenes with a lithium-ion pack on a network quicker than 1/60 s (M5, G1, L4, W and D scenes with electric cars).
+
+**Rejected.** The cells of a pack on many threads (tried twice: the hand-over costs what it saves). One cell for a pack of alike ones: a pack's weakest cell is what stops it. Looking at a different quarter of the cells each step, which spreads the work evenly but leaves the pack's line a mixture of old and new.
+
+**Tests.** `cells_that_wait_come_to_what_cells_looked_at_every_step_do` (a minute's drive with another current at every step, braking among it: charge within 1e-6, heat within 0.001 K, every sum of the books within 0.1 %), `a_wait_is_saved`, `a_wait_hides_neither_a_fault_nor_a_change`; the packs' own.
+

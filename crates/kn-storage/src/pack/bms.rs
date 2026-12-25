@@ -302,6 +302,17 @@ impl Bms {
         }
     }
 
+    /// Watches a step whose cells were not looked at, `volts` across them in all: the current's limit, and pre-charge's end.
+    pub(crate) fn glance(&mut self, volts: f64, current: f64) {
+        if matches!(self.contactors, Contactors::Open) {
+        } else if current.abs() > self.over_current {
+            self.fault = Some(Fault::OverCurrent);
+            self.open();
+        } else if matches!(self.contactors, Contactors::Precharge) && self.precharged(volts, current) {
+            self.contactors = Contactors::Closed;
+        }
+    }
+
     /// The largest discharge (`.0`) and charge (`.1`) currents it allows now, A: none when open; none to charge with a
     /// cell below the cold-charge limit; each tapering to zero over the last 0.1 V of the window.
     #[must_use]

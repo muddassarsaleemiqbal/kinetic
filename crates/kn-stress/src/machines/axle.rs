@@ -352,7 +352,7 @@ impl Axle {
     /// Whether its insulation is wet, and what 1 kΩ of body between a live pole and the car would carry.
     #[must_use]
     pub fn leak(&self) -> (bool, Amps) {
-        let volts = Volts::new(self.pack.volts().iter().sum());
+        let volts = self.pack.voltage();
         (self.wet, self.pack.bms().map_or(Amps::ZERO, |b| b.touched(volts, Ohms::new(1000.0))))
     }
 

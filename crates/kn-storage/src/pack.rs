@@ -15,6 +15,7 @@ mod spread;
 #[cfg(test)]
 mod tests;
 mod thermal;
+mod wait;
 
 pub use bms::{Bms, Contactors, Fault, RESTING};
 pub use fuse::Fuse;
@@ -24,6 +25,7 @@ pub use spread::SplitMix64;
 pub use thermal::Thermal;
 
 use kn_units::{Amps, Ohms, Seconds, Volts, Watts};
+use wait::{Carried, Sums, WARMEST, Wait};
 
 use crate::cell::state::{Start, Warmth};
 use crate::cell::{Cell, CellSpec, Chemistry};
@@ -53,20 +55,30 @@ pub struct Pack {
     #[serde(default)]
     fuse: Option<Fuse>,
     current: f64,
+    /// The cells' voltage in all at the last step's end, V.
+    #[serde(default)]
+    across: f64,
     to_coolant: f64,
     /// Heat falling on it from outside, W.
     #[serde(default)]
     outside: f64,
     #[serde(default)]
     power: Power,
+    /// Whether nothing in its cells moves in less than seconds, and what they have waiting.
+    #[serde(default)]
+    calm: bool,
+    #[serde(default)]
+    wait: Wait,
     #[serde(skip)]
     scratch: Vec<(f64, f64)>,
     /// Where each cell's next step begins, worked out ahead for a step this long (s), as long as nothing has touched the
-    /// cells since.
+    /// cells since, and the sums over them while they are calm.
     #[serde(skip)]
     ahead: Option<f64>,
     #[serde(skip)]
     starts: Vec<Start>,
+    #[serde(skip)]
+    sums: Sums,
 }
 
 impl Pack {
@@ -82,7 +94,6 @@ impl Pack {
             spots: vec![Spot::default(); count],
             ageing: ageing(spec.chemistry),
             aged: vec![Aged::default(); count],
-            volts,
             heat: vec![0.0; count],
             temperatures: vec![t; count],
             bleeding: vec![false; count],
@@ -90,9 +101,14 @@ impl Pack {
             bms: None,
             fuse: None,
             current: 0.0,
+            across: volts.iter().sum(),
+            volts,
             to_coolant: 0.0,
             outside: 0.0,
             power: Power::default(),
+            calm: false,
+            wait: Wait::default(),
+            sums: Sums::default(),
             scratch: Vec::with_capacity(count),
             ahead: None,
             starts: Vec::new(),
@@ -126,7 +142,7 @@ impl Pack {
     /// Gives every cell a manufacturing spread, drawn from `seed`: capacity within ±`capacity` and resistance within
     /// ±`resistance` of the spec (fractions), uniformly (`machines.md` §4: seeded, never the wall clock).
     pub fn spread(&mut self, seed: u64, capacity: f64, resistance: f64) {
-        self.ahead = None;
+        self.touched();
         let mut rng = SplitMix64::new(seed);
         for cell in &mut self.cells {
             let (a, b) = (rng.symmetric(), rng.symmetric());
@@ -142,18 +158,57 @@ impl Pack {
     }
 
     /// Its line as [`Pack::companion`] gives it, its cells' part of the step after it kept: a pack whose next step is
-    /// `dt` long is stamped and then stepped for the cost of one of them.
+    /// `dt` long is stamped and then stepped for the cost of one of them. The cells of a calm pack wait for one another's
+    /// steps (`wait`), and its line holds as long as they do.
     pub fn stamp(&mut self, dt: Seconds) -> Option<(Volts, Ohms)> {
-        let dt = dt.value();
-        if self.ahead != Some(dt) {
-            let mut starts = core::mem::take(&mut self.starts);
-            starts.clear();
-            let mut warmth = Warmth::new(&self.spec, self.cells.first().map_or(crate::cell::T_REF, Cell::temperature));
-            starts.extend(self.cells.iter().map(|c| c.start(&self.spec, dt, &mut warmth)));
-            (self.starts, self.ahead) = (starts, Some(dt));
+        self.look(dt.value());
+        if self.calm {
+            let extra = self.bms.as_ref().map_or(Some(0.0), Bms::path)?;
+            return self.behind_fuse(self.sums.volts(0.0), self.sums.resistance() + extra);
         }
         let open = (0.0, f64::INFINITY);
         self.line(|k, c| self.starts.get(k).filter(|_| !c.open()).map_or(open, |s| c.terminals(s)))
+    }
+
+    /// Finds where its cells' next step begins, of `dt` or of the wait that such a step is one of.
+    fn look(&mut self, dt: f64) {
+        if self.wait.time <= 0.0 {
+            self.wait.whole = if self.calm { Wait::whole(dt) } else { dt };
+        }
+        let whole = self.wait.whole;
+        if self.ahead == Some(whole) {
+            return;
+        }
+        self.start(whole);
+        if self.calm {
+            let bleed = self.bms.as_ref().map_or(f64::INFINITY, |b| b.bleed);
+            self.sums = Sums::default();
+            for (((cell, start), &v), &bleeding) in
+                self.cells.iter().zip(&self.starts).zip(&self.volts).zip(&self.bleeding)
+            {
+                let (line, holds) = cell.waiting(start, &self.spec);
+                self.sums.add(line, holds, if bleeding { v / bleed } else { 0.0 });
+            }
+        }
+    }
+
+    /// Works out where each cell's step of `dt` seconds begins.
+    fn start(&mut self, dt: f64) {
+        let mut starts = core::mem::take(&mut self.starts);
+        starts.clear();
+        let mut warmth = Warmth::new(&self.spec, self.cells.first().map_or(crate::cell::T_REF, Cell::temperature));
+        starts.extend(self.cells.iter().map(|c| c.start(&self.spec, dt, &mut warmth)));
+        (self.starts, self.ahead) = (starts, Some(dt));
+    }
+
+    /// Before its cells are changed from outside: they take what they have waiting, and are looked at afresh.
+    fn touched(&mut self) {
+        if self.wait.time > 0.0 {
+            let (time, carried) = (self.wait.time, self.wait.carried(self.spec.charge_efficiency));
+            self.start(time);
+            self.work(time, &carried, carried.mean);
+        }
+        (self.calm, self.ahead) = (false, None);
     }
 
     /// Its line from its cells' own.
@@ -173,6 +228,11 @@ impl Pack {
             e += ei - ri * b;
             r += ri;
         }
+        self.behind_fuse(e, r)
+    }
+
+    /// The line `(e, r)` V and Ω behind its main fuse.
+    fn behind_fuse(&self, e: f64, r: f64) -> Option<(Volts, Ohms)> {
         let (drop, roots) = self.fuse.map_or(Some((0.0, 0.0)), |f| f.path(e))?;
         Some((Volts::new(e - drop), Ohms::new(r + roots)))
     }
@@ -191,12 +251,58 @@ impl Pack {
         }
         let i = if open { 0.0 } else { current.value() };
         // What a fuse that burns on takes off its voltage.
-        let emf: f64 = self.volts.iter().sum();
+        let emf = self.across;
         let arc = if open {
             0.0
         } else {
             self.fuse.and_then(|f| f.path(emf)).map_or(0.0, |(v, r)| if v > 0.0 { v + r * i } else { 0.0 })
         };
+        let volts = if self.calm { self.carry(i, dt) } else { self.work(dt, &Carried::steady(i), i) };
+        if let Some(f) = &mut self.fuse {
+            f.step(i, dt);
+        }
+        if let Some(b) = &mut self.bms {
+            b.carried(i);
+            b.guard(volts, dt);
+            if self.wait.time > 0.0 {
+                b.glance(volts, i);
+            } else {
+                b.check(&self.volts, &self.temperatures, i);
+                b.balance(&self.volts, i, &mut self.bleeding);
+            }
+        }
+        (self.current, self.across) = (i, volts);
+        let terminal = volts - extra * i - arc;
+        (self.power.precharge, self.power.arc) = (extra * i * i, arc * i);
+        self.power.terminal = terminal * i;
+        Volts::new(terminal)
+    }
+
+    /// A calm pack's step of `dt` seconds at `i` A, of which its cells learn when they have waited long enough: the books, and
+    /// the cells' voltage in all.
+    fn carry(&mut self, i: f64, dt: f64) -> f64 {
+        let (sums, efficiency) = (self.sums, self.spec.charge_efficiency);
+        let mut power = sums.power(i, efficiency, self.power.reactions);
+        let last = self.wait.last(dt);
+        self.wait.add(i, power.side, dt);
+        if last {
+            let wait = self.wait;
+            if (wait.time - wait.whole).abs() > 1e-9 * wait.whole {
+                self.start(wait.time);
+            }
+            self.work(wait.time, &wait.carried(efficiency), i);
+            power = sums.power(i, efficiency, self.power.reactions);
+            // A cell may have bled while its pack was charged: the side reactions are what the cells' own were.
+            power.side += wait.owed(self.power.side) / dt;
+        }
+        self.power = power;
+        sums.volts(i)
+    }
+
+    /// Steps its cells over `dt` seconds in which they `carried` a current that is `now` at their end: every cell, the reactions
+    /// and ageing in lithium-ion cells, the heat. Returns the cells' voltage in all.
+    fn work(&mut self, dt: f64, carried: &Carried, now: f64) -> f64 {
+        let Carried { mean, over, lost } = *carried;
         let bleed = self.bms.as_ref().map_or(f64::INFINITY, |b| b.bleed);
         let lithium = self.spec.chemistry != Chemistry::LeadAcid;
         let burning = reactions(self.spec.chemistry);
@@ -207,7 +313,8 @@ impl Pack {
         self.spots.resize(self.cells.len(), Spot::default());
         let mut total = 0.0;
         let mut power = Power::default();
-        self.ahead = None;
+        let mut calm = lithium;
+        (self.ahead, self.wait) = (None, Wait::default());
         for (((((((cell, start), v), q), r), &bleeding), aged), spot) in self
             .cells
             .iter_mut()
@@ -220,9 +327,13 @@ impl Pack {
             .zip(&mut self.spots)
         {
             let b = if bleeding { *v / bleed } else { 0.0 };
-            let step = cell.advance_from(start, &self.spec, i + b, dt);
-            *v = step.terminal;
-            *q = step.heat;
+            let step = cell.advance_from(start, &self.spec, mean + b, dt);
+            let resists = start.line.1;
+            *v = step.terminal - resists * (now - mean);
+            *q = step.heat + resists * over;
+            if lost > 0.0 {
+                cell.lose(&self.spec, lost, dt);
+            }
             let mut stays = 0.0;
             if lithium {
                 stays = spot.step(step.terminal * step.terminal * cell.short, holds, dt);
@@ -232,6 +343,7 @@ impl Pack {
                 cell.keep(kept);
                 *q += burnt;
                 power.reactions += burnt;
+                calm &= cell.calm(WARMEST) && spot.over <= 0.0 && spot.left.is_none();
             }
             if let Some(law) = &self.ageing
                 && aged.gather(law, ah, cell.temperature(), step.current, dt)
@@ -239,9 +351,9 @@ impl Pack {
                 let (fade, growth) = aged.age(law, ah, stress(cell.state_of_charge()));
                 cell.set_ageing(fade, growth);
             }
-            total += step.terminal;
+            total += *v;
             power.chemical += step.equilibrium * step.current;
-            power.side += step.equilibrium * (step.drained - step.current);
+            power.side += step.equilibrium * (step.drained - step.current + lost);
             power.gas += step.gas;
             power.heat += *q;
             *q -= stays;
@@ -254,21 +366,8 @@ impl Pack {
         for (cell, &t) in self.cells.iter_mut().zip(&self.temperatures) {
             cell.set_temperature(&self.spec, t);
         }
-        if let Some(f) = &mut self.fuse {
-            f.step(i, dt);
-        }
-        if let Some(b) = &mut self.bms {
-            b.carried(i);
-            b.guard(self.volts.iter().sum(), dt);
-            b.check(&self.volts, &self.temperatures, i);
-            b.balance(&self.volts, i, &mut self.bleeding);
-        }
-        self.current = i;
-        let terminal = total - extra * i - arc;
-        (power.precharge, power.arc) = (extra * i * i, arc * i);
-        power.terminal = terminal * i;
-        self.power = power;
-        Volts::new(terminal)
+        (self.power, self.calm) = (power, calm);
+        total
     }
 
     /// Its books over the last step: what its chemistry gave, its heat and where else its energy went.
@@ -291,11 +390,18 @@ impl Pack {
 
     /// The cells, to change (a short, a state of charge, a temperature).
     pub fn cells_mut(&mut self) -> &mut [Cell] {
-        self.ahead = None;
+        self.touched();
         &mut self.cells
     }
 
-    /// Each cell's terminal voltage at the last step, V.
+    /// Its cells' voltage in all at the end of the last step, before its contactors and its fuse.
+    #[must_use]
+    pub const fn voltage(&self) -> Volts {
+        Volts::new(self.across)
+    }
+
+    /// Each cell's terminal voltage when its cells were last looked at, V: the last step, or in a calm pack within the last
+    /// sixtieth of a second ([`Pack::voltage`] is the whole string's at the last step).
     #[must_use]
     pub fn volts(&self) -> &[f64] {
         &self.volts
@@ -309,7 +415,7 @@ impl Pack {
 
     /// Sets every cell's temperature, K (and the row the heat steps from).
     pub fn set_temperature(&mut self, t: f64) {
-        self.ahead = None;
+        self.touched();
         for (cell, slot) in self.cells.iter_mut().zip(&mut self.temperatures) {
             cell.set_temperature(&self.spec, t);
             *slot = t;

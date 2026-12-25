@@ -187,7 +187,7 @@ impl CellLab {
     /// Tells the fast charger what the BMS asks for and works the charge contactors as it says.
     fn talk(&mut self) {
         let Some((charger, contactors)) = self.fast else { return };
-        let volts: f64 = self.pack.volts().iter().sum();
+        let volts = self.pack.voltage().value();
         let allowed = self.pack.bms().map_or(0.0, |b| b.limits(self.pack.volts(), self.pack.temperatures()).1);
         let request = Request {
             volts: Volts::new(FULL * 96.0),

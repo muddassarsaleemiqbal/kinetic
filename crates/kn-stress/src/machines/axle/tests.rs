@@ -26,7 +26,7 @@ fn full_throttle_runs_mtpa_into_field_weakening_off_the_pack() {
     while a.reading().time < 15.5 {
         a.step();
         let r = a.reading();
-        let pack: f64 = a.pack().volts().iter().sum();
+        let pack = a.pack().voltage().value();
         assert!((pack - r.link).abs() < 1e-6, "{pack} V against the link's {}", r.link);
         if seen.last() != Some(&r.region) {
             seen.push(r.region);

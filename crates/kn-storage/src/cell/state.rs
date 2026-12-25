@@ -47,7 +47,7 @@ pub struct Step {
 /// short, its open-circuit voltage without hysteresis, its impedance and what its pairs keep of themselves over the step.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Start {
-    line: (f64, f64),
+    pub(crate) line: (f64, f64),
     equilibrium: f64,
     impedance: Impedance,
     keeps: (f64, f64),
@@ -218,6 +218,26 @@ impl Cell {
         let (e, r) = start.line;
         let k = 1.0 + r * self.short;
         (e / k, self.charging.unwrap_or(r / k))
+    }
+
+    /// What a sound lithium-ion cell is while it waits from `start` on: its line, and its equilibrium voltage V, its
+    /// `T dU/dT` V and its leak A.
+    pub(crate) fn waiting(&self, start: &Start, spec: &CellSpec) -> ((f64, f64), [f64; 3]) {
+        let leak = spec.self_discharge * start.warm * kn_math::det::max(self.wells.total(), 0.0) * self.capacity(spec);
+        (start.line, [start.equilibrium, self.temperature * spec.ocv.entropic(self.temperature), leak])
+    }
+
+    /// Takes `amps` more from it for `dt` seconds, lost to side reactions.
+    pub(crate) fn lose(&mut self, spec: &CellSpec, amps: f64, dt: f64) {
+        let q = self.capacity(spec);
+        if q > 0.0 {
+            self.wells.advance(spec.wells.as_ref(), amps / q, 0.0, dt);
+        }
+    }
+
+    /// Whether nothing in it moves in less than seconds: sound, and no hotter than `warmest` K.
+    pub(crate) fn calm(&self, warmest: f64) -> bool {
+        self.temperature < warmest && self.short <= 0.0 && !self.open()
     }
 
     /// Advances it over `dt` seconds carrying `current` at its terminals (discharge positive).

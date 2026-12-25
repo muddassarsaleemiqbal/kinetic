@@ -85,7 +85,7 @@ impl CrankRig {
     pub fn new(celsius: f64) -> Option<Self> {
         let mut battery = starting_battery(celsius)?;
         battery.thermal_mut().cooling = WattsPerKelvin::new(BATH);
-        let volts = battery.volts().iter().sum();
+        let volts = battery.voltage().value();
         let reading = CrankReading { volts, ..CrankReading::default() };
         Some(Self { battery, celsius, load: Load::Rest, reading, housing: Housing::new()? })
     }
