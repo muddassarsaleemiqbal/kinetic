@@ -5,6 +5,10 @@ use kn_units::{Kelvin, Meters, Pascals, Radians, WattsPerSquareMeter};
 
 use crate::moist::vapour;
 
+/// The air mass past which the bright ring round a low sun is held at what it adds there, that of a sun 5° up. The term that adds it, exp(0.01 m^1.8), outgrows the air's own dimming lower down, and in clear
+/// air would double the light in the last minutes before sunset (an estimate; so held, in ordinary air the light of a sun 3° to 5° up is what Kasten & Czeplak (1980) measured, within 12 W/m²).
+const RING: f64 = 10.4;
+
 /// Sunlight at a point: global on the horizontal, direct on a surface facing the sun, and diffuse from the sky on the
 /// horizontal.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -59,7 +63,7 @@ pub fn clear_sky(
         * above.value()
         * cos_zenith
         * det::exp(-cg2 * m * (fh1 + fh2 * (linke - 1.0)))
-        * det::exp(0.01 * det::pow(m, 1.8));
+        * det::exp(0.01 * det::pow(m.min(RING), 1.8));
     let b = 0.664 + 0.163 / fh1;
     let direct = b * above.value() * det::exp(-0.09 * m * (linke - 1.0));
     Irradiance {

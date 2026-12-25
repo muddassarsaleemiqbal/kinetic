@@ -47,7 +47,7 @@ impl Plane {
     }
 
     /// The sunlight on it by the Hay–Davies–Klucher–Reindl model (Duffie & Beckman 2013 eq. 2.16.7): the circumsolar
-    /// share of the diffuse light follows the beam, the rest comes from the sky dome with horizon brightening.
+    /// share of the diffuse light follows the beam, into the shade as well, the rest comes from the sky dome with horizon brightening.
     /// `cos_zenith` is the sun's and `above` the sunlight above the air.
     #[must_use]
     pub fn hdkr(&self, sky: Irradiance, cos_zenith: f64, above: WattsPerSquareMeter) -> WattsPerSquareMeter {
@@ -56,7 +56,7 @@ impl Plane {
         let modulating = det::sqrt(sky.direct.value() * cos_zenith.max(0.0) / sky.global.value().max(1.0));
         let half = det::sin(0.5 * self.tilt.value());
         let dome = (1.0 - anisotropy) * self.sky_view() * (1.0 + modulating * half * half * half);
-        let diffuse = sky.diffuse.value() * (anisotropy * beam_factor + dome);
+        let diffuse = sky.diffuse.value() * (anisotropy * beam_factor * self.lit.clamp(0.0, 1.0) + dome);
         WattsPerSquareMeter::new(self.direct(sky) + diffuse + self.reflected(sky))
     }
 }

@@ -7,7 +7,9 @@
 
 use kn_units::{Amps, Seconds};
 
-/// How its time depends on the current: `k`, s, `α` and the reset time, s (IEC 60255-151, table A.1).
+/// How its time depends on the current: `k`, s, `α` (IEC 60255-151, table A.1) and the reset time, s, which makers print
+/// with those curves as 9.7, 43.2 and 58.2 (GE T60 manual, table 5-33; BS 142). They were 12.1, 21.6 and 29.1, of
+/// which the last two are IEEE C37.112's, for its own very and extremely inverse curves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Dependence {
     /// Curve A, standard inverse.
@@ -21,9 +23,9 @@ pub enum Dependence {
 impl Dependence {
     const fn law(self) -> (f64, f64, f64) {
         match self {
-            Self::Standard => (0.14, 0.02, 12.1),
-            Self::Very => (13.5, 1.0, 21.6),
-            Self::Extremely => (80.0, 2.0, 29.1),
+            Self::Standard => (0.14, 0.02, 9.7),
+            Self::Very => (13.5, 1.0, 43.2),
+            Self::Extremely => (80.0, 2.0, 58.2),
         }
     }
 
@@ -151,7 +153,7 @@ mod tests {
             r.step(Amps::ZERO, Amps::ZERO, DT);
             t += DT.value();
         }
-        assert!((t - 0.5 * dial * 21.6).abs() < 0.02, "{t}");
+        assert!((t - 0.5 * dial * 43.2).abs() < 0.02, "{t}");
         assert!(!r.step(Amps::new(1_200.0), Amps::new(300.0), DT) && r.held());
         assert!(r.step(Amps::new(1_200.0), Amps::new(20.0), DT) && !r.held());
     }

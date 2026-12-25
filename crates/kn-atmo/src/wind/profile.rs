@@ -12,7 +12,8 @@ use kn_units::{Meters, MetersPerSecond, Radians};
 
 /// The meteorological reference height, 10 m.
 pub const REFERENCE_HEIGHT: f64 = 10.0;
-/// The reference terrain's roughness, open country, 0.03 m (EN 1991-1-4 Table 4.1, category II).
+/// The reference terrain's roughness, open country as weather stations stand in, 0.03 m (the "open" class of Davenport's and Wieringa's, *J. Wind Eng. Ind. Aerodyn.* 41, 1992; EN 1991-1-4's own reference,
+/// category II, is 0.05 m).
 pub const REFERENCE_ROUGHNESS: f64 = 0.03;
 /// The top of the boundary layer, where the profile stops growing (§3.1), m.
 pub const BOUNDARY_LAYER_TOP: f64 = 600.0;

@@ -90,3 +90,16 @@ fn the_crack_shows_from_three_quarters_and_softens_the_section() {
     assert!((half_grown.strength() - 0.8375).abs() < 1e-12);
     assert_eq!(Stage::at(1.0).strength(), 0.0);
 }
+
+/// A weld broken before a skip is broken as it begins, whatever its duty rate; it said it had broken before that.
+#[test]
+fn a_broken_weld_is_broken_as_a_skip_begins() {
+    let mut hot = HotSpot::new(Detail::welded(mpa(80.0)));
+    while hot.damage() < 1.0 {
+        swing(&mut hot, 400.0);
+    }
+    let day = Seconds::new(86_400.0);
+    let skip = hot.advance_calendar(day, &[Segment { duration: day, share: 1.0 }]);
+    assert_eq!(skip.fractured_after, Some(Seconds::new(0.0)));
+    assert_eq!(skip.cracked_after, None);
+}

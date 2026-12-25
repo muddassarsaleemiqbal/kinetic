@@ -188,3 +188,36 @@ fn damp_summer_air_is_hazy() {
     assert!(days.iter().all(|(a, b, _)| (a / b - 1.0).abs() < 0.125), "{days:?}");
     assert!((2.2..2.8).contains(&days[0].0) && days[2].0 > 4.0, "{days:?}");
 }
+
+/// The light falls all the way to sunset, also in the clearest air, and in ordinary air with the sun 3° to 5° up it is within 12 W/m² of Kasten & Czeplak's (1980) measured 910 sin h − 30 W/m² for a clear sky.
+#[test]
+fn the_light_falls_all_the_way_to_sunset() {
+    for hazy in [2.2, 3.0, 4.5] {
+        let at = |up: f64| {
+            let zenith = degrees(90.0 - up);
+            clear_sky(zenith, air_mass(zenith, sea_level()), Meters::new(0.0), hazy, watts(1_361.0)).global.value()
+        };
+        let mut before = at(12.0);
+        for step in 1..=120 {
+            let now = at(12.0 - 0.1 * f64::from(step));
+            assert!(now < before, "{hazy}: {now} after {before}");
+            before = now;
+        }
+        if hazy == 3.0 {
+            for up in [3.0_f64, 4.0, 5.0] {
+                let measured = 910.0 * libm::sin(up.to_radians()) - 30.0;
+                assert!((at(up) - measured).abs() < 12.0, "{up}° up: {} for {measured}", at(up));
+            }
+        }
+    }
+}
+
+/// A panel in a building's shade gets the sky's dome and the ground's light, and none of the bright ring round the sun, which the building hides too.
+#[test]
+fn shade_hides_the_bright_ring_round_the_sun() {
+    let sky = Irradiance { global: watts(800.0), direct: watts(750.0), diffuse: watts(130.0) };
+    let panel = |lit| Plane { tilt: degrees(0.0), incidence: 0.8, albedo: 0.2, lit };
+    let shaded = panel(0.0).hdkr(sky, 0.8, watts(1_361.0)).value();
+    assert!(close(shaded, 130.0 * (1.0 - 750.0 / 1_361.0), 1e-9), "{shaded}");
+    assert!(close(panel(1.0).hdkr(sky, 0.8, watts(1_361.0)).value(), 750.0 * 0.8 + 130.0, 1e-9));
+}

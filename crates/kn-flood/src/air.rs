@@ -11,12 +11,13 @@
 //!   atmosphere's through one to the sea or to a vented room.
 //! - **Air bubbles out** of an opening that the water inside does not cover, once it presses harder than the water
 //!   outside at the opening's top. So a hole in a side lets water in and air out past each other until the water inside
-//!   covers it, and only then does the air left hold.
+//!   covers it, and only then does the air left hold. Air bubbles in the same way: a holed room lifted out of the sea, its hatches still shut, lets its water go as air comes in
+//!   past it at the hole's top (a hole of some centimetres; under that water's skin holds, which is left out).
 
 use kn_math::{DQuat, DVec3, det};
 use kn_units::{Joules, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared, Pascals, Seconds};
 
-use crate::opening::{Opening, Room};
+use crate::opening::{Opening, Placed, Room};
 use crate::sounding::Compartment;
 use crate::transfer::Pocket;
 
@@ -87,26 +88,8 @@ pub(crate) fn pockets(
         air.volume = volume.max(1e-9);
         air.pressure = if air.open { atmosphere } else { held / air.volume };
     }
-    // What presses harder than the water over an opening its own room's water leaves bare bubbles out of it.
     for opening in openings {
-        let top = opening.place(pose).top;
-        let [a, b] = opening.between;
-        for (from, to) in [(a, b), (b, a)] {
-            let Room::Compartment(i) = from else { continue };
-            let bare = levels.get(i).is_some_and(|&l| l < top);
-            let Some(mine) = airs.iter().position(|x| x.rooms.contains(&i)) else { continue };
-            let over = match to {
-                Room::Sea => Some((atmosphere, outside.sea)),
-                Room::Compartment(j) => {
-                    airs.iter().find(|x| x.rooms.contains(&j)).and_then(|x| Some((x.pressure, levels.get(j).copied()?)))
-                }
-            };
-            let (Some((pressure, level)), Some(air)) = (over, airs.get_mut(mine)) else { continue };
-            let most = pressure + outside.weight * (level - top).max(0.0);
-            if bare && !air.open && air.pressure > most {
-                air.pressure = most;
-            }
-        }
+        bubbles(&mut airs, opening, &opening.place(pose), &levels, outside);
     }
     let mut out: Vec<Pocket> = compartments.iter().map(|_| Pocket::default()).collect();
     for air in &airs {
@@ -124,6 +107,41 @@ pub(crate) fn pockets(
         }
     }
     out
+}
+
+/// Lets air through `opening` from the side whose water leaves its top bare into water that presses less there than the air does: out to the sea, in from over it, or
+/// from room to room, where what one loses the other gains.
+fn bubbles(airs: &mut [Shared], opening: &Opening, placed: &Placed, levels: &[f64], outside: &Outside) {
+    let [a, b] = opening.between;
+    if placed.area <= 0.0 {
+        return;
+    }
+    for (from, to) in [(a, b), (b, a)] {
+        let side = |room: Room| match room {
+            Room::Sea => Some((None, outside.sea)),
+            Room::Compartment(i) => Some((Some(airs.iter().position(|x| x.rooms.contains(&i))?), *levels.get(i)?)),
+        };
+        let (Some((mine, bare)), Some((theirs, level))) = (side(from), side(to)) else { continue };
+        let air = |of: Option<usize>| {
+            let shut = of.and_then(|n| airs.get(n)).filter(|air| !air.open);
+            shut.map_or((outside.atmosphere.value(), None), |air| (air.pressure, Some(air.volume)))
+        };
+        let ((presses, room), (over, takes)) = (air(mine), air(theirs));
+        let depth = outside.weight * (level - placed.top).max(0.0);
+        if mine == theirs || bare >= placed.top || presses <= over + depth {
+            continue;
+        }
+        let gives = match (room, takes) {
+            (Some(v), Some(w)) => (presses * v + (over + depth) * w) / (v + w),
+            (Some(_), None) => over + depth,
+            (None, _) => presses,
+        };
+        for (of, pressure) in [(mine, gives), (theirs, gives - depth)] {
+            if let Some(air) = of.and_then(|n| airs.get_mut(n)).filter(|air| !air.open) {
+                air.pressure = pressure;
+            }
+        }
+    }
 }
 
 /// One body of air: the rooms that share it, and whether it is the atmosphere's.

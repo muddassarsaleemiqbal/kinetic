@@ -79,3 +79,46 @@ fn squeezed_fast_it_presses_harder_until_it_cools() {
     assert!((fast / 2.0_f64.powf(1.4) - 1.0).abs() < 0.002, "{fast}");
     assert!((slow - 2.0).abs() < 1e-6, "{slow}");
 }
+
+/// A shut room half full of water, holed at its floor and lifted clear of the sea, runs dry as air bubbles in, though slower than a vented one: only the hole's own height drives the
+/// water out, `C A √(2 g · 0.05)` = 4.8 l/s against the 20 l/s that a metre over it starts with.
+#[test]
+fn a_shut_room_lifted_out_of_the_sea_runs_dry() {
+    let left = |vent: bool, seconds: u32| {
+        let corner = DVec3::NEG_ONE;
+        let half = Compartment::new(HydroMesh::block(corner, corner + DVec3::splat(2.0)), CubicMeters::new(4.0));
+        let mut hold = Flooding::new(
+            vec![half.sealed(AIR)],
+            vec![Opening::round(DVec3::Y * -0.9, Meters::new(0.1), [Room::Sea, Room::Compartment(0)])],
+        );
+        if vent {
+            hold.vent();
+        }
+        for _ in 0..seconds * 60 {
+            let _ = hold.step(POSE, Meters::new(-9.0), Seconds::new(1.0 / 60.0), MetersPerSecondSquared::new(9.806_65));
+        }
+        hold.water().value()
+    };
+    let (shut, open) = (left(false, 300), left(true, 300));
+    // The first of it the room gives as its air stretches: 0.35 m³ for 8.7 kPa in 4 m³.
+    let by_hand = 4.0 - 300.0 * 0.62 * 0.007_854 * f64::sqrt(2.0 * 9.806_65 * 0.05);
+    assert!((shut - by_hand).abs() < 0.4 && open < 0.7, "{shut} m³ left, {by_hand} by hand, {open} vented");
+    assert!(left(false, 1_200) < 0.45, "it holds on to its water");
+}
+
+/// Air that bubbles from a shut room into the one next to it, through water over the door on that side, is that room's from then on.
+#[test]
+fn air_that_bubbles_into_the_next_room_stays_there() {
+    let door = Opening::round(DVec3::Y * -0.8, Meters::new(0.2), [Room::Compartment(0), Room::Compartment(1)]);
+    let [parted, joined] = [vec![], vec![door]].map(|doors| {
+        let mut hold = Flooding::new(vec![room(-2.0).sealed(AIR * 3.0), room(0.0)], doors);
+        let _ = hold.pour(1, CubicMeters::new(4.0));
+        let _ = hold.step(POSE, Meters::new(-9.0), Seconds::new(1e-6), MetersPerSecondSquared::new(9.806_65));
+        hold.compartments().iter().map(|c| c.air.unwrap().value() + c.warmth.0.value()).collect::<Vec<_>>()
+    });
+    let whole = |airs: &[f64]| airs.iter().sum::<f64>();
+    assert!((whole(&joined) / whole(&parted) - 1.0).abs() < 1e-6, "{joined:?} where there was {parted:?}");
+    // The first room's air, 0.7 m of water over the door harder than the second's.
+    let (first, second) = (joined[0] / 8.0, joined[1] / 4.0);
+    assert!((first - second - 1025.0 * 9.806_65 * 0.7).abs() < 20.0, "{first} and {second} Pa");
+}

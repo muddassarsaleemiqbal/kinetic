@@ -16,7 +16,7 @@
 //! that section; the channel is taken to be 30 mm wide in the sapwood, an estimate.
 //!
 //! **What breaks.** The energy boils water, at most all that the channel's wood holds, and the steam's own expansion work,
-//! `m R_v T`, pushes on the wood: a tenth of it is taken to stay shut in rather than vent out through the grain and the
+//! `m R_v T`, pushes on the wood: a twentieth of it stays shut in and the rest vents out through the grain and the
 //! hole. Over green wood's tensile strength across the grain, 1.5 MPa for a softwood and 3 for oak, it splits; the split
 //! runs the whole channel, which is what the field shows, from the strike down to the ground. The share held in, a
 //! twentieth, is a calibration and not a measurement: it is what makes Li & Li's own rows come out, a pit in a board at a

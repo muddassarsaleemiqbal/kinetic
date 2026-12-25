@@ -103,7 +103,7 @@ and IEC 61724):
 ```text
 f_h1 = exp(-h / 8000),           f_h2 = exp(-h / 1250)             # h = elevation (m MSL)
 c_g1 = 5.09e-5 · h + 0.868,      c_g2 = 3.92e-5 · h + 0.0387
-GHI_clr = c_g1 · G_on · cos θ_z · exp(-c_g2 · m · (f_h1 + f_h2 · (T_L - 1))) · exp(0.01 · m^1.8)
+GHI_clr = c_g1 · G_on · cos θ_z · exp(-c_g2 · m · (f_h1 + f_h2 · (T_L - 1))) · exp(0.01 · min(m, 10.4)^1.8)   # held past 5° up
 DNI_clr = b · G_on · exp(-0.09 · m · (T_L - 1))                    with b = 0.664 + 0.163 / f_h1
 DHI_clr = max(0, GHI_clr - DNI_clr · cos θ_z)
 ```
@@ -143,7 +143,7 @@ water, $0.75\text{–}0.85$ fresh snow), incident shortwave irradiance uses the 
 A_i   = DNI / G_on                                                 # anisotropy index (circumsolar share)
 R_b   = cos θ_i / max(cos θ_z, 0.087)                              # geometric beam factor (capped near horizon)
 G_dir = DNI · cos θ_i · s_shadow                                   # s_shadow ∈ [0,1] from terrain/building shadow
-G_dif = DHI · (A_i · R_b + (1 - A_i) · F_sky · (1 + f_mod · sin³(β/2)))
+G_dif = DHI · (A_i · R_b · s_shadow + (1 - A_i) · F_sky · (1 + f_mod · sin³(β/2)))
 G_ref = GHI · ρ_g · (1 - F_sky)
 G_POA = G_dir + G_dif + G_ref
 ```

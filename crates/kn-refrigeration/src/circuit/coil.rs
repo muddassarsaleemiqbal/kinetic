@@ -43,7 +43,7 @@ pub struct Blown {
 pub(super) struct Through {
     /// The air as it leaves.
     pub air: Blown,
-    /// The heat its fins take, W, and the water they take out of the air, kg/s.
+    /// The heat its fins take, W, less what their frost takes of them as it thaws, and the water they take out of the air, kg/s.
     pub takes: f64,
     pub dries: f64,
 }
@@ -84,7 +84,7 @@ impl Coil {
             fins[1] = (frost + dries * dt).min(self.blocks.value());
             (SETTLES + FREEZES, 0.0)
         } else {
-            // Its own warmth and what air there is past it thaw it.
+            // Its own warmth thaws it.
             let melts = (0.5 * self.air * (at - FREEZING) / FREEZES).min(frost / dt);
             fins[1] = frost - melts * dt;
             (SETTLES, melts * FREEZES)
@@ -97,8 +97,25 @@ impl Coil {
                 at: Kelvin::new(leaves.max(150.0)).unwrap_or(air.at),
                 damp: air.damp - if flow > 0.0 { dries / flow } else { 0.0 },
             },
-            takes: sensible + dries * settles + melts,
+            takes: sensible + dries * settles - melts,
             dries,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Frost on fins at 5 °C, in still air as warm: what thaws takes its heat of the fins, 0.334 MJ a kilogram. It gave them that much.
+    #[test]
+    fn frost_cools_the_fins_as_it_thaws() {
+        let coil = crate::CircuitSpec::PICKUP.evaporator;
+        let warm = Kelvin::new(FREEZING + 5.0).unwrap();
+        let mut fins = [warm.value(), 0.2];
+        let still = Blown { flow: KilogramsPerSecond::ZERO, at: warm, damp: 0.0 };
+        let through = coil.cools(&still, 1.0, &mut fins, 2.0);
+        let gone = 0.2 - fins[1];
+        assert!(gone > 1e-3 && (through.takes * 2.0 + gone * FREEZES).abs() < 1e-6, "{} W, {gone} kg", through.takes);
     }
 }

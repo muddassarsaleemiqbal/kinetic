@@ -30,7 +30,7 @@ pub struct Segment {
 pub struct Skip {
     /// When its crack became visible, if it did.
     pub cracked_after: Option<Seconds>,
-    /// When it broke through, if it did; the skip stops there.
+    /// When it broke through, if it did, at once where it was broken before; the skip stops there.
     pub fractured_after: Option<Seconds>,
 }
 
@@ -102,6 +102,10 @@ impl HotSpot {
     /// past the segments' end is idle. Stops at fracture.
     pub fn advance_calendar(&mut self, elapsed: Seconds, segments: &[Segment]) -> Skip {
         let mut skip = Skip::default();
+        if self.damage >= 1.0 {
+            skip.fractured_after = Some(Seconds::new(0.0));
+            return skip;
+        }
         let mut clock = 0.0;
         for segment in segments {
             let span = det::min(segment.duration.value(), elapsed.value() - clock);

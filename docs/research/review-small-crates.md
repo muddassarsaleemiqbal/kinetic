@@ -1,0 +1,165 @@
+# A fresh review of seventeen small crates (quality gate row W3)
+
+Static review at 12e2142b by a session that wrote none of them (session 5), reading the code against the sources it cites and working the
+limits by hand. Locations are under each crate's `src/`.
+
+**Seven small faults, all mended in the same commit, and seventeen notes.** The rest agrees with its sources. An air conditioner's coil gained heat as its frost thawed; a relay had two reset times of another
+standard; a weld already broken said that it had broken before a time skip began; in very clear air the light doubled in the last minutes before sunset; a panel in the shade of a building still got the bright ring round the
+sun; a shut, holed room lifted out of the sea never drained; and air that bubbled from one shut room into the next was lost.
+
+## kn-fatigue
+
+**1. Fault, small — a hot-spot already broken, skipped through time, says it broke before the skip began.** `hotspot.rs`,
+`advance_calendar`: at a damage of 1 or more `(1 − damage) / rate` is negative, and minus infinity where the recorded rate is nought.
+MENDED: it is broken as the skip begins, and nothing else changes.
+
+**2. Note — the curves are the standard's design curves, not the mean of what welds stand.** EN 1993-1-9's categories are what 95 % of
+details survive (§7.1(2)), so an average weld lasts two to three times as many cycles. `Curve::lasting` is there for the scatter; whoever
+wants a fleet's welds to fail as real ones do sets its share above one.
+
+Checked and right: `Δσ_D = (2/5)^(1/3) Δσ_C`, `Δσ_L = (5/100)^(1/5) Δσ_D`, the shear curve's `(2/100)^(1/5)`, aluminium's `m₂ = m₁ + 2`; the 60 %
+of a relieved detail's compression, taken from the part of the range under nought; Goodman's line with its floor; the four-point count's closing rule (the middle
+range no larger than either neighbour), its gate, and a full stack's oldest range shed as a half cycle, which in a residue is one of its smallest; Miner's sum in `f64`; a skip's crossing of 0.75 and
+1 in closed form.
+
+## kn-corrosion
+
+**1. Note — aluminium's loss grows by steel's exponent.** `surface.rs` gives the base layer `STEEL_EXPONENT` (0.523) whatever its metal. The design
+means the aluminium shares as pitting beside steel's loss (`damage-wear-wear-faults.md` §3.1), and pits deepen slower than that (about the cube
+root of time), where ISO 9224 gives aluminium's even loss 0.728. After twenty years the three differ by three times. It is a choice, and the crate's words
+should say that it is pit depth and not wall that an aluminium part loses.
+
+**2. Note — past twenty years ISO 9224 goes on in a straight line.** The power law is given to twenty years, and from there at the rate it had then: at
+fifty years 10 % more loss than `layer.rs` gives. Nothing in the game is that old yet.
+
+**3. Note for row R9** — `UNDER_PAINT` (2 %), `GALVANIC` (4 times) and the depths of `grime.rs` are the design's choices, and only the last say so.
+
+Checked and right: ISO 9223's dose-response function, term by term, and its bands for steel and zinc; ISO 9224's exponents for steel and zinc; growth by equivalent age, exact
+for any split of the time; zinc spent to the hour before the steel begins; 50 mg/m² of chloride as 82 mg of salt; salt's 75 % humidity and its brine's −21 °C; the washing
+law `dm/dW = c − m / h` and its closed form; a Florida year's 280 MJ/m² of ultraviolet.
+
+## kn-net-heat
+
+Nothing found. Checked: the cross-flow effectiveness (Incropera's eq. 11.32), its limit at `C_r → 0`, and nought where a side stands still; the exchanger's heat, which leaves the liquid
+and enters the air to the last bit; `4 ε σ T³` as the derivative of a surface's glow; backward Euler's stored heat, which balances exactly.
+
+## kn-align
+
+**1. Note — a point beyond a curve's centre is projected onto its far side.** `plan/alignment.rs`, `project`: Newton's slope `1 − κ d·n` turns negative there, and the
+step goes to the farthest foot and not the nearest. A vehicle on the road or the track is never that far off; a caller that asks for a place across a
+tight bend should know.
+
+Checked and right: the chord of an arc through `sinc`, five-point Gauss–Legendre's nodes and weights, panels by the greatest curvature, the parabola of a vertical curve, a ramp's ends held.
+
+## kn-aero-duct
+
+**1. Note — wind from behind gives the core nothing.** `duct.rs`, `ram_pressure` takes only air that meets the grille. A parked car with the wind behind it in truth has
+its flow pushed back a little; the fan still draws.
+
+Checked and right: the fan's parabola and its affinity laws, the operating point in closed form with the stopped fan as a resistance, Altshul's contraction (one at a
+full opening, so an open shutter costs nothing), the sunk segment's share and centroid, a blade's bend and moment integrated by hand, and the thin arc's `4 c t f² / 45` with its edges the farthest fibre.
+
+## kn-net-protection
+
+**1. Fault — two of the relay's three reset times are another standard's.** `relay.rs` gave IEC 60255-151's curves A, B and C the reset times 12.1, 21.6 and 29.1 s; the last two are
+IEEE C37.112's, for its own very and extremely inverse curves. Makers print 9.7, 43.2 and 58.2 s with the IEC curves (GE's T60 manual, table 5-33, after BS 142). A relay therefore forgot
+a fault's heat twice as fast as it should. MENDED. The standard itself is a paid one and was not read.
+
+Checked and right: the three curves' `k` and `α`; the inverse-time law's closed form and each device's times at its standard's gates, by hand; the residual device's bands; Nusselt's running film and
+Jeffreys' draining one; IEC 60507's salinity; a sphere's conductance `σ √(4π A)`; a box's fill and drain, whose root of the head falls evenly.
+
+## kn-refrigeration
+
+**1. Fault — frost warmed the coil it thawed on.** `circuit/coil.rs`, `cools`: the heat that melts the frost was added to what the fins take and not taken from it, so an evaporator that stood to thaw gave its
+refrigerant 0.67 MJ for each kilogram of frost too much. MENDED, with a test that the fins lose what the frost takes.
+
+Checked and right: the saturation line, density, enthalpy and latent heat against Çengel's table by the module's own test of his example 11-1; Magnus' coefficients over water and ice; the
+clearance's share of a stroke; the choked leak's 0.63; the bypass factor on heat and vapour alike.
+
+## kn-crop
+
+Nothing found. Its laws are its sources' own fits, and what is fitted to one number is tested on another (the peak of Tremblay's baler sets it, and its mean follows). The thin net's balance `T = p r` and the foot's
+area by weight over pressure are right.
+
+## kn-dust
+
+Nothing found. Checked: Shao and Lu's threshold, Fécan's moisture, White's flux, Marticorena's `α` and its units, AP-42's equation in its pounds and miles and its moisture curve at two and five times;
+a grain's shadow `3 C / (ρ d)`; Stokes' fall; the puff's image, what it lays down, rain's `3 E R / 2 D`, the light through it along any line; whitecaps and saltating snow.
+
+## kn-terrain-contact
+
+**1. Note — in ground without friction the weight of the wedge counts nine times.** `bulldoze/hegedus.rs`: as `φ → 0` Vesić's `N_γ / tan φ` goes to 4 and `K_pγ` to 9, where a passive wedge in such ground
+pushes back with its weight once (Rankine). In wet clay, 20 cm ahead of a wheel, that is 3 kN too much for each metre of width beside a cohesion's 30, and Wong's chart has no such value to read; a tenth of the push at the worst.
+
+Checked and right: Hegedus and Bekker's two coefficients, Holm's share, Lyasko's slip-sinkage and its cap, the grouser's sides with Jaky's `K₀`.
+
+## kn-weather-radiation
+
+**1. Fault — in clear air the light grew as the sun set.** `clear.rs`: Ineichen and Perez's factor `exp(0.01 m^1.8)` for the bright ring round a low sun outgrows the air's own dimming past an air mass of 15 or so. At a turbidity of 2 the
+global light fell to 73 W/m² with the sun 3° up and rose to 127 at half a degree; at 1.5 to 230. The usual codes leave the factor out, which gives 31 W/m² where 49 were measured 5° up. MENDED: it is held at what it is there; from there
+down the light falls to nothing, and in ordinary air it is within 12 W/m² of Kasten and Czeplak's measured clear sky.
+
+**2. Fault — a shaded panel got the light of the sky round the sun.** `plane.rs`, `hdkr`: the circumsolar share of the diffuse light comes from beside the sun, so what hides the sun hides it. A flat panel in a building's shade at noon got 130 W/m²
+where the dome gives 58. MENDED: it goes with `lit`, as the beam does.
+
+**3. Note — a full deck of thin high cloud takes as much light as stratus.** `cloud.rs`, `through` dims the global light by the cover alone, 75 % of it at a full one. Kasten and Czeplak's own table lets 61 % of the light through a sky of
+cirrus against 25 % through one of stratocumulus. The beam goes by each deck's water and is right.
+
+Checked and right: Spencer's series, Kasten and Young, Ineichen's 2008 turbidity with Gueymard's water, Hay–Davies–Klucher–Reindl, Brutsaert, Alduchov and Eskridge over water and ice and their slopes; Meeus' sun, equation of time, refraction and distance;
+the Almanac's moon with its parallax, the phase angle, Krisciunas and Schaefer's light; the column's tridiagonal solve and the latent heat it gives back when nothing is left to dry; the rail's plate.
+
+## kn-atmo
+
+**1. Source put right** — `wind/profile.rs` called 0.03 m EN 1991-1-4's category II, whose roughness is 0.05 m. It is Davenport's "open" class, and the value is right for a wind measured at a weather station.
+
+**2. Note — humidity below freezing means two things.** `moist.rs` takes it over ice there, `kn-weather-radiation` over water, as weather stations report it. At −20 °C the two differ by a fifth of the vapour, which weighs nothing in the air's density; a
+frost point read from the one is a degree or two off the other's.
+
+**3. Note — a wall's shelter ends in a step.** `wind/shelter.rs`: at eight heights behind a solid wall the wind is still 9 % down, and at eight heights and a centimetre not at all.
+
+**4. Note — a wake over the ground blows through it.** `wake/trail.rs` moves the pair of vortices by their images in the ground, and `VortexSegment::velocity_at` leaves the images out of the wind that others feel there.
+
+Checked and right: the standard atmosphere in each layer, up and down, and its density altitude inverted; the inversion's pressure; Sutherland; the Dryden filters' gains against their variance; the frozen field's unit variance through its trilinear lookup, and
+`k × ξ`; 0.634 for the dissipation; Leishman's wake and Verhoff's jet; Lamb's pair over the ground; Sarpkaya's link times, which meet at 0.0121 and 0.2535; the Burnham–Hallock segment; Oseguera and Bowles' downburst, its 0.2357 and its continuity; the
+wind's veer, clockwise with height.
+
+## kn-weather-lightning
+
+**1. Note — whether wood is left burning goes by the median flash's charge.** `timber.rs`, `struck`: so no negative flash ever lights a tree, though one in six carries the 20 C it takes. The strike's event has the charge that was drawn, and whoever strikes the
+world's trees with this should pass it. The text said that a tenth of the steam's work stays shut in, where the number is a twentieth; put right.
+
+Checked and right: Price and Rind twice, CIGRE's current and steepness, Berger's charges, IEC 60949's strap (5.9 and 37 MA²s), Dwight's rod and its breakdown, the rolling sphere and its ties, IEEE 80's step voltage, IEC 62305-4's loop, term by term, the shield wire's
+share, the arrester's charge, the melted hemisphere.
+
+## kn-flood
+
+**1. Fault — a shut room lifted out of the sea kept its water for good.** `air.rs` let air bubble out of a room and never in: a holed hull with its hatches shut, hoisted clear, hung on to its water like a bottle with a finger on it, however wide the hole. MENDED: air comes in past the water at
+the hole's top, so the hole's own height drives the water out. Holes of a centimetre or two, which water's skin does stop, are not told apart.
+
+**2. Fault — air that bubbled from one shut room into another was lost.** The room it left was set to the water's pressure over the door, and the other gained nothing. MENDED: the two share it, the one harder pressed by the water's depth over the door.
+
+Checked and right: the pairwise step in all four regimes and the volume at which each ends; Villemonte's drowned weir; the flat grate's change of law at `1.5 A / P`, where the two flows meet; the compartment's sounding by the divergence theorem; the fixed beam's `2 σ_y Z`; the first mode's static share `4B/π²` and
+the centre's shift; the righting arm's sign; the slider-crank both ways, and the rod's force.
+
+## kn-tree
+
+Nothing found. Checked: the stem's mass, moments, bow and the height at which it breaks, each by its integral; the roots' `2x/(1 + x²)`, what they keep, and the root of its cubic; Tada's cracked strip and Sih's 2.35 for spruce; the split's released energy; the wedge; the roots' wood against the three pines dug up.
+
+## kn-impact
+
+Nothing found. Checked: the clamped strip's collapse and Jones' two branches with the work under them; Forrestal's `S`, the penny and the through crack; Abramowicz and Jones' box and tube; the dent's quadratic; the pane's drift and winding; the latch's ellipse; the door's diagonal, 5.7 mm; the handle's 35 g; the wedge's beams
+with `π/8 − 8/9π`.
+
+## kn-weather-surface
+
+**1. Note — snow settles by its weight alone.** `snow.rs`: Anderson's other term, by which fresh snow's grains round and it packs by a fifth a day whatever lies on it (2.8 × 10⁻⁶ a second at 0 °C, under some 100 kg/m³), is left out, so 10 cm of powder is 86 kg/m³ after
+a day at −5 °C where it would be about 100. The viscosity's own three numbers are nobody's set: SNTHERM (and VIC after it) have 3.6 × 10⁶ Pa·s with 0.08 and 0.021, against 3.7 × 10⁶ with 0.081 and 0.018 here, 2.4 times as soft at 300 kg/m³. Models differ among
+themselves by more than that.
+
+**2. Note — a fence's drift is not quite the snow it holds.** `drift.rs`: what a fence holds grows as the 2.2 power of its height and the shape drawn as the square, so 3 m of fence shows a fifth less snow than it took, and a solid wall half as much again; `reach` shortens a part-full drift and
+`behind` does not.
+
+**3. Note — snow above freezing.** `snow.rs`: `119.2 + 45 T` is the design's and not Hedstrom and Pomeroy's, who have one expression for every temperature; at 2 °C it is 209 kg/m³ against 179.
+
+Checked and right: Kelvin's functions by their series, the plate's sag and moment, the critical speed; `1.5 / 6^⅓`; Li and Pomeroy, Pomeroy and Gray, the suspended snow's 1.546; Penman's units; Gallaway's 0.01487; the brine's quadratic and the salt's deepest; Jones' glaze; Stefan's ice under its
+blankets; the linear reservoirs; Föhn's skier.
