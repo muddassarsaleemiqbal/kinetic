@@ -317,3 +317,59 @@ fn sliding_contacts_on_one_body_each_oppose_their_own_slip() {
     assert!((dv - hv).length() < 1e-6 * hv.length(), "Δv {dv} against {hv}");
     assert!((dw - hw).abs() < 1e-6 * hw.abs(), "Δω {dw} against {hw}");
 }
+
+/// A row that may hold nothing holds no carcass bent either: a cube that drifts off with its cap at nothing leaves the carcass
+/// straight, its damper letting go of the bend it had, `u₁ = c u₀ / (h k + c)` a step, on either solver. Carried on by the
+/// rim's travel as a tread that holds, it stood bent by all the way that the cube had gone, and pushed it that way as soon as it had
+/// grip again.
+#[test]
+fn a_row_without_a_grip_lets_its_carcass_go() {
+    for machine in [false, true] {
+        let (mut w, body, m) = cube(DVec3::ZERO, DVec3::X * 3.0);
+        w.set_machine_solver(machine);
+        let (h, k) = (w.settings().step.value(), 1e5);
+        let c = 2.0 * (k * m).sqrt();
+        let bent = |deflection: f64, cap: f64| ExternalKind::Series {
+            stiffness: k,
+            damping: c,
+            deflection,
+            tread: 0.0,
+            drift: 0.0,
+            cap,
+        };
+        let row = on(&mut w, body, DVec3::X, bent(0.01, 0.0));
+        let mut want = 0.01;
+        for step in 0..60 {
+            w.step();
+            want *= c / (h * k + c);
+            let at = w.external_row_position(row).unwrap();
+            assert!((at - want).abs() < 1e-3 * 0.01, "machine {machine}, step {step}: {at} against {want}");
+        }
+        assert!((w.velocity(body).unwrap().0.x - 3.0).abs() < 1e-12, "machine {machine}");
+    }
+}
+
+/// A cube on a slope with a grip of `μ` 0.5 of the load it stands with, its cap found in the solve (`World::tie_friction`): it
+/// holds at `tan θ` 0.45, and past 0.5 slides at `g (sin θ − μ cos θ)`, to the first step's worth of a slope with nothing yet on it;
+/// and its carcass is bent by what it carries, `F / k`, on either solver. Judged by the cap in its kind, which such a row leaves at
+/// nothing, it was carried on by the cube's way down: 0.22 m after a second in place of 0.27 mm.
+#[test]
+fn a_grip_tied_to_its_load_is_bent_by_what_it_carries() {
+    for (machine, slope) in [false, true].into_iter().flat_map(|m| [0.45_f64, 0.55, 0.8].map(|s| (m, s))) {
+        let (theta, g, k, mu) = (slope.atan(), 9.81, 1e6, 0.5);
+        let (mut w, body, m) = cube(DVec3::new(g * theta.sin(), -g * theta.cos(), 0.0), DVec3::ZERO);
+        w.set_machine_solver(machine);
+        let normal = on(&mut w, body, DVec3::Y, ExternalKind::Unilateral { gap: 0.0 });
+        let grip = on(&mut w, body, DVec3::X, carcass(k, m, 0.0));
+        assert!(w.tie_friction(grip, normal, mu, kn_units::Newtons::new(0.0)));
+        for _ in 0..240 {
+            w.step();
+        }
+        let speed = w.velocity(body).unwrap().0.x;
+        let want = (g * (theta.sin() - mu * theta.cos())).max(0.0);
+        assert!((speed - want).abs() < 0.01, "machine {machine}, slope {slope}: {speed} against {want}");
+        let bend = w.external_row_position(grip).unwrap();
+        let want = g * m * theta.sin().min(mu * theta.cos()) / k;
+        assert!((bend.abs() / want - 1.0).abs() < 1e-6, "machine {machine}, slope {slope}: {bend} against {want}");
+    }
+}

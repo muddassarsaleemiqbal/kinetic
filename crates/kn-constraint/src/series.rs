@@ -117,13 +117,16 @@ pub(crate) struct Carried {
     pub(crate) curve: f64,
     /// The rim point's travel along the row over the substep, as the positions move it.
     pub(crate) travel: f64,
+    /// How much of its cap it used, for a row tied to the push of another solved with it (`block/coulomb.rs`): the cap in its kind is
+    /// none of its own then.
+    pub(crate) used: Option<f64>,
 }
 
 /// Carries each series row's carcass deflection over a substep `h` (module documentation): by the rim point's travel
 /// less the tread's slip while the tread holds, `u₁ = u₀ + Δx + λ / c_s − d h` (`d` its own slip rate, `drift`); by the
 /// end force alone once the row, or its
-/// pair, stands on its friction ellipse and the tread slides, `u₁ = (c (u₀ + δ) − λ) / (h k + c)`. Returns the rows whose
-/// treads held.
+/// pair, stands on its friction ellipse and the tread slides, `u₁ = (c (u₀ + δ) − λ) / (h k + c)`. A tread that may hold nothing
+/// slides (`docs/decisions.md` §1544). Returns the rows whose treads held.
 pub(crate) fn carry(externals: &mut [kn_articulation::ExternalEntry], carried: &[Carried], h: f64) -> Vec<usize> {
     let mut stuck = Vec::new();
     // The first carried of each row.
@@ -134,13 +137,16 @@ pub(crate) fn carry(externals: &mut [kn_articulation::ExternalEntry], carried: &
         Some(kn_articulation::ExternalKind::Series { cap, .. }) => h * kn_math::det::max(cap, 0.0),
         _ => 0.0,
     };
-    let share = |end: f64, most: f64| if most > 0.0 { end / most } else { 0.0 };
-    for c in carried {
+    // How much of its cap a row uses, `none` for one that may hold nothing.
+    let share = |externals: &[kn_articulation::ExternalEntry], c: &Carried, none: f64| {
         let most = cap(externals, c.row);
+        c.used.unwrap_or(if most > 0.0 { c.end / most } else { none })
+    };
+    for c in carried {
         let partner = externals.get(c.row).and_then(|e| e.partner);
-        let other = partner.and_then(|p| entry(p).map(|o| share(o.end, cap(externals, p))));
-        let used = kn_math::det::hypot(share(c.end, most), other.unwrap_or(0.0));
-        let slides = most > 0.0 && used >= 1.0 - 1e-9;
+        let other = partner.and_then(|p| entry(p).map(|o| share(externals, o, 0.0)));
+        let used = kn_math::det::hypot(share(externals, c, 1.0), other.unwrap_or(0.0));
+        let slides = used >= 1.0 - 1e-9;
         let Some(e) = externals.get_mut(c.row) else { continue };
         if let kn_articulation::ExternalKind::Series { stiffness, damping, deflection, tread, drift, .. } = &mut e.kind
         {

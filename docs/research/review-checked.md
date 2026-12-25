@@ -9,7 +9,10 @@ kn-terrain-contact and kn-terrain-tool. Each is read again by somebody who neith
 | kn-engine | the main build, session 6 in part | session 5 | four faults, one of them large |
 | kn-contact | the main build | session 5 | two faults, both large |
 | kn-terrain-contact, kn-terrain-tool | session 5 | the collapse session, taken | — |
-| the other six | session 5 | — | — |
+| kn-person | session 5 | session 9 | nothing; a blind spot in the check of its scenes (decision 1543) |
+| kn-lab-person, kn-lab-air-water | session 5 | session 9 | three faults of the labs, none of the physics |
+| kn-constraint | session 5 | session 9, in part | two faults, small in most scenes |
+| kn-couple-person, kn-physics | session 5 | — | — |
 
 ## kn-engine
 
@@ -27,6 +30,22 @@ have, the exhaust from the formation of its smoke to its steam, its filter, its 
 
 1. **Fault: faces laid together at no distance at all** were found by one corner, along whichever way the distance search ended. Five of the twenty-one joints of a stone arch began so, with nothing to hold them until they had fallen 2 mm (decision 1514).
 2. **Fault: equal faces square on one another lost a corner** in one pair of ten, however they were turned and at any distance: of 3,000 pairs of equal crates 281 were found by three corners and 3 by two; of equal wedges one in four had a corner twice (decision 1514).
+
+## kn-person
+
+Read whole: the balance and its falls, the gait, the reach, the body and its joints, the physiology of heat, work, breath and drowning. It agrees with its sources. One check of its scenes saw less than it said: whether a scene goes the same on one thread as on ten was judged by its bodies' motion and a few counts, so a
+difference in anything else it saves would have passed. The check reads the whole save now, and found one such difference at once, in the train (decision 1543).
+
+## kn-lab-person, kn-lab-air-water
+
+What is shown agrees with what is solved. Three faults of the labs (decision 1570): on five benches the panel said that nobody was there; a second rain on a worker was not heeded; a craft that started again was out of the picture until the next beat.
+
+## kn-constraint, in part
+
+1. **Fault: a grip with give that may hold nothing stayed bent** (`series.rs`). With no load on it a tyre's or a track's grip was kept at whatever the wheel had moved since, and pushed the wrong way for a step when the load came back (decision 1544).
+2. **Fault: the same for one whose limit goes by its load.** The two threw a wagon with a burnt-off axle clear of its rails from each of 12 starts, where three of its axles should stay on (decision 1544).
+
+Read besides: `rows.rs`, `loose.rs`, `held.rs` and what is under it, `keep.rs`. Nothing wrong there.
 
 ## What went back
 

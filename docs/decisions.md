@@ -37519,6 +37519,23 @@ which does without it. What it left is its test, `a_line_is_cut_into_the_cells_i
 
 **Effect.** What `kn-forge hash` prints is new for every scene, and moves with the save's layout too.
 
+## 1544. A grip that may hold nothing slides (`kn-constraint`, `series.rs`) (2026-12-25, gate row W4)
+
+**Context.** A second reading for the quality gate. A series row (a tyre's, a track's or a wagon spring's friction with some give in it) carries its carcass on by the rim's travel while its tread holds, and by its force alone once it slides. Whether it slides was judged by its force as a share of the cap in its kind, "no" where that cap is nothing. Two rows have none there: one with no load on it, and one whose cap is found in the solve from another row's push (`World::tie_friction`). Both were carried on as if they held: a cube drifting off at 3 m/s had its carcass bent by 12.5 mm more every step, and a tied one sliding down a slope for a second stood bent by 0.22 m where its force bends it by 0.27 mm. When the load came back the row pushed that way with its whole cap for a step. The machine solver had both right.
+
+**Decision.** A row that may hold nothing slides: its damper lets the bend go, `u₁ = c u₀ / (h k + c)`. A tied one is judged by the cap that its normal's impulse gives in the same pass, as its block bounds it (`block/coulomb.rs`, `used`).
+
+**Effect.** Of the 53 large scenes tried three have new hashes: the digger's trench (T1-digger), whose tracks' shoes come off the ground and on again, and L3 and L5, whose sites have such machines.
+
+**What moved with it: wheels that leave their rails.** A wheel clear of its rail for a substep may hold nothing, and it came down with its patch bent by all it had slid across meanwhile, far
+more than a patch in full slip is. That push threw the wagon of §1104 off: its burnt axle left the rail 0.35 s after it broke, took the second axle with it within a tenth of a second and all four within
+five, from each of twelve starts. Without it the axle leaves in 0.7 to 1.5 s and drags along on the sleepers, the other three stay on their rails, and the bogie's corner sinks by 98 mm and no further, as the springs'
+law has it: 58 mm from the two on the diagonal beside it going onto their solid, and up to 62 more as the one across lets go. The corner's box hangs 330 mm over the sleepers then and does not come down on them;
+the test had taken that from the wagon thrown off whole and asks for the 98 mm now. A lone worn wheelset at 40 m/s hops a little otherwise over the sleepers. One run says nothing there, so sixteen are watched:
+half come down to within a centimetre of the 0.316 m of the hand sum (0.319).
+
+**Tests.** `a_row_without_a_grip_lets_its_carcass_go` and `a_grip_tied_to_its_load_is_bent_by_what_it_carries`, on both solvers; each failed on this one before.
+
 ## 1545. A network's parts are shared out only where there is work for a thread (`kn-net-core`, `network/newton.rs`) (2026-12-25, gate row F2, scene DW4)
 
 **Context.** Row F2 asks that a scene eight times as large cost at most ten times as much. DW4's vehicles, eight hundred for a hundred, took 68 ms a frame for their networks where they took 0.54. Each has five oil lines that nothing joins, five parts,

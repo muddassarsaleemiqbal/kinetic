@@ -27,7 +27,17 @@ impl Scene<'_> {
         let moved: Vec<Vec<_>> = rows
             .par_iter_mut()
             .with_min_len(grain)
-            .map(|rows| rows.iter_mut().filter_map(|row| moved_external(scene, row, h)).collect())
+            .map(|rows| {
+                let tied = crate::block::coulomb::used(rows, h);
+                let mut moved: Vec<_> = rows.iter_mut().filter_map(|row| moved_external(scene, row, h)).collect();
+                for (ei, share) in tied {
+                    let its = moved.iter_mut().find(|(e, ..)| *e == ei).and_then(|(_, _, on)| on.as_mut());
+                    if let Some(on) = its {
+                        on.used = Some(share);
+                    }
+                }
+                moved
+            })
             .collect();
         let mut carried = Vec::new();
         for (ei, to, on) in moved.into_iter().flatten() {
@@ -125,6 +135,7 @@ pub(crate) fn moved_external(
         end: if *whole { lambda } else { 2.0 * lambda - row.held },
         curve: *curve,
         travel: h * rate,
+        used: None,
     });
     *stuck = false;
     *end = Some(at_end);

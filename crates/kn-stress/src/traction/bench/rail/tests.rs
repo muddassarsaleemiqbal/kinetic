@@ -31,26 +31,36 @@ fn a_wheelset_sways_at_klingels_wavelength() {
     }
 }
 
+/// Its axle stands 0.46 + 0.028 − 0.172 = 0.316 m high on the sleepers, a flange's tip and a rail's height lower than on the rails. A second after it is thrown off, it cuts into
+/// their edges as it strikes them and hops from one to another. Where in its hop it is at a time hangs on where it left the rails, so sixteen of them are watched, at speeds an
+/// eighth of a metre a second apart: half of them come down to within a centimetre of there, and half never hop to their height on the rails (`docs/decisions.md` §1544).
 #[test]
 fn a_worn_wheelset_derails_at_speed_and_runs_on_the_bed() {
-    let mut s = Sway::new(40.0, Tread::Hollow).unwrap();
-    let mut left = 0;
-    let (mut low, mut high) = (f64::MAX, 0.0_f64);
-    while left < 2 * RATE {
-        assert!(!s.step());
-        left += u32::from(s.reading().derailed);
-        if left > RATE {
-            (low, high) = (low.min(s.front().y), high.max(s.front().y));
-        }
-    }
-    // Its axle stands 0.46 + 0.028 − 0.172 = 0.316 m high on the sleepers, a flange's tip and a rail's height lower than
-    // on the rails. A second after it is thrown off, it cuts into their edges as it strikes them and hops from one to
-    // another, never back up to the rails.
-    let speed = s.reading().speed;
-    println!("on the sleepers at {low:.3} to {high:.3} m, down to {speed:.1} m/s");
-    // Up to its flange's height over the rail's head, a hop's, it is not back on it.
-    assert!(low > 0.27 && low < 0.33 && high < RADIUS + 0.01, "{low} to {high}");
-    assert!((30.0..38.5).contains(&speed), "{speed}");
+    let runs = std::array::from_fn::<_, 16, _>(|k| {
+        std::thread::spawn(move || {
+            let mut s = Sway::new(39.0 + 0.125 * f64::from(u8::try_from(k).unwrap()), Tread::Hollow).unwrap();
+            let mut left = 0;
+            let (mut low, mut high) = (f64::MAX, 0.0_f64);
+            while left < 2 * RATE {
+                assert!(!s.step());
+                left += u32::from(s.reading().derailed);
+                if left > RATE {
+                    (low, high) = (low.min(s.front().y), high.max(s.front().y));
+                }
+            }
+            [low, high, s.reading().speed]
+        })
+    });
+    let runs = runs.map(|r| r.join().unwrap());
+    let middle = |i: usize| {
+        let mut all = runs.map(|r| r[i]);
+        all.sort_by(f64::total_cmp);
+        0.5 * (all[7] + all[8])
+    };
+    let [low, high, speed] = [0, 1, 2].map(middle);
+    println!("on the sleepers at {low:.3} to {high:.3} m, down to {speed:.1} m/s; {runs:.3?}");
+    assert!((low - 0.316).abs() < 0.01 && high < RADIUS, "{low} to {high}");
+    assert!(runs.iter().all(|[_, _, v]| (29.0..38.5).contains(v)), "{runs:?}");
 }
 
 #[test]
@@ -442,12 +452,13 @@ fn a_bolted_track_lies_still_in_the_sun_until_its_gaps_are_shut() {
 }
 
 /// A full wagon's broken bearing seizes within a few kilometres of its hour's running, burns its journal off in minutes, and its axle, held at the other end alone, lifts out
-/// of its rail; the frame's corner comes down on the sleepers. One whose bearing is sound runs on, hardly warm.
+/// of its rail and drags along on the sleepers. The frame's corner sinks: the springs on the diagonal beside it have the bogie's 414 kN between them, 207 each for 104 before, which presses each from 62 mm
+/// onto its solid at 91, and the frame leans over them by 58 mm at the free corner, and by up to another 62 as the spring across from it lets go. One whose bearing is sound runs on, hardly warm.
 #[test]
 fn a_broken_bearing_burns_its_axle_off_and_derails_its_wagon() {
     let mut s = Burning::new(true).expect("the wagon builds");
     let (mut was, mut t, mut seized, mut burnt, mut off) = (State::Failing, 0.0, None, None, None);
-    let mut down = 0.0_f64;
+    let (mut before, mut sunk) = (0.0, (f64::MAX, 0.0_f64));
     loop {
         let over = s.step();
         t += 1.0 / f64::from(RATE);
@@ -463,17 +474,23 @@ fn a_broken_bearing_burns_its_axle_off_and_derails_its_wagon() {
         if r.derailed > 0 && off.is_none() {
             off = Some(t);
         }
-        down = down.max(r.down);
+        let (box_, _, gone) = s.journal().unwrap();
+        if !gone {
+            before = box_.position.y;
+        } else if off.is_some_and(|off| t > off + 1.0) {
+            sunk = (sunk.0.min(before - box_.position.y), sunk.1.max(before - box_.position.y));
+        }
         if over {
             break;
         }
     }
     let r = s.reading();
-    println!("seized {seized:?}, burnt {burnt:?}, off {off:?}, corner down with {down:.0} N; {r:?} {:.2?}", s.front());
+    println!("seized {seized:?}, burnt {burnt:?}, off {off:?}, corner down by {sunk:.3?}; {r:?} {:.2?}", s.front());
     let (seized, burnt, off) = (seized.unwrap(), burnt.unwrap(), off.expect("derailed"));
     assert!((60.0..300.0).contains(&(4.0 * (burnt - seized))), "{}", 4.0 * (burnt - seized));
-    assert!(off >= burnt && off - burnt < 5.0 && down > 5e4, "{off} {burnt} {down}");
-    assert!(r.speed < 5.0 && s.front().y > 0.5, "{r:?}");
+    assert!(off >= burnt && off - burnt < 5.0, "{off} {burnt}");
+    assert!(sunk.0 > 0.058 && sunk.1 < 0.12, "{sunk:?}");
+    assert!(r.speed < 13.0 && s.front().y > 0.5, "{r:?}");
     let mut s = Burning::new(false).unwrap();
     for _ in 0..480 {
         assert!(!s.step());

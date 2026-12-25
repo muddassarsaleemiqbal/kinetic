@@ -15,7 +15,7 @@ use kn_articulation::ExternalKind;
 mod active;
 mod branch;
 mod contacts;
-mod coulomb;
+pub(crate) mod coulomb;
 mod fallback;
 mod groups;
 mod halves;

@@ -81,3 +81,20 @@ pub(super) fn solve(
     }
     x
 }
+
+/// How much of its cap each series row uses that is tied to a normal of the same `rows`, by its place among the externals: over the
+/// substep `h`, both rows' impulses as the pass left them.
+pub(crate) fn used(rows: &[Row], h: f64) -> Vec<(usize, f64)> {
+    let push = |ei: usize| rows.iter().find(|r| r.owner == Owner::External(ei)).map(|r| r.lambda);
+    let tied = rows.iter().filter_map(|row| match (row.kind, row.owner) {
+        (Kind::External { kind: ExternalKind::Series { .. }, coulomb: Some(c), .. }, Owner::External(ei)) => {
+            Some((ei, row.lambda, c))
+        }
+        _ => None,
+    });
+    tied.filter_map(|(ei, lambda, c)| {
+        let cap = h * c.cohesion + c.mu * kn_math::det::max(push(c.normal)?, 0.0);
+        Some((ei, if cap > 0.0 { lambda / cap } else { 1.0 }))
+    })
+    .collect()
+}
