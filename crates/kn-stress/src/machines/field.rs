@@ -146,6 +146,7 @@ impl Field {
     #[must_use]
     pub fn new(kinds: &[Kind]) -> Option<Self> {
         let mut world = World::new(Settings { step: Seconds::new(DT), ..Settings::default() });
+        world.set_machine_solver(true);
         let terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
         let mut machines = Vec::with_capacity(kinds.len());
         for (k, kind) in kinds.iter().enumerate() {

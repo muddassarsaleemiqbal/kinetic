@@ -136,6 +136,7 @@ impl Scene {
     fn built(k: u32, lanes: &[u32], per_lane: u32, powered: bool) -> Option<Self> {
         let fields = k.max(1);
         let mut world = World::new(Settings::default());
+        world.set_machine_solver(true);
         let pickups = pickups(&mut world, (fields, lanes, per_lane), (1, [0.0, 0.0]))?;
         let (mut machines, mut gauges): (Vec<Box<dyn Machine>>, _) = (Vec::new(), Vec::new());
         for (id, (pickup, gauge)) in (1u32..).zip(pickups) {

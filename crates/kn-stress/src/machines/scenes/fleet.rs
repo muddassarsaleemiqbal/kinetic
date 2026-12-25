@@ -62,6 +62,8 @@ impl Fleet {
     #[must_use]
     pub fn new(mix: Mix, count: usize) -> Option<Self> {
         let mut stand = Stand::new(DT)?;
+        // Each engine with its driveline by itself, solved whole (decision §1461).
+        stand.world.set_machine_solver(true);
         let mut units = Vec::with_capacity(count);
         for k in 0..count {
             let spec = match mix {

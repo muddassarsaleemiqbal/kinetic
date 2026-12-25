@@ -34516,3 +34516,13 @@ over yet, and each of those is one machine a world, so no hash moves with this.
 **Tests.** `machines_apart_swing_as_alone_until_something_ties_them`: each to the last bit as alone, then tied by a damper.
 
 
+## §1461 The engines, the field machines and the pickups step on the machine solver (`machines/scenes/fleet.rs`, `machines/field.rs`, `traction/mixed/scene.rs`) (2026-12-25, speed S16, S19, S20)
+
+**Decision.** M1's fleet of engines, M4's field and C1's pickups are told to use the machine solver, each machine by itself (§1460). Every step of theirs is one it takes, over whole runs, and none of their speeds is anything but a number (§1426's row without bounds was what broke them before).
+
+**Effect.** Whole frames here, in turn, on the world's own solver and on this one: M1 190 to 93 ms, M4 38 to 30, C1 87 to 74. Most of what is left of M1 is the engines' gas and the joint systems themselves, of C1 and M4 the tyres on the ground. New hashes for the three.
+
+**Rejected.** The haulers: with a dead engine theirs steers 1.05 m off its lane where 0.8 is allowed, and its gravel slides at 24.2 degrees where 23 is right to one. They keep the world's own until that is understood. A far pickup, brought down to one tree, keeps it as well, as a town's far cars do.
+
+**Tests.** The tests of the machines' scenes, of the field and of the pickups, all on this solver now.
+
