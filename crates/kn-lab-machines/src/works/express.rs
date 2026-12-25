@@ -56,7 +56,7 @@ pub(super) fn show(out: &mut Works, e: &Express, turns: &Turns) {
     for side in [-AXLES, AXLES] {
         let at = DVec3::new(side, WHEEL, BEHIND);
         let faces = Placed::at(at).turned(DQuat::from_rotation_y(FRAC_PI_2));
-        out.shaft((0.14, WHEEL), RUBBER, &faces, turns.of(0).geared(-1.0));
+        out.shaft((0.14, WHEEL), RUBBER, &faces, turns.of(0));
         out.shaft((0.16, 0.45 * WHEEL), MARK, &Placed { position: at + DVec3::Z * 0.02, ..faces }, turns.of(0));
     }
     pantograph(out, (roof + 0.5 * CAR.1, WIRE + lift - down), r.closed.1, r.power.1);

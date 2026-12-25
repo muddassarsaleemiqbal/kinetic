@@ -271,7 +271,7 @@ fn lines(lab: &mut Lab, tint: Tint) -> Vec<(String, Color)> {
         (true, false) => "the camera is left where it was (the player is the amber post)",
     };
     out.push((camera.to_owned(), PLAIN));
-    out.push((format!("coloured by {}", if on_site { tint.on_site() } else { tint.name(at_train) }), PLAIN));
+    out.push((format!("coloured by {}", tint.name(lab.shown.as_ref())), PLAIN));
     out.push(hashes(lab.hashes));
     out.push((KEYS.to_owned(), PLAIN));
     out
@@ -313,6 +313,23 @@ mod tests {
         assert!(out[3].0.starts_with("8 of 8 streets reduced"), "{}", out[3].0);
         lab.frames = vec![Frame { lod: 0.5, total: 9.0 }; 10];
         assert!(lines(&mut lab, Tint::Tier)[1..3].iter().all(|(_, c)| *c == RED));
+    }
+
+    /// The cars of benches 1 and 6 go through four tiers, and the panel names a colour for each: it named the two of a grid's
+    /// streets.
+    #[test]
+    fn the_panel_names_every_colour_a_car_has() {
+        for bench in [LodBench::Twin, LodBench::Living(1)] {
+            let mut lab = Lab::new();
+            (lab.bench, lab.shown) = (bench, bench.build());
+            for (tint, colours) in
+                [(Tint::Tier, ["green", "cyan", "amber", "blue"]), (Tint::Cadence, ["green", "cyan", "amber", "grey"])]
+            {
+                let said =
+                    lines(&mut lab, tint).into_iter().map(|l| l.0).find(|l| l.starts_with("coloured by")).unwrap();
+                assert!(colours.iter().all(|c| said.contains(c)), "{bench:?}: {said}");
+            }
+        }
     }
 
     /// The site's panel fits too, and counts its machines.

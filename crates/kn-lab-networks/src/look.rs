@@ -232,7 +232,7 @@ fn sheath(c: Carrier) -> Color {
     }
 }
 
-/// A prop's place: at its body's pose from the last step, turned by its lever's angle.
+/// A prop's place: at its body's pose from the last step, as fast round as that goes, turned by its lever's angle.
 fn place(world: &World, p: &Prop, lever: Option<f64>) -> Placed {
     let pose = match p.body.and_then(|b| world.pose(b)) {
         Some(body) => body.compose(&p.pose),
@@ -242,7 +242,9 @@ fn place(world: &World, p: &Prop, lever: Option<f64>) -> Placed {
     if let (Motion::Lever(_), Some(angle)) = (p.motion, lever) {
         rotation *= DQuat::from_rotation_x(angle);
     }
-    Placed::at(pose.position).turned(rotation)
+    let at = Placed::at(pose.position).turned(rotation);
+    let round = p.body.and_then(|b| Some((world.velocity(b)?.1, world.pose(b)?.position)));
+    round.map_or(at, |(rate, about)| at.whirling_about(rate, about))
 }
 
 /// Moves every prop and needle to the solver's values, lights every lamp, and sets every material for the view.

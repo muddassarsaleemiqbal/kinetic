@@ -27,8 +27,7 @@ fn ms(t: Instant) -> f64 {
 /// most [`MOST_RETRIES`] times (`docs/decisions.md` §138); every domain commits once, after the last try.
 ///
 /// One domain alone, with ports, is solved beside the world's contact search and committed (if it kept, finished, and
-/// committed unless it departed) beside its readout (`World::step_coupled`), bit for bit as in turn. Returns where the
-/// time went.
+/// committed unless it departed) beside its readout (`World::step_coupled`). Returns where the time went.
 pub fn step<A: Domain, B: Domain>(
     world: &mut World,
     (a, b): (&mut [A], &mut [B]),
@@ -210,7 +209,7 @@ fn retry_where<D: Domain>(domains: &mut [D], kept: &[bool], departed: &[bool], w
 }
 
 /// One domain alone, with ports: solved beside the world's contact search and committed beside its readout
-/// (`World::step_coupled`), bit for bit as in turn. If it kept (`kept`, `Domain::keep`), it finishes there instead,
+/// (`World::step_coupled`). If it kept (`kept`, `Domain::keep`), it finishes there instead,
 /// and commits only if it did not depart (`Domain::departed`). Whether it committed.
 fn alone<D: Domain>(
     world: &mut World,

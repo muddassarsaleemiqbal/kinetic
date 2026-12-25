@@ -44,7 +44,8 @@ pub(super) fn show(out: &mut Works, h: &Helped, turns: &Turns) {
     let (wheel, rim) = HANDS;
     let wheel = wheel + DVec3::Z * BEHIND;
     let along = wheel - pinion;
-    let turned = Spin { angle: r.hands.0, rate: r.hands.1 };
+    // Its axis points at the driver: to the right, as the rack then slides, is the clock's way for them.
+    let turned = Spin { angle: -r.hands.0, rate: -r.hands.1 };
     let column = DQuat::from_rotation_arc(DVec3::X, along.normalize_or(DVec3::Y));
     out.shaft((along.length(), 0.02), STEEL, &Placed::at(pinion + 0.5 * along).turned(column), turned);
     let hands = Placed::at(wheel).turned(column);

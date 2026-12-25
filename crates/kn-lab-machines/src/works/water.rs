@@ -6,7 +6,7 @@ use core::f64::consts::{FRAC_PI_2, PI};
 use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
 use kn_shell::Placed;
-use kn_shell::works::{IRON, RUBBER, STEEL, Spin, Works};
+use kn_shell::works::{IRON, RUBBER, STEEL, Spin, Works, rod};
 use kn_stress::machines::water::WaterMain;
 
 use super::{BEHIND, Turns};
@@ -39,17 +39,18 @@ pub(super) fn show(out: &mut Works, main: &WaterMain, turns: &Turns) {
     let head = DVec3::new(-0.5 * long, STAND + 0.5 * TANK.y, BEHIND);
     out.put(Shape::cuboid(TANK), STEEL, Placed::at(head));
     out.put(Shape::cuboid(DVec3::new(bore, STAND, bore)), IRON, Placed::at(head - DVec3::Y * 0.5 * (STAND + TANK.y)));
-    // The valve, its lever turning a quarter as it shuts.
+    // The valve, its lever on top of it along the main while it is open, turned a quarter towards the eye as it shuts.
     out.put(Shape::cuboid(VALVE), STEEL, Placed::at(foot));
-    let shut = DQuat::from_rotation_x(FRAC_PI_2 * (1.0 - r.line.open));
-    let hinge = Placed::at(foot + DVec3::Y * 0.5 * VALVE.y).turned(shut);
-    out.blade((0.0, LEVER, 0.04), RUBBER, &hinge, Spin { angle: FRAC_PI_2, rate: 0.0 });
+    let hinge = Placed::at(foot + DVec3::Y * (0.5 * VALVE.y + 0.02)).turned(DQuat::from_rotation_z(FRAC_PI_2));
+    out.blade((0.0, LEVER, 0.04), RUBBER, &hinge, Spin { angle: FRAC_PI_2 * (1.0 - r.line.open), rate: 0.0 });
     // The gauge over it: its face, and a needle that sweeps with the pressure.
     let face = foot + DVec3::new(0.0, GAUGE.0, 0.5 * VALVE.z + 0.06);
     let plate = Placed::at(face).turned(DQuat::from_rotation_y(FRAC_PI_2));
-    out.shaft((0.03, GAUGE.1), STEEL, &plate, Spin { angle: 0.0, rate: 0.0 });
+    out.put(rod(0.03, GAUGE.1), STEEL, plate);
     let round = SWEEP * (r.line.pressure / FULL).clamp(0.0, 1.0) - 0.75 * PI;
-    out.blade((0.0, 0.9 * GAUGE.1, 0.02), RUBBER, &plate, Spin { angle: round, rate: 0.0 });
+    // Before its face, or the plate would hide it.
+    let before = Placed::at(face + DVec3::Z * 0.022).turned(plate.rotation);
+    out.blade((0.0, 0.9 * GAUGE.1, 0.02), RUBBER, &before, Spin { angle: round, rate: 0.0 });
     // The air vessel, where one is on the line.
     if r.vessel {
         let (high, wide) = VESSEL;

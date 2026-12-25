@@ -70,6 +70,6 @@ fn lean_of(up: DVec3, times: f64) -> DVec3 {
 /// A wheelset at `at`, turning about the row's normal, with a mark to see it turn by.
 fn wheel(out: &mut Works, at: DVec3, spin: Spin) {
     let faces = Placed::at(at).turned(DQuat::from_rotation_y(FRAC_PI_2));
-    out.shaft((0.12, WHEEL), RUBBER, &faces, spin.geared(-1.0));
-    out.shaft((0.14, 0.4 * WHEEL), MARK, &Placed { position: at + DVec3::Z * 0.02, ..faces }, spin.geared(-1.0));
+    out.shaft((0.12, WHEEL), RUBBER, &faces, spin);
+    out.shaft((0.14, 0.4 * WHEEL), MARK, &Placed { position: at + DVec3::Z * 0.02, ..faces }, spin);
 }

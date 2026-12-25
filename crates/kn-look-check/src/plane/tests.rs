@@ -21,7 +21,7 @@ fn cube(at: DVec3, half: DVec3) -> Vec<Triangle> {
 }
 
 fn shared(a: &[Triangle], b: &[Triangle]) -> f64 {
-    a.iter().flat_map(|t| b.iter().map(|u| over(*t, *u))).sum()
+    a.iter().flat_map(|t| b.iter().map(|u| over(*t, *u, false))).sum()
 }
 
 #[test]

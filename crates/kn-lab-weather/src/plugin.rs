@@ -1,7 +1,7 @@
 //! The weather lab's plugin: its bench, camera, light and panel, and the order its systems run in.
 
 use bevy::prelude::*;
-use kn_shell::{LabPlugin, Roll, camera, tip};
+use kn_shell::{LabPlugin, Roll, camera, swept, tip};
 
 use crate::{
     avalanche, bridge, bursts, fitted, lanes, map, marks, mast, outlook, panel, plot, plough, reached, river, sim, sky,
@@ -57,6 +57,20 @@ impl Plugin for WeatherLabPlugin {
                     sim::keys,
                     sim::rebuild,
                     (
+                        (
+                            swept::<lanes::Wheel>,
+                            swept::<stand::Piece>,
+                            swept::<plough::Part>,
+                            swept::<avalanche::Part>,
+                            swept::<bridge::Part>,
+                            swept::<snowed::Part>,
+                            swept::<woods::Drawn>,
+                            swept::<tarped::Drawn>,
+                            swept::<bursts::Dot>,
+                            swept::<wire::Part>,
+                            swept::<reached::Mark>,
+                            swept::<fitted::Part>,
+                        ),
                         lanes::wheels,
                         stand::show,
                         plough::show,

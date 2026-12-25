@@ -26,13 +26,14 @@ const AWAY: f64 = 0.35;
 /// Frames between two colourings: a second at 60 fps.
 const EVERY: u32 = 60;
 
-/// The map's look: its overlay, its mesh and the build it was made for.
+/// The map's look: its overlay, its mesh and the build it was made for, with how the relief shades each cell.
 #[derive(Resource, Default)]
 pub(crate) struct MapLook {
     pub(crate) overlay: Overlay,
     mesh: Option<(Entity, Handle<Mesh>)>,
     material: Option<Handle<StandardMaterial>>,
     build: Option<u32>,
+    shade: Vec<f32>,
     skipped: Option<(f64, f64)>,
     wait: u32,
 }
@@ -143,12 +144,14 @@ pub(crate) fn draw(
         return;
     }
     look.wait = EVERY;
-    let (positions, shade, indices) = relief(&lab);
-    let colours = colours(&lab, look.overlay, &shade);
+    // The ground keeps its shape for as long as a bench stands: only its colours change.
     if !fresh && let Some(mut mesh) = look.mesh.as_ref().and_then(|(_, h)| meshes.get_mut(h)) {
-        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colours);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colours(&lab, look.overlay, &look.shade));
         return;
     }
+    let (positions, shade, indices) = relief(&lab);
+    let colours = colours(&lab, look.overlay, &shade);
+    look.shade = shade;
     if let Some((entity, handle)) = look.mesh.take() {
         commands.entity(entity).despawn();
         meshes.remove(&handle);

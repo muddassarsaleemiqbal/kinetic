@@ -12,7 +12,11 @@ kn-terrain-contact and kn-terrain-tool. Each is read again by somebody who neith
 | kn-person | session 5 | session 9 | nothing; a blind spot in the check of its scenes (decision 1543) |
 | kn-lab-person, kn-lab-air-water | session 5 | session 9 | three faults of the labs, none of the physics |
 | kn-constraint | session 5 | session 9 | four faults, small in most scenes |
-| kn-couple-person, kn-physics | session 5 | — | — |
+| kn-physics | session 5 | session 9 | six faults |
+| kn-guard | session 5 | session 9 | nothing |
+| kn-look-check | session 5 | session 9 | sheets drawn from both sides were overlooked (decision 1578) |
+| kn-lab-stress, -flicker, -lod, -physics, -terrain, -damage, -networks, -weather, -traction, -machines | session 5 | session 9 | some twenty faults in what they show, none of the physics (decision 1578) |
+| kn-couple-person | session 5 | — | — |
 
 ## kn-engine
 
@@ -50,9 +54,23 @@ What is shown agrees with what is solved. Three faults of the labs (decision 157
 Read whole besides: the rows and what holds them, the blocks with their active sets, reductions, pieces and halves, the contacts' matrix and what the joints answer in it, the projection and its replay, the packed solver with its colours, stages and finer substeps, the ropes. Nothing wrong there. A crate slid across
 its friction's axes goes as far as along them, within 0.1 mm of 1.35 m.
 
+## kn-physics
+
+1. **Fault: a machine's arm could go into what stood in its way** where its oil or wiring was solved beside the contact search: 15 mm in the test. The search was made before the drives were known and not again (`step.rs`; decision 1574).
+2. **Fault: a load once held was remembered in the air**, so the next blow counted as held (`loaded.rs`; decision 1575).
+3. **Fault: the same memory was left behind when one world took in another** (`absorb.rs`; decision 1575).
+4. **Fault: a concrete or cast iron tie parted by a blow stopped what struck it for the whole step** when its joint's axis ran back along it (`struck.rs`; decision 1576).
+5. **Fault: a joint lost what it had been given** when its part was cut off its body or came back into the world: a locked hinge was a weld from then on, and a pin's bearing, a ball's stops, a folding radius and mounts were gone (`reshape.rs`, `swap.rs`; decision 1577).
+6. **Fault, small: a play refused to a locked joint let it go** (`loosened.rs`; decision 1577).
+
+Read whole besides: the step and its substeps, the search and its margins, sleep and waking, contacts' anchors and friction, joints made, broken, coupled, bent and teleported, composites and their welds, cargo, ropes and their nodes, external rows, loads and their shares, saves, and the machine solver's side of the world. Nothing
+wrong there. `many.rs` and most of `machine/` were written by this reader and are left for another.
+
 ## What went back
 
 A fault that the first reading missed sends that reader's group back. The main build's two groups with these crates in them were read again whole by session 5: kn-aero-surface, kn-aero-rotor, kn-net-fluid; kn-body, kn-articulation, kn-couple-impact and kn-couple-damage. Ten faults, in four of the seven (decision 1515).
+
+The ninth round of session 5's small crates, which kn-constraint and kn-physics were in, went back too. kn-guard, kn-look-check and the labs are read (decision 1578); kn-libm, mostly this second reader's own, waits for another.
 
 ### kn-body, kn-couple-impact, kn-couple-damage
 

@@ -1,5 +1,7 @@
 //! That every machine whose shaft turns shows it in its works, and that its works stay the same pieces while they move.
 
+use kn_shell::works::rod;
+
 use super::*;
 use crate::sim::Act;
 
@@ -203,4 +205,107 @@ fn the_searchlight_turns_and_tilts_where_it_shows() {
     assert!(s.reading().rod.0 > 10.0, "its jack has not gone out: {:?}", s.reading().rod);
     let tilted = still.iter().zip(&before).filter(|(a, b)| a.at.position != b.at.position).count();
     assert!(tilted > 0, "nothing moved as the jack went out");
+}
+
+/// The lab on `bench` at the first station that `is` the one asked for.
+fn at_station(bench: u8, is: impl Fn(&Rig) -> bool) -> Lab {
+    let mut lab = Lab::new();
+    let _ = lab.act(Act::Bench(bench));
+    lab.build();
+    while !is(&lab.rig) {
+        assert!(lab.act(Act::NextStation), "bench {bench} has no such station");
+        lab.build();
+    }
+    lab
+}
+
+/// Runs `frames` of `lab` and gives how its pieces turn that do, rad/s.
+fn turning(lab: &mut Lab, frames: u32) -> Vec<DVec3> {
+    for _ in 0..frames {
+        lab.frame();
+    }
+    works(lab, 1e-3).iter().map(|b| b.at.whirl.rate).filter(|w| w.length() > 0.1).collect()
+}
+
+/// What rolls or runs to the right goes round with the clock, all of it: the express under masts that run past to the left, the tank wagons whose
+/// diesel heaps up at the right as they brake, and the chainsaw's drum and its chain, which comes back along the bar's foot, where the log is.
+#[test]
+fn what_goes_to_the_right_turns_with_the_clock() {
+    let mut express = at_station(2, |r| matches!(r, Rig::Express(_)));
+    let _ = express.act(Act::LoadUp);
+    let mut wagons = at_station(5, |r| matches!(r, Rig::Wagons(_)));
+    let mut saw = at_station(3, |r| matches!(r, Rig::Saw(_)));
+    let _ = saw.act(Act::Start);
+    for (name, lab, frames) in [("express", &mut express, 60), ("wagons", &mut wagons, 30), ("saw", &mut saw, 240)] {
+        // An engine's own crank lies along the row, and turns about that.
+        let turns: Vec<f64> = turning(lab, frames).iter().map(|w| w.z).filter(|z| z.abs() > 0.1).collect();
+        assert!(turns.len() >= 4 && turns.iter().all(|z| *z < 0.0), "{name}: {turns:?}");
+    }
+}
+
+/// The scooter's wheel goes round as its belt and its pulleys do.
+#[test]
+fn the_scooters_wheel_goes_as_its_belt() {
+    let mut lab = at_station(4, |r| matches!(r, Rig::Scooter(_)));
+    let _ = lab.act(Act::Start);
+    for _ in 0..4 {
+        let _ = lab.act(Act::LoadUp);
+    }
+    let turns = turning(&mut lab, 480);
+    let across: Vec<f64> = turns.iter().map(|w| w.z).filter(|z| z.abs() > 0.1).collect();
+    assert!(across.len() >= 8 && across.iter().all(|z| *z > 0.0), "{across:?}");
+}
+
+/// The hoist's drum winds its rope in at the front, where that hangs: lifting, its front goes up.
+#[test]
+fn the_hoists_drum_winds_in_the_rope_that_hangs_from_it() {
+    let mut lab = at_station(3, |r| matches!(r, Rig::Hoist(_)));
+    let _ = lab.act(Act::LoadUp);
+    let turns = turning(&mut lab, 120);
+    assert!(turns.len() >= 4 && turns.iter().all(|w| w.x < 0.0), "{turns:?}");
+}
+
+/// The backhoe's fan goes the way its pulley and the crank go, and with the belt off all of them still lie along the crank; its starter's pinion turns
+/// the other way.
+#[test]
+fn the_backhoes_fan_goes_with_its_crank() {
+    let mut lab = at_station(4, |r| matches!(r, Rig::Backhoe(_)));
+    let turns = turning(&mut lab, 120);
+    assert!(turns.len() > 10 && turns.iter().all(|w| w.x > 0.0 && w.z.abs() < 1e-6), "{turns:?}");
+    let _ = lab.act(Act::Glow);
+    let turns = turning(&mut lab, 5);
+    assert!(turns.len() > 10 && turns.iter().all(|w| w.x > 0.0 && w.z.abs() < 1e-6), "{turns:?}");
+}
+
+/// Turned to the right the driver's wheel goes with the clock as the driver sees it, and the rack to where that sends the wheels.
+#[test]
+fn the_steering_wheel_goes_the_way_the_wheels_turn() {
+    let mut lab = at_station(4, |r| matches!(r, Rig::Helped(_)));
+    let _ = lab.act(Act::Start);
+    let turns = turning(&mut lab, 20);
+    let Rig::Helped(h) = &lab.rig else { unreachable!() };
+    let hands = h.reading().hands.1;
+    // Its axis stands up and back towards the driver.
+    let column: Vec<f64> = turns.iter().map(|w| w.y).filter(|y| y.abs() > 0.1).collect();
+    assert!(!column.is_empty() && column.iter().all(|y| y * hands < 0.0), "{hands}: {column:?}");
+}
+
+/// The water main's lever lies along the main while its valve is open and towards the eye once that is shut, never in the ground, and the gauge's
+/// needle stands before its face.
+#[test]
+fn the_mains_lever_and_needle_are_seen() {
+    let mut lab = at_station(3, |r| matches!(r, Rig::Main(_)));
+    let rubber = |lab: &Lab| -> Vec<Bit> { works(lab, 1.0).into_iter().filter(|b| b.paint == RUBBER).collect() };
+    let open = rubber(&lab);
+    let [lever, needle] = open.as_slice() else { panic!("{open:?}") };
+    let way = |b: &Bit| b.at.rotation * DVec3::Y;
+    assert!(way(lever).x.abs() > 0.99, "{lever:?}");
+    let face = works(&lab, 1.0).into_iter().find(|b| b.shape == rod(0.03, 0.13)).unwrap();
+    assert!(needle.at.position.z > face.at.position.z + 0.015 + 0.002);
+    let _ = lab.act(Act::Start);
+    for _ in 0..240 {
+        lab.frame();
+    }
+    let shut = rubber(&lab);
+    assert!(shut.first().is_some_and(|b| way(b).z > 0.99 && b.at.position.y > 0.25), "{shut:?}");
 }

@@ -1,7 +1,7 @@
 //! The traction lab's plugin: its bench, camera, light and panel, and the order its systems run in.
 
 use bevy::prelude::*;
-use kn_shell::{LabPlugin, Roll, camera, land};
+use kn_shell::{LabPlugin, Roll, camera, land, swept};
 
 use crate::{cars, ground, haul, look, panel, rails, sim, yard};
 
@@ -28,7 +28,13 @@ impl Plugin for TractionLabPlugin {
                     sim::keys,
                     sim::drive,
                     sim::rebuild,
-                    (land::clear, cars::draw, rails::draw, look::frame, look::show, haul::show, yard::show)
+                    (
+                        (land::clear, swept::<haul::Piece>, swept::<yard::Piece>),
+                        (cars::draw, rails::draw).chain(),
+                        look::frame,
+                        look::show,
+                        (haul::show, yard::show).chain(),
+                    )
                         .chain()
                         .run_if(sim::fresh),
                     rails::follow,

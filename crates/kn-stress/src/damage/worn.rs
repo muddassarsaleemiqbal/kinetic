@@ -83,6 +83,7 @@ pub struct WornYard {
     bars: [Bar; 2],
     jacks: Jacks,
     years: u32,
+    worn: bool,
 }
 
 /// A fixed steel box of `size` at `at`.
@@ -181,7 +182,13 @@ impl WornYard {
         let jacks = Jacks::new(&mut world, &mut c, 5.4, worn)?;
         let mut stage = Stage::new(world);
         stage.nets.push(c);
-        Some(Self { stage, rams, wheels, bars, jacks, years: 0 })
+        Some(Self { stage, rams, wheels, bars, jacks, years: 0, worn })
+    }
+
+    /// Whether the second of each pair was worn when it was set up.
+    #[must_use]
+    pub const fn worn(&self) -> bool {
+        self.worn
     }
 
     /// The world, to draw.

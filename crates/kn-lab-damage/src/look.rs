@@ -30,8 +30,8 @@ const FIRES: f64 = 11.0;
 pub(crate) enum Thing {
     /// A solver's body.
     Body(BodyId),
-    /// A solver's body under a lens, and the step it is painted by.
-    Under(BodyId, u8),
+    /// A solver's body under a lens.
+    Under(BodyId),
     /// A loose part, by its place in the bench's list.
     Part(usize),
     /// A part of the fire yard, by its id.
@@ -189,7 +189,7 @@ pub(crate) fn frame(
 /// body's new face on it as it changes.
 pub(crate) fn show(lab: Res<Lab>, floor: Res<Floor>, mut skins: ResMut<Skins>, mut cast: Cast<Thing>) {
     let world = lab.rig.world();
-    // Under a lens a body is another thing, by its step: a thing keeps its paint.
+    // Under a lens a body is another thing, without the face that its dents gave it; it is painted anew in its place as its step changes.
     let steps = lab.lens.steps(&lab.rig);
     // Under a lens a beam's own plate is what has its colour.
     let clad = if lab.lens == Lens::Off { lab.rig.clad() } else { Vec::new() };
@@ -200,7 +200,7 @@ pub(crate) fn show(lab: Res<Lab>, floor: Res<Floor>, mut skins: ResMut<Skins>, m
         }
         let step = steps.get(&b).copied().filter(|_| world.mass(b).is_some());
         let paint = Paint { rgb: lens::colour(step), metal: false };
-        Some((Thing::Under(b, step.unwrap_or(u8::MAX)), at, (world.shape(b)?, paint)))
+        Some((Thing::Under(b), at, (world.shape(b)?, paint)))
     });
     let cube = (Shape::cuboid(DVec3::ONE), Paint::of(&Material::ALUMINIUM));
     let parts = lab.rig.parts().into_iter().enumerate();

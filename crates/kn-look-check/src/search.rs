@@ -24,6 +24,8 @@ struct Surface {
     triangles: Vec<(Triangle, [DVec3; 2])>,
     round: [DVec3; 2],
     paint: usize,
+    /// Whether it is drawn from both sides.
+    both: bool,
     /// Where it is and where it was a beat ago; none for what stands.
     moves: Option<[Placed; 2]>,
 }
@@ -81,7 +83,12 @@ fn own(at: &GlobalTransform, scale: Vec3) -> GlobalTransform {
     Transform { translation, rotation, scale }.into()
 }
 
-fn surface((mesh, _, at, shown, placed): Shown, paint: usize, meshes: &Assets<Mesh>, stage: &Stage) -> Option<Surface> {
+fn surface(
+    (mesh, paint, at, shown, placed): Shown,
+    number: usize,
+    (meshes, paints): (&Assets<Mesh>, &Assets<StandardMaterial>),
+    stage: &Stage,
+) -> Option<Surface> {
     let mesh = meshes.get(&mesh.0).filter(|_| shown.get())?;
     let at = placed.filter(|(.., slim)| slim.is_some()).map_or(*at, |(p, ..)| own(at, p.scale));
     let points: Vec<DVec3> = mesh::points(mesh).iter().map(|p| stage.lab(at.transform_point(Vec3::from(*p)))).collect();
@@ -91,7 +98,8 @@ fn surface((mesh, _, at, shown, placed): Shown, paint: usize, meshes: &Assets<Me
         .map(|t| (t, bounds(&t)))
         .collect();
     let moves = placed.and_then(|(now, was, _)| Some([*now, was.0?]));
-    Some(Surface { triangles, round: bounds(&points), paint, moves })
+    let both = paints.get(&paint.0).is_some_and(|m| m.cull_mode.is_none());
+    Some(Surface { triangles, round: bounds(&points), paint: number, both, moves })
 }
 
 /// The part of `s` within `other`'s box.
@@ -105,6 +113,12 @@ type Eye = Option<(DVec3, f64)>;
 /// Whether a patch of `area` m² about `at` covers enough of the picture to be told.
 fn told(eye: Eye, at: DVec3, area: f64) -> bool {
     eye.is_none_or(|(eye, pixel)| area >= SEEN * (pixel * (at - eye).length()).powi(2))
+}
+
+/// Whether the eye sees `t` of `a` and `u` of `b`, of which one is drawn from both sides: a crate on a sheet hides it from above.
+fn together(eye: Eye, (a, t): (&Surface, Triangle), (b, u): (&Surface, Triangle)) -> bool {
+    let seen = |s: &Surface, t: Triangle| s.both || eye.is_none_or(|(eye, _)| plane::faces(t).dot(eye - t[0]) > 0.0);
+    (a.both || b.both) && seen(a, t) && seen(b, u)
 }
 
 /// Searches a scene once when it is held.
@@ -130,7 +144,7 @@ pub(crate) fn planes(
         .map(|(camera, lens, at)| (stage.lab(at.translation()), f64::from(pixel(Some(camera), Some(lens)))));
     let mut looks = Looks::default();
     let mut all: Vec<Surface> =
-        drawn.iter().filter_map(|s| surface(s, looks.number(s.1, &paints), &meshes, &stage)).collect();
+        drawn.iter().filter_map(|s| surface(s, looks.number(s.1, &paints), (&meshes, &paints), &stage)).collect();
     let west = |s: &Surface| s.round[0].x;
     all.sort_by(|a, b| west(a).total_cmp(&west(b)));
     let mut left = MOST;
@@ -150,7 +164,7 @@ pub(crate) fn planes(
             let mut at = None;
             for (t, tb) in &ts {
                 for (u, ub) in us.iter().filter(|(_, ub)| meet(*tb, *ub)) {
-                    let area = over(*t, *u);
+                    let area = over(*t, *u, together(eye, (a, *t), (b, *u)));
                     if area > 0.0 {
                         shared += area;
                         at = at.or(Some(((tb[0].max(ub[0]) + tb[1].min(ub[1])) * 0.5, plane::faces(*t))));
@@ -187,7 +201,7 @@ mod tests {
         let thing = |v: DVec3| {
             let now = Placed::at(DVec3::X);
             let moves = Some([now, Placed::at(now.position - v / 60.0)]);
-            Surface { triangles: Vec::new(), round: [DVec3::ZERO; 2], paint: 0, moves }
+            Surface { triangles: Vec::new(), round: [DVec3::ZERO; 2], paint: 0, both: false, moves }
         };
         let ground = Surface { moves: None, ..thing(DVec3::ZERO) };
         let passes = |v: DVec3| crosses(&thing(v), &ground, DVec3::new(1.3, 0.0, 0.2), DVec3::Y);
@@ -196,6 +210,24 @@ mod tests {
             !crosses(&thing(DVec3::Y), &thing(DVec3::Y), DVec3::ZERO, DVec3::Y),
             "a wheel in a truck's side goes with it"
         );
+    }
+
+    /// A sheet drawn from both sides that lies on a crate's top, its own face down, is seen with the top from above; a crate that
+    /// stands on it hides it.
+    #[test]
+    fn a_sheet_drawn_from_both_sides_lies_in_a_plane_too() {
+        let up = [DVec3::ZERO, DVec3::Z, DVec3::X];
+        let [a, b, c] = up;
+        let down = [a, c, b];
+        let thing = |both: bool| Surface { triangles: Vec::new(), round: [a; 2], paint: 0, both, moves: None };
+        let from = |y: f64| Some((DVec3::Y * y, 1e-3));
+        let shared = |eye: Eye, (s, t): (bool, Triangle), (r, u): (bool, Triangle)| {
+            over(t, u, together(eye, (&thing(s), t), (&thing(r), u)))
+        };
+        assert!((shared(from(2.0), (true, down), (false, up)) - 0.5).abs() < 1e-12);
+        assert!((shared(from(-2.0), (true, down), (true, up)) - 0.5).abs() < 1e-12);
+        assert_eq!(shared(from(2.0), (true, up), (false, down)).to_bits(), 0.0_f64.to_bits());
+        assert_eq!(shared(from(2.0), (false, up), (false, down)).to_bits(), 0.0_f64.to_bits());
     }
 
     /// The same patch of a crate's side is told from 20 m and is less than a pixel from 2 km; with no camera all are.

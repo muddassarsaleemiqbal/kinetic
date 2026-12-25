@@ -172,7 +172,7 @@ fn drives(out: &mut Works, engine: &Engine, turns: &Turns, (behind, more): (&[us
     let left = -0.5 * (long + 0.5 * shafts + more);
     out.engine(&crank, &Placed::at(DVec3::new(left + 0.5 * long, LIES, BEHIND)), spin);
     let mut x = left + long + 0.02;
-    let radius = 1.7 * crank.stroke.min(0.24);
+    let radius = flywheel(&crank);
     stands(out, left - 0.07, x + 0.14);
     out.shaft((0.07, radius), IRON, &Placed::at(DVec3::new(x, LIES, BEHIND)), spin);
     for &k in behind {
@@ -184,6 +184,11 @@ fn drives(out: &mut Works, engine: &Engine, turns: &Turns, (behind, more): (&[us
         leg(out, x - 0.1);
     }
     x
+}
+
+/// The radius of the flywheel on `crank`'s end, m.
+fn flywheel(crank: &Crank) -> f64 {
+    1.7 * crank.stroke.min(0.24)
 }
 
 /// The legs a crank or a shaft stands on, at `a` and at `b` along the row.
@@ -204,11 +209,9 @@ fn electric(out: &mut Works, x: f64, size: f64, spin: Spin) {
     stands(out, x - 0.33 * size, x + 0.33 * size);
 }
 
-/// A wheel with its tyre at `at`, turning about the row's normal, its hub before it.
+/// A wheel with its tyre at `at`, turning with the clock as the dials do, its hub before it.
 fn wheel(out: &mut Works, at: DVec3, radius: f64, spin: Spin) {
     let faces = Placed::at(at).turned(DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2));
-    // As the dials turn: with the clock.
-    let spin = spin.geared(-1.0);
     out.shaft((0.18, radius), RUBBER, &faces, spin);
     let rim = Placed { position: at + DVec3::Z * 0.035, ..faces };
     out.shaft((0.2, 0.6 * radius), STEEL, &rim, spin);
@@ -220,7 +223,8 @@ fn hoist(out: &mut Works, h: &Hoist, turns: &Turns) {
     let beam = HOIST * (top + 0.9);
     let at = |x: f64, y: f64| DVec3::new(x, y, BEHIND);
     let on = turns.of(0);
-    let spin = Spin { angle: wound / drum, rate: on.rate / gear };
+    // Its front goes up with the rope as that winds in.
+    let spin = Spin { angle: -wound / drum, rate: -on.rate / gear };
     let half = 0.55;
     for side in [-1.0, 1.0] {
         let post = Shape::cuboid(DVec3::new(0.08, beam, 0.08));
@@ -232,12 +236,7 @@ fn hoist(out: &mut Works, h: &Hoist, turns: &Turns) {
     for side in [-0.5, 0.5] {
         out.shaft((0.03, 1.9 * HOIST * drum), IRON, &Placed::at(at(side * half, hub)), spin);
     }
-    out.shaft(
-        (0.26, 0.1),
-        Paint { rgb: [150, 92, 52], metal: true },
-        &Placed::at(at(0.62, hub)),
-        Spin { angle: spin.angle * gear, ..on },
-    );
+    out.shaft((0.26, 0.1), Paint { rgb: [150, 92, 52], metal: true }, &Placed::at(at(0.62, hub)), spin.geared(gear));
     let size = HOIST * (h.mass() / 2_400.0).cbrt();
     let foot = HOIST * h.reading().load.0;
     let side = HOIST * drum;
@@ -299,6 +298,7 @@ fn scooter(out: &mut Works, s: &Scooter, turns: &Turns) {
     ];
     out.belt(&pulleys, &plane, (k * gone, turns.of(1).rate * back), 0.1);
     let hub = plane.position + DVec3::new(k * centres + 0.8, wheels - LIES, 0.0);
+    // Against the clock, as the belt runs: a final gear of two pairs turns it as its shoes do.
     wheel(out, hub, wheels, turns.of(2).geared(-1.0));
 }
 
@@ -349,8 +349,8 @@ fn mirror(out: &mut Works, turned: f64) {
 /// The loader's engine and its four rams, each out as far as it is: the steering's, the lift's, the bucket's and the leg's.
 fn backhoe(out: &mut Works, b: &Backhoe, turns: &Turns) {
     motor(out, b.engine(), turns, &[1]);
-    let (_, long) = Crank::of(b.engine(), [LONG, TALL]);
-    accessories(out, b, long, Spin { angle: b.engine().angle(), rate: turns.of(0).rate });
+    let engine = Crank::of(b.engine(), [LONG, TALL]);
+    accessories(out, b, &engine, Spin { angle: b.engine().angle(), rate: turns.of(0).rate });
     let mut z = BEHIND + 0.7;
     for (travel, _) in b.reading().rams {
         let foot = DVec3::new(-0.9, 0.16, z);
@@ -385,7 +385,7 @@ fn tail_lift(out: &mut Works, t: &TailLift, turns: &Turns) {
 /// The backhoe's fan and alternator on the crank's belt at its nose, and its starter's pinion while it cranks. The
 /// fan has its own turning, so its viscous clutch shows: it lags the belt cold and catches up as the water heats.
 /// With the belt off there is no belt to see and the fan coasts to a stop.
-fn accessories(out: &mut Works, b: &Backhoe, long: f64, drive: Spin) {
+fn accessories(out: &mut Works, b: &Backhoe, (crank, long): &(Crank, f64), drive: Spin) {
     let [fan, alternator, pinion] = b.spins();
     let (hub, blades, small) = (0.09, 0.075, 0.0375);
     let across = DQuat::from_rotation_y(-core::f64::consts::FRAC_PI_2);
@@ -403,26 +403,27 @@ fn accessories(out: &mut Works, b: &Backhoe, long: f64, drive: Spin) {
     } else {
         for wheel in wheels {
             let at = nose + across * DVec3::new(wheel.at.0, wheel.at.1, 0.0);
-            let face = Placed::at(at).turned(across);
-            let spin = wheel.spin.unwrap_or(Spin { angle: -drive.angle, rate: -drive.rate });
-            out.shaft((0.86 * wide, wheel.radius), IRON, &face, spin);
+            // They lie as the belt has them: across its plane, along the crank.
+            let spin = wheel.spin.map_or(drive, |s| s.geared(-1.0));
+            out.shaft((0.86 * wide, wheel.radius), IRON, &Placed::at(at), spin);
         }
     }
-    // Four blades on the fan, so that its speed is plain to see.
+    // Four blades on the fan, so that its speed is plain to see: with its pulley, the way the crank goes.
     let middle = nose + across * DVec3::new(0.0, 0.3, 0.0);
-    let whirl = DVec3::X * -fan.1;
+    let whirl = DVec3::X * fan.1;
     for k in 0..4 {
-        let turned = DQuat::from_rotation_x(-fan.0 + core::f64::consts::FRAC_PI_2 * f64::from(k));
+        let turned = DQuat::from_rotation_x(fan.0 + core::f64::consts::FRAC_PI_2 * f64::from(k));
         let at = middle + turned * (DVec3::Y * 0.12);
         let blade = Shape::cuboid(DVec3::new(0.012, 0.11, 0.05));
         out.put(blade, STEEL, Placed::at(at).turned(turned).whirling_about(whirl, middle));
     }
-    // Its starter, bolted on by the flywheel, and the pinion that turns only while the key is turned.
-    let at = DVec3::new(-0.5 * (long + 0.5) + long + 0.06, LIES - 0.14, BEHIND);
-    let body = Placed::at(at - DVec3::X * 0.12).turned(across);
+    // Its starter along the crank, and its pinion on the flywheel's rim, the other way round than that; it turns only while the key is turned.
+    let small = 0.035;
+    let at = DVec3::new(-0.5 * (long + 0.5) + long + 0.02, LIES - flywheel(crank) - small, BEHIND);
+    let body = Placed::at(at - DVec3::X * 0.14);
     out.shaft((0.2, 0.055), IRON, &body, Spin { angle: 0.0, rate: 0.0 });
-    let spin = Spin { angle: pinion.0, rate: pinion.1 };
-    out.shaft((0.07, 0.035), STEEL, &Placed::at(at).turned(across), spin);
+    let spin = Spin { angle: -pinion.0, rate: -pinion.1 };
+    out.shaft((0.07, small), STEEL, &Placed::at(at), spin);
 }
 
 /// The searchlight on the lorry's bed: its turntable turning on its base, the mast and lamp it carries round with it,

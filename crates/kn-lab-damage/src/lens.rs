@@ -143,7 +143,8 @@ fn told(rig: &Rig) -> BTreeMap<BodyId, Told> {
         Rig::Worn(yard) => {
             let (read, [rams, wheels, bars]) = (yard.reading(), yard.on());
             let [_, worn] = rams;
-            let faults = vec!["its ram's seal is worn through: it sinks".to_owned()];
+            let through = "its ram's seal is worn through: it sinks".to_owned();
+            let faults = if yard.worn() { vec![through] } else { Vec::new() };
             out.insert(worn, Told { tired: None, faults });
             for (body, (_, spent, seized)) in wheels.into_iter().zip(read.wheels) {
                 let faults = if seized { vec!["its bearing has seized".to_owned()] } else { Vec::new() };
@@ -272,6 +273,17 @@ mod tests {
         let said = read(&rig, (at + DVec3::Z * 5.0, DVec3::NEG_Z)).unwrap();
         assert!(said.contains("2.00 t of steel") && said.contains("seal"), "{said}");
         assert_eq!(read(&rig, (at + DVec3::Y * 100.0, DVec3::Y)), None);
+    }
+
+    /// With new parts fitted nothing there has a fault.
+    #[test]
+    fn a_yard_with_new_parts_has_no_faults() {
+        let mut yard = WornYard::new(true).unwrap();
+        for _ in 0..30 {
+            yard.frame();
+        }
+        let faults = Lens::Faults.steps(&Rig::Worn(Box::new(yard)));
+        assert!(faults.is_empty(), "{faults:?}");
     }
 
     /// The fatigue rig's boom has used more of its life after a year.

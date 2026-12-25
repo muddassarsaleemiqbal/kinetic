@@ -37622,7 +37622,8 @@ half impulse of a slide (`Slid`) go by it as before; a sticking one's bound is t
 ## 1572. A grid's Fourier transform takes its lines side by side (`kn-math` `fft.rs`) (2026-12-25)
 
 The sea is transformed afresh every frame: eight grids of 64 by 64. Each line was copied out, transformed and copied
-back, one complex number after another. That was 28 % of what scene AW2 (one ship in a storm) asks of the processor.
+back, one complex number after another. That was the largest part of scene AW2 (one ship in a storm): 24 million
+instructions a frame before and 19 after.
 
 - All the lines along an axis go through a round together now (`kn_math::fft_grid`), real parts apart from imaginary
   ones, so the processor takes two or more in one instruction. The first axis' lines are turned to lie side by side first,
@@ -37638,4 +37639,92 @@ back, one complex number after another. That was 28 % of what scene AW2 (one shi
 
 The row that closes a planar linkage out of its plane moves nothing: its diagonal is rounding. `fallback.rs` has passed such a row over in its sweeps since §866, when one was given 1e30 N·s. The sweeps of `slides.rs`, which take over where a block has friction pairs that do not settle (tyres, tracks, hubs), had been written
 after it and did not: a rate of rounding over a diagonal of rounding, and where such a row is an equality nothing bounds it. By hand, one sliding pair and one such row beside it: -1.1e17 N·s before, none now (`a_row_held_already_is_given_nothing`). No scene is known to have met it.
+
+## 1574. A step solved beside its networks searches its contacts again where the networks' drives ask for it (`kn-physics` `world/step.rs`, `world/now.rs`; `docs/roadmap/phase-1-gate.md` W4) (2026-12-25)
+
+`World::step_coupled` looks for contacts while a machine's one network (its oil or its wiring) is solved, before the
+step's drives are known. Its text said that the results are those of doing the two in turn. They were not: the search
+goes by how far the drives before took each body, and it was not made again when the new ones were known, though a step
+taken alone does that (issue #83).
+
+- A drive's reaction on the rest of its tree swung a rod 15.27 mm into a ball that the search had not seen near it
+  (`a_drives_reaction_on_the_rest_of_its_tree_is_not_passed_through`, extended with the coupled step).
+- The step asks now, with its drives and forces on, whether a body leaves the way it was searched along by more than the
+  search's margin, or an edit changed what may touch what, and only then searches again. Most steps don't.
+- Searching always after the networks would be right too and lose the time of the shorter of the two in every step.
+
+## 1575. A load held is let go in the air, and goes with its body into another world (`kn-physics` `world/loaded.rs`, `world/absorb.rs`; `docs/roadmap/phase-1-gate.md` W4) (2026-12-25)
+
+A blow's push is not kept as a load for the next step; a push held step after step is. `Pressed` remembers for each body
+which it was.
+
+- It was set only where a body had a contact, so a body pressed once kept its load in the air, and the next blow on it
+  counted as held. It is let go in the first step without a contact now (`a_load_is_let_go_in_the_air`).
+- `World::absorb` left it behind, so a load held until two worlds were joined began again as a blow
+  (`a_load_held_until_the_worlds_joined_is_held_on`).
+
+## 1576. A tie parted by a blow costs the same whichever way its joint runs (`kn-physics` `world/struck.rs`, `world/yielding.rs`; `docs/roadmap/phase-1-gate.md` W4) (2026-12-25)
+
+A step in which a blow breaks a member is taken again without it (decision 1451). Whether one is past its strength was
+judged by the joint's load as its own axes give it, where a pull is positive or negative by which way `x` runs along the
+member. Steel is as strong either way. Concrete and cast iron are not, and a tie of theirs whose `x` ran back was taken
+for pressed.
+
+- A 24 kg ball at 0.5 m/s against a plate held back by a 20 mm concrete tie was stopped to 0.24 m/s with the plate at
+  rest, as if the tie held for the whole step, where the same tie the other way round leaves 0.463 and 0.223 m/s.
+- `JointDesc::on_member` turns the load, as the break's own check has done since decision 1451's. Both ways agree to
+  1e-9 m/s now (`a_tie_pulled_apart_costs_the_same_whichever_way_its_x_runs`). The check of a tough member that turns on
+  its hinge asks the same way.
+
+## 1577. A joint keeps what it was given when its part is cut off or comes back (`kn-physics` `world/given.rs`, `world/reshape.rs`, `world/swap.rs`, `world/loosened.rs`; `docs/roadmap/phase-1-gate.md` W4) (2026-12-25)
+
+A joint may be given a bearing that rubs by its load, a ball's stops, a radius past which its bodies touch, mounts with
+snubbers, a tough member and a lock. Breaking a joint takes them away, and two things break one only to make it again.
+
+- `World::split_body` gave back three of them. A locked hinge on the part cut off came back as the weld that had held it,
+  for good; its folding radius and its mounts were gone. It is unlocked first now, and the rest goes with it.
+- `World::swap_back`, by which a far vehicle's arms come near again, gave back none, so a pin's friction by its load was
+  gone after the vehicle had once been far.
+- `World::set_joint_clearance` let a locked joint go before it refused it, though it says that a refusal changes nothing.
+
+Both take it from one place now (`Given`), so what is added there goes along with both.
+
+## 1578. The flicker check looks at sheets drawn from both sides, and what nine labs showed wrongly (`kn-look-check`, `kn-shell` `cast.rs`, `kn-lab-*`, `kn-stress` `damage/worn.rs`; `docs/roadmap/phase-1-gate.md` W4) (2026-12-25)
+
+The labs of the stress scenes, the flicker, levels of detail, motion, terrain, damage, networks, weather, traction and
+machines, and `kn-look-check`, read to their ends. Nothing in the physics; what they drew or said was wrong here:
+
+- `kn-look-check` took two surfaces in one plane for a flicker only where both face the same way. A sheet drawn from both
+  sides flickers with one that faces away from it too. It asks which sides are seen now.
+- A lab whose pieces are called the same on two benches drew the first picture of the next bench on their way from where
+  the last one had them. `kn_shell::swept` takes them away first; the terrain, traction, damage and weather labs run it.
+- Fast shafts of the networks lab turned the wrong way between two steps: a turn of more than half a round has a shorter
+  way round. They are drawn by their rate now (`Placed::whirling_about`).
+- Machines lab, turned the wrong way: the express's tyres against their own hubs and its way, the tank wagons' wheels, the
+  chainsaw's chain and drum, the hoist's drum against its rope, the backhoe's fan against its pulley, the scooter's wheel
+  against its belt, the steering wheel against its rack. With the belt off, the backhoe's pulleys lay across the crank, as
+  its starter did always. The water main's lever turned down through its valve into the ground, and the gauge's needle lay
+  inside its face. The key that the panel names for the troubled engine's intake flap did nothing, the chainsaw and the
+  water main were given the keys of bench 6, and eleven of the backhoe's keys were not named.
+- The panel of the levels of detail lab named two colours where a car has four; the damage lab called new parts worn, and
+  its person walked faster on a faster screen; in the weather lab the dots of a new downburst flew over from the last one,
+  and its map worked out the whole relief each second to change its colours alone.
+
+What turns the wrong way is found by a test for each: what rolls to the right goes with the clock, a drum winds in the
+rope that hangs from it, a fan goes with its crank. The test that gives every machine every key went through 14 stations
+of a bench that has 17 and goes through all of them.
+
+## 1579. A tyre does not press a packed lip down to its floor before it climbs it (`kn-couple-traction` `tyre_rows/ground/press.rs`) (2026-12-25)
+
+One of eight starts of the shaken roller (§1541) stood still in its third pass for good. Its rear tyres came down its own
+packed ramp to a step 3.5 cm high in it. The compaction resistance is the work of pressing the ground just ahead of the
+patch down to the tyre's floor, and the soil of that step has carried the shaken drum: 1.8 MPa. It came to 136 kN a tyre
+in one step, for 16 kN of load, and took the roller from 1.1 m/s to nothing in half a decimetre; with 60 kN still
+asked it never went on. The step is a lip that the tyre climbs (§943), but its cams meet it only when it comes under the
+patch, and the ground ahead is asked for half a cell before that.
+
+A cell ahead that is a lip over the floor there counts as pressed as far as the tyre's own ground pressure presses it,
+which is hardly at all, for the compaction and for the lugs' dents. Soil that gives is as it was. All eight starts do
+their four passes, and `a_tyre_climbs_the_lip_of_a_packed_lift` asks that a tyre drawn onto a lip is held back by less than half
+its load.
 

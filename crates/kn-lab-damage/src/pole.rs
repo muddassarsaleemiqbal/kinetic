@@ -5,6 +5,8 @@ use kn_stress::damage::{Footing, PoleCrash, Wreckers};
 
 /// The speeds that `V` gives the truck, km/h.
 const SPEEDS: [f64; 4] = [60.0, 90.0, 4.0, 30.0];
+/// How fast the person walks, m/s.
+const WALKS: f64 = 1.2;
 /// How sound `H` has its wires.
 const SOUND: [f64; 2] = [0.35, 1.0];
 
@@ -14,10 +16,10 @@ fn after<T: Copy, const N: usize>(all: [T; N], now: impl Fn(&T) -> bool) -> Opti
     all.get((k + 1) % N).copied()
 }
 
-/// The person's way, and what the next truck finds. Says how it is to be set up anew, if it is.
-pub(crate) fn keys(keys: &ButtonInput<KeyCode>, crash: &mut PoleCrash) -> Option<Wreckers> {
+/// The person's way in the `dt` seconds since the last picture, and what the next truck finds. Says how it is to be set up anew, if it is.
+pub(crate) fn keys(keys: &ButtonInput<KeyCode>, dt: f64, crash: &mut PoleCrash) -> Option<Wreckers> {
     let goes = f64::from(i8::from(keys.pressed(KeyCode::ArrowUp)) - i8::from(keys.pressed(KeyCode::ArrowDown)));
-    crash.walk(goes * 1.2 / 60.0);
+    crash.walk(goes * WALKS * dt);
     if keys.just_pressed(KeyCode::KeyP) {
         crash.shuffles = !crash.shuffles;
     }

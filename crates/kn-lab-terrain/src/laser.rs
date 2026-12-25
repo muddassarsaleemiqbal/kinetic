@@ -32,7 +32,12 @@ fn bits(guided: &Guided, [head, finder]: &[Pose; 2], turned: f64) -> Vec<Bit> {
     let round =
         Placed::at(head.position + DVec3::Y * 0.17).turned(DQuat::from_rotation_z(core::f64::consts::FRAC_PI_2));
     let sweeps = guided.beam == Beam::Sweeping;
-    out.shaft((0.10, 0.06), YELLOW, &round, Spin { angle: turned, rate: if sweeps { ROUND } else { 0.0 } });
+    out.shaft(
+        (0.10, 0.06),
+        YELLOW,
+        &round,
+        if sweeps { Spin { angle: turned, rate: ROUND } } else { Spin { angle: 0.0, rate: 0.0 } },
+    );
     let up = finder.rotation * DVec3::Y;
     out.rope(&[finder.position - up * 1.6, finder.position], 0.05);
     let size = DVec3::new(0.09, 0.24, 0.09);

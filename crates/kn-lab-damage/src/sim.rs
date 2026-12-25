@@ -320,7 +320,7 @@ fn picks(keys: &ButtonInput<KeyCode>, lab: &mut Lab) {
 }
 
 /// The keys of the bench on show.
-pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
+pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, time: Res<Time>, mut lab: ResMut<Lab>) {
     picks(&keys, &mut lab);
     match &mut lab.rig {
         Rig::Machine(_) => {
@@ -411,12 +411,12 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
                 (lab.seventh, lab.rebuild) = (Seventh::Shutter, true);
             }
         }
-        Rig::Shutter(_) | Rig::Hose(_) | Rig::Pole(_) => seventh_keys(&keys, &mut lab),
+        Rig::Shutter(_) | Rig::Hose(_) | Rig::Pole(_) => seventh_keys(&keys, time.delta_secs_f64(), &mut lab),
     }
 }
 
-/// The keys of bench 7's roller door, air hose and power pole.
-fn seventh_keys(keys: &ButtonInput<KeyCode>, lab: &mut Lab) {
+/// The keys of bench 7's roller door, air hose and power pole, `dt` seconds after the last picture.
+fn seventh_keys(keys: &ButtonInput<KeyCode>, dt: f64, lab: &mut Lab) {
     match &mut lab.rig {
         Rig::Shutter(door) => {
             let did = shutter::keys(keys, door);
@@ -436,7 +436,7 @@ fn seventh_keys(keys: &ButtonInput<KeyCode>, lab: &mut Lab) {
             }
         }
         Rig::Pole(crash) => {
-            if let Some(set) = pole::keys(keys, crash) {
+            if let Some(set) = pole::keys(keys, dt, crash) {
                 (lab.pole, lab.rebuild) = (set, true);
             }
             if keys.just_pressed(KeyCode::Tab) {

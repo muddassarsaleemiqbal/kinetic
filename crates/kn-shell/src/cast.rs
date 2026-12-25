@@ -428,6 +428,12 @@ impl<K: Copy + Eq + Hash + Send + Sync + 'static> Cast<'_, '_, K> {
     }
 }
 
+/// Takes away what was drawn of the last bench, before the pieces of the next that are called the same are drawn: kept, they would be on
+/// their way from where the last bench had them.
+pub fn swept<K: Copy + Eq + Hash + Send + Sync + 'static>(mut cast: Cast<K>) {
+    cast.clear();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -496,6 +502,29 @@ mod tests {
         assert!(cut.0 == first.0 && cut.1 != first.1 && cut.2 == painted.2 && cut.3.is_none());
         let back = look(Said(tall, green, DVec3::X * 4.0));
         assert!(back.1 == first.1);
+    }
+
+    /// A wheel of the next bench stands where that bench has it, in the first picture too, and not on its way from where the last one's was.
+    #[test]
+    fn a_swept_lab_draws_the_next_bench_where_it_is() {
+        for sweeps in [false, true] {
+            let mut app = App::new();
+            app.insert_resource(Time::<Virtual>::default())
+                .init_resource::<Assets<Mesh>>()
+                .init_resource::<Assets<StandardMaterial>>()
+                .init_resource::<Made>()
+                .init_resource::<Roll<u8>>()
+                .insert_resource(Spin(1.0))
+                .add_systems(Update, (swept::<u8>.run_if(move || sweeps), draws).chain());
+            app.update();
+            let mut worn = app.world_mut().query::<(&Placed, &mut Before)>();
+            let (placed, mut before) = worn.single_mut(app.world_mut()).unwrap();
+            before.0 = Some(*placed);
+            app.insert_resource(Spin(5.0));
+            app.update();
+            let (placed, before) = worn.single(app.world()).unwrap();
+            assert!((placed.position.x - 5.0).abs() < 1e-12 && before.0.is_none() == sweeps, "{sweeps}");
+        }
     }
 
     /// A hose's end that is another length at every beat leaves no more meshes behind than are kept anyway, and wears its own all the while.

@@ -1,7 +1,7 @@
 //! The terrain lab's plugin: its bench, camera, light and panel, and the order its systems run in.
 
 use bevy::prelude::*;
-use kn_shell::{LabPlugin, Roll, camera, land, tip};
+use kn_shell::{LabPlugin, Roll, camera, land, swept, tip};
 
 use crate::{arrows, chart, dials, follow, ground, hover, laser, levers, loader, look, panel, pumps, sim};
 
@@ -46,7 +46,15 @@ impl Plugin for TerrainLabPlugin {
                     levers::pull,
                     dials::turn,
                     sim::rebuild,
-                    (land::clear, look::frame, look::show, look::dust).chain().run_if(sim::fresh),
+                    (
+                        (land::clear, swept::<pumps::Piece>, swept::<laser::Piece>, swept::<loader::Piece>),
+                        look::frame,
+                        look::show,
+                        (pumps::show, laser::show, loader::show).chain(),
+                        look::dust,
+                    )
+                        .chain()
+                        .run_if(sim::fresh),
                     follow::pick,
                     follow::focus,
                     ground::shade,

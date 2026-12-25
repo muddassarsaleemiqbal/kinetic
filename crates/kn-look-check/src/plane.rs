@@ -41,12 +41,13 @@ pub fn faces(t: Triangle) -> DVec3 {
     across(t).normalize_or_zero()
 }
 
-/// How much of `t` lies over `u`, m², where both face the same way, in one plane to within [`GAP`]; 0 otherwise.
+/// How much of `t` lies over `u`, m², where both face the same way, in one plane to within [`GAP`]; 0 otherwise. Two
+/// that face apart hide one another, unless they are `seen` together, as with a sheet that is drawn from both sides.
 #[must_use]
-pub fn over(t: Triangle, u: Triangle) -> f64 {
+pub fn over(t: Triangle, u: Triangle, seen: bool) -> f64 {
     let (n, m) = (across(t), across(u));
     let (Some(n), Some(m)) = (n.try_normalize(), m.try_normalize()) else { return 0.0 };
-    if n.dot(m) <= 0.0 || n.cross(m).length() > LEAN {
+    if (n.dot(m) <= 0.0 && !seen) || n.cross(m).length() > LEAN {
         return 0.0;
     }
     // What of `u` is over `t`, by cutting it at each of `t`'s sides.

@@ -17,6 +17,9 @@ const RINGS: usize = 12;
 const DOT: f32 = 0.14;
 const RAISE: f64 = 0.6;
 
+/// A dot goes a small part of this in a beat, map units; one that goes further has taken the place of a ring that is over.
+const LEAP: Leap = Leap(0.5);
+
 /// One dot: its ring's place in the list and its own in the ring.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Dot(usize, u32);
@@ -40,6 +43,6 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Dot>) {
     cast.show(dots, |(), wardrobe| {
         let material = StandardMaterial { base_color: Color::srgb(0.96, 0.97, 1.0), unlit: true, ..default() };
         let mesh = wardrobe.meshes.add(Cuboid::from_length(DOT));
-        Some(Dress { mesh, paint: wardrobe.materials.add(material), mark: None, leap: Leap::default() })
+        Some(Dress { mesh, paint: wardrobe.materials.add(material), mark: None, leap: LEAP })
     });
 }

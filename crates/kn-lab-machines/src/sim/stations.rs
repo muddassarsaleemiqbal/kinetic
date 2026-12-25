@@ -378,7 +378,7 @@ impl Lab {
                 e.turn_key();
                 false
             }
-            (Act::Barrier, Rig::Troubled(e)) => {
+            (Act::Strap, Rig::Troubled(e)) => {
                 e.shut();
                 false
             }

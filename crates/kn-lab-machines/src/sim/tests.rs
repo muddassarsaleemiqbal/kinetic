@@ -9,7 +9,7 @@ use kn_stress::machines::starter::{Model, Run};
 use kn_stress::machines::trouble::Trouble;
 
 use super::stations::{HELD, MOTOR_STATIONS};
-use super::{Act, Lab, Rig};
+use super::{Act, KeyCode, Lab, Rig, asks};
 
 mod four;
 
@@ -58,7 +58,7 @@ fn bench_ones_engine_stands_on_its_mounts() {
     // The third is the engine with its circuits: started, its belt off, run faster than time.
     assert!(lab.act(Act::NextStation));
     lab.build();
-    for act in [Act::Start, Act::LoadUp, Act::Jam, Act::ShiftDown, Act::Throttle, Act::Barrier, Act::Barrier] {
+    for act in [Act::Start, Act::LoadUp, Act::Jam, Act::ShiftDown, Act::Throttle, Act::Strap, Act::Strap] {
         assert!(!lab.act(act));
     }
     assert_eq!(lab.trouble, Trouble::None);
@@ -548,4 +548,24 @@ fn bench_ones_petrol_engine_runs_on_what_it_is_given() {
     assert!(lab.note.contains("nothing to rest"), "{}", lab.note);
     frames(&mut lab, 300);
     assert!(text(&lab).contains("radial") && text(&lab).contains("running"), "{}", text(&lab));
+}
+
+/// The keys that the panel names for the engine with its troubles and for the mower do what it says of them: `F` shuts the one's intake flap and
+/// takes the other's shroud off.
+#[test]
+fn a_key_does_what_the_panel_says() {
+    let key = |key: KeyCode| asks(1).into_iter().find(|(k, _)| *k == key).unwrap().1;
+    let mut lab = on(1);
+    for _ in 0..2 {
+        assert!(lab.act(Act::NextStation));
+        lab.build();
+    }
+    let _ = lab.act(key(KeyCode::KeyF));
+    let Rig::Troubled(e) = &lab.rig else { panic!("the third station is the engine with its troubles") };
+    assert!(e.is_shut());
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    let _ = lab.act(key(KeyCode::KeyF));
+    let Rig::Mower(m) = &lab.rig else { panic!("the fourth station is the mower") };
+    assert!(!m.is_shrouded());
 }

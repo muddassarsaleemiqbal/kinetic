@@ -70,7 +70,8 @@ pub(super) fn show(out: &mut Works, saw: &Chainsaw, turns: &Turns) {
     out.belt(
         &[Pulley::new((0.0, 0.0), BIG * sprocket), Pulley::new((BIG * long, 0.0), BIG * nose)],
         &frame,
-        (BIG * r.rolled, BIG * r.chain),
+        // Out along the top of the bar and back along its foot, as the drum turns.
+        (-BIG * r.rolled, -BIG * r.chain),
         BIG * 0.020,
     );
     // The chips the cutters throw out of the kerf, while they are cutting.

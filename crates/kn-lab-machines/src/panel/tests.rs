@@ -97,6 +97,9 @@ fn a_scene_shows_the_ram_beside_its_budget_at_one_and_eight_times() {
     assert_eq!(ram_line(MachineKind::Gensets, 2, 90.0), "RAM 90 MB resident, the renderer included");
 }
 
+/// As many stations as the longest bench has; a shorter one goes round again.
+const STATIONS: usize = 17;
+
 /// Every act the keys offer, apart from the ones that only move about the lab.
 const EVERY: &[Act] = &[
     Act::Colder,
@@ -139,7 +142,7 @@ const EVERY: &[Act] = &[
 fn every_station_takes_every_key_and_still_reads() {
     for bench in 1..=6 {
         let mut lab = run(bench, 2);
-        for station in 0..14 {
+        for station in 0..STATIONS {
             if station > 0 && !lab.act(Act::NextStation) {
                 break;
             }
@@ -157,6 +160,9 @@ fn every_station_takes_every_key_and_still_reads() {
                     assert!(!bad, "bench {bench} station {station} on {act:?}: {text}");
                 }
                 assert!(!lab.note.contains("NaN"), "bench {bench} station {station} on {act:?}: {}", lab.note);
+                // Its own keys, and not those of bench 6's scenes.
+                let own = if bench == 6 { "Tab scene" } else { "Tab station" };
+                assert!(l.last().is_some_and(|(t, _)| t.contains(own)), "bench {bench} station {station}: {l:?}");
             }
         }
     }
@@ -176,7 +182,7 @@ fn stations_take_their_keys_in_any_order() {
     };
     for bench in 1..=6 {
         let mut lab = run(bench, 2);
-        for station in 0..14 {
+        for station in 0..STATIONS {
             if station > 0 && !lab.act(Act::NextStation) {
                 break;
             }

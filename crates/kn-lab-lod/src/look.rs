@@ -37,26 +37,25 @@ pub(crate) enum Tint {
 }
 
 impl Tint {
-    /// Its name on the panel, for a site.
-    pub(crate) const fn on_site(self) -> &'static str {
-        match self {
-            Self::Tier => "the tier its manager holds each machine at (LOD0 green, LOD1 cyan, LOD2 amber, LOD3 blue)",
-            Self::State => "what each machine does (works white, parked and locked grey, under the gauge red)",
-            Self::Cadence => "rate (all at 240 Hz, green)",
-        }
-    }
-
-    /// Its name on the panel, for a train or a town.
-    pub(crate) const fn name(self, train: bool) -> &'static str {
-        match (self, train) {
-            (Self::Tier, false) => "what is reduced (whole green, reduced blue)",
-            (Self::State, false) => "what is live (live white, dead red)",
-            (Self::Cadence, false) => "vehicles by rate (240 Hz green, 60 Hz cyan, 10 Hz amber)",
-            (Self::Tier, true) => "tier (LOD0 green, LOD1 cyan, LOD2 amber, LOD3 blue)",
-            (Self::State, true) => {
+    /// What its colours say on the panel, where `shown` is what the lab shows.
+    pub(crate) const fn name(self, shown: Option<&Shown>) -> &'static str {
+        match (self, shown) {
+            (Self::Tier, Some(Shown::Site(_))) => {
+                "the tier its manager holds each machine at (LOD0 green, LOD1 cyan, LOD2 amber, LOD3 blue)"
+            }
+            (Self::State, Some(Shown::Site(_))) => {
+                "what each machine does (works white, parked and locked grey, under the gauge red)"
+            }
+            (Self::Cadence, Some(Shown::Site(_))) => "rate (all at 240 Hz, green)",
+            (Self::Tier, Some(Shown::Town(_))) => "what is reduced (whole green, reduced blue)",
+            (Self::State, Some(Shown::Town(_))) => "what is live (live white, dead red)",
+            (Self::Cadence, Some(Shown::Town(_))) => "vehicles by rate (240 Hz green, 60 Hz cyan, 10 Hz amber)",
+            (Self::Tier, _) => "tier (LOD0 green, LOD1 cyan, LOD2 amber, LOD3 blue)",
+            (Self::State, Some(Shown::Train(_))) => {
                 "worst weld (0 white, 0.1 green, 0.25 amber, 0.5 of its strength red, unchecked grey)"
             }
-            (Self::Cadence, true) => "rate (240 Hz green, 60 Hz cyan, 30 Hz amber, on its road grey)",
+            (Self::State, _) => "nothing (every car white)",
+            (Self::Cadence, _) => "rate (240 Hz green, 60 Hz cyan, 30 Hz amber, 10 Hz on its road grey)",
         }
     }
 }

@@ -614,11 +614,11 @@ fn worn_lines(yard: &WornYard) -> Vec<(String, Color)> {
     let [rams, wheels, bars] =
         [r.rams.map(|(out, bar)| format!("{out:.0} mm out at {bar:.1} bar")), r.wheels.map(wheel), r.bars.map(bar)];
     let jacks = r.jacks.map(|(out, folded)| format!("{out:.0} mm out{}", if folded { ", its rod folded" } else { "" }));
-    let mut out =
-        vec![("Bench 7, the worn yard: of each pair the left one is sound, the right one worn\n".to_owned(), PLAIN)];
+    let which = if yard.worn() { "the left one is sound, the right one worn" } else { "both are new" };
+    let mut out = vec![(format!("Bench 7, the worn yard: of each pair {which}\n"), PLAIN)];
     for (what, [sound, worn]) in [("rams", rams), ("flywheels", wheels), ("bars", bars), ("jacks", jacks)] {
         out.push((format!("{what}: {sound}\n"), PLAIN));
-        out.push((format!("   worn: {worn}\n"), PLAIN));
+        out.push((format!("   {}: {worn}\n", if yard.worn() { "worn" } else { "right" }), PLAIN));
     }
     out.push((format!("{} years on the coast\n", r.years), PLAIN));
     out.push(("T skip a year  Q new parts  Tab the crane  R again  1-7 benches  F3 panel".to_owned(), PLAIN));

@@ -97,7 +97,7 @@ pub(crate) enum Act {
     Charge,
     /// Glow plugs on or off (bench 1).
     Glow,
-    /// The engine's earth strap another year on salted roads, or new (bench 1).
+    /// The engine's earth strap another year on salted roads, or new; the troubled engine's intake flap, the mower's shroud (bench 1).
     Strap,
     /// A load step off or on (benches 2 and 4).
     LoadDown,
@@ -532,14 +532,10 @@ fn dyno_torque(loader: bool, tenths: u8) -> f64 {
     (if loader { BANK } else { PLOUGH }) * f64::from(tenths) / 10.0
 }
 
-/// The keys, each as an [`Act`].
-pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
-    let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
-    let mut acts: Vec<Act> =
-        (1..).zip(digits).filter(|(_, k)| keys.just_pressed(*k)).map(|(n, _)| Act::Bench(n)).collect();
-    let scene = lab.bench == 6;
-    let bench = lab.bench;
-    for (key, act) in [
+/// What each key asks on `bench`.
+fn asks(bench: u8) -> [(KeyCode, Act); 26] {
+    let scene = bench == 6;
+    [
         (KeyCode::BracketLeft, if scene { Act::Smaller } else { Act::Colder }),
         (KeyCode::BracketRight, if scene { Act::Larger } else { Act::Warmer }),
         (KeyCode::KeyB, Act::Batteries),
@@ -580,11 +576,19 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         (KeyCode::ArrowDown, Act::ShiftDown),
         (KeyCode::Tab, if scene { Act::NextScene } else { Act::NextStation }),
         (KeyCode::KeyR, Act::Rebuild),
-    ] {
-        if keys.just_pressed(key) {
-            acts.push(act);
-        }
-    }
+    ]
+}
+
+/// The keys, each as an [`Act`].
+pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
+    let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
+    let acts: Vec<Act> = (1..)
+        .zip(digits)
+        .map(|(n, k)| (k, Act::Bench(n)))
+        .chain(asks(lab.bench))
+        .filter(|(k, _)| keys.just_pressed(*k))
+        .map(|(_, act)| act)
+        .collect();
     for act in acts {
         if lab.act(act) {
             lab.rebuild = true;

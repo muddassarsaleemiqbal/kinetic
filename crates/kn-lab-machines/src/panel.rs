@@ -569,7 +569,8 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         }
         Rig::Backhoe(_) => {
             "Tab station  - = lift  Up Down bucket  [ ] steer  J stabiliser  P breaker  X its coupling  Enter H throttle  \
-             N burst a hose  U drain"
+             N burst a hose  U drain  K fill the bucket  M starter  Z battery, a diode  D fuel it up  F its fuel filter  O lift pump  \
+             B its tank  C a cold morning  G its cooling  L its oil"
         }
         Rig::Scooter(_) => {
             "Tab station  Enter engine  - = throttle  Up Down hill  J brakes  H rollers  K tired spring  P a ford  N worn belt  X new belt  U rusted cables  O frozen brake  B frayed brake  G a damp day  C the winter flap"
@@ -607,6 +608,12 @@ fn later_keys(rig: &Rig) -> &'static str {
             "Tab station  Enter crank  - = rate  C charger  N a month on  P water  F box  J spark  [ ] bath  T warp"
         }
         Rig::Wagons(_) => "Tab station  - = braking",
+        Rig::Saw(_) => {
+            "Tab station  Enter throttle  J the bar into the log  P pinch it  K its nose up  U chain brake  N an old crank seal  X mend"
+        }
+        Rig::Main(_) => {
+            "Tab station  Enter slam its valve  J shut it slowly  K an air vessel or none  U open and whole again"
+        }
         // Bench 6's scenes, and anything that is still being built.
         _ => "Tab scene  [ ] scale",
     }
