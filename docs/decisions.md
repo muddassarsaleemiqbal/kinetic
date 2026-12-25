@@ -36922,3 +36922,33 @@ The crate's own claim that nothing is fused was checked on the forge's build as 
 holds no `vfmadd` or `vfmsub` instruction. That is this build on this machine, not a guarantee for every flag.
 
 No fault in the arithmetic of `exp`, `ln` or `pow`, and none in `sqrt` or `fabs`, which stand on IEEE 754.
+
+## §1528 What folding a pressing rail wheel into its axle could buy (gate row F5, idea 34)
+
+Idea 34 of [what the open engines do better](research/open-engines-2026-12.md) is Drake's and Pinocchio's: a contact
+that neither slips nor lifts is a bilateral constraint, and a bilateral constraint on one body alone can be folded
+into that body's own 6×6 instead of being carried as rows in the solved system. Its gain stood as "Unknown"; it is
+mine to answer, so I measured the ceiling before anybody writes the code.
+
+What a wheelset costs in rows: `Wheelset::new` adds fourteen external rows, twelve of them the normal, along and
+across of its four contact patches, all three sides on the axle body alone, with along and across paired for the
+friction limit; the other two are the brake's bounded row on the hinge and the check rail's. C3's train is two Co'Co'
+locomotives and forty wagons on two-axle bogies, 172 wheelsets, so 2,408 external rows of which 2,064 are patch rows.
+
+What the solving costs: callgrind inside `Train::step`, one thread, two frames after forty, 1.96 thousand million
+instructions in all. `kn_implicit::Solver::step` is 67.6 % of it and its KKT passes 38.1 %; rayon's collecting is
+13.7 %. The train's bodies are some 300, so about 1,800 degrees of freedom, against those 2,400 rows: the patch rows
+are about half the system's unknowns.
+
+So the ceiling is real: about half the rows taken out of the two thirds of the step that solves them. It is the
+largest unmeasured lever left in C3, which stands at eight ms against a budget of four.
+
+What is not measured, and what has to be before any solver code is written: how often the fold applies. A rail
+contact always creeps, and the along and across pair is bilateral only while that creep is unsaturated; C3 is an
+emergency stop, where braked wheels slide, and a sliding patch's tangential force is at its cap, which is a bound and
+not foldable. The normal row is bilateral whenever the wheel presses, whatever the creep, so four of the twelve could
+fold in every step. Counting the patch-steps that press and do not saturate is a probe of a few lines in
+`rail_rows/finish.rs`, where each patch's load and slip are already read back.
+
+Left open with the ceiling written down, not taken, because the work itself is a change to how the solver holds a
+row and belongs with the one who owns the solver.

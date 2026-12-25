@@ -82,8 +82,8 @@ Ranked by what the scene gains, how sure that is, and how little it risks. "Us" 
 | 31 | **Drop waves much shorter than the hull** when loading it (Crest, "minimum spatial length"). A ripple under a ship pushes both ways | `kn-water-surface` `ocean/frame.rs` | Two of three bands for a ship (guess). Slightly less slam on small parts | AW1. Session 9 |
 | 32 | **Settle on fewer points.** Box3D and Jolt keep 4 points a face, we keep up to 8 (`MAX_POINTS`). §51 left this untried | `kn-contact` | **Counted 2026-12-25 and turned down (§1519).** A pile of 10,000 boxes has no pair past four points; in the collapse, 4 s in, 6.6 % of the points are past four. Dropping them loses a face's support at its edge, and with it the arch of row R3 | S1, S2. Session 5 |
 | 33 | **Solve ground contacts last in a sweep,** as Box3D does, since the ground cannot give | `kn-constraint` colouring | Unknown; a day's trial. Better footing in tall stacks at the same sweeps | S1, S2. Collapse. **Measured 2026-12-25, and it splits the two scenes**: a contact on something still given the highest free colour instead of the lowest takes H-pile from 1.472 to 1.264 ms a step and its worst step from 39.6 to 30.0, and takes G-collapse from 419.7 to 579.2 ms a frame. Not an overflow spill (G uses 26 to 37 of 48 colours, none overflowing). A tidy stack wants the immovable ground solved last; rubble wants the support it is looking for early. Left with H-pile's owner |
-| 34 | **Fold a pressing wheel into its axle's own 6×6** when it neither slips nor lifts (Drake, Pinocchio) | `kn-couple-traction` `rail_rows` | Unknown | S14. Main build |
-| 35 | **Shallow water steps by place:** deep fast cells in small steps, thin slow ones in large (GeoClaw) | `kn-water-surface` | Large only where depths differ much; the bookkeeping at the seams is hard | G1, W. Session 8. **Done (§1554), by rows: G1's surface water 6.8 to 4.7 ms a frame, 17.8 to 10.7 at worst, the whole frame's worst 39 to 30; the seam closes to the nanometre** |
+| 34 | **Fold a pressing wheel into its axle's own 6×6** when it neither slips nor lifts (Drake, Pinocchio) | `kn-couple-traction` `rail_rows` | Unknown | S14. Main build. **STILL OPEN, CEILING MEASURED 2026-12-25 (§1528): worth going for.** Each wheelset adds fourteen external rows, twelve of them the four contact patches' normal, along and across (`wheelset.rs`); C3's train is 172 wheelsets, so 2,408 rows of which 2,064 are patch rows. Callgrind inside `Train::step`: the implicit solver is 67.6 % of the step and its KKT passes 38.1 %, against some 1,800 degrees of freedom for the bodies, so the patch rows are about half the system's unknowns. Folding the bilateral ones would take about half the rows out of the half of the step that solves them. What is NOT measured is how often the fold applies: a rail contact always creeps, so the along and across pair is bilateral only while the creep is unsaturated, and C3 is an emergency stop, where braked wheels slide. The normal row is bilateral whenever the wheel presses, whatever the creep, so four of the twelve could fold always. Next step for whoever takes it: count the patch-steps that are pressing and unsaturated before writing any solver code. |
+| 35 | **Shallow water steps by place:** deep fast cells in small steps, thin slow ones in large (GeoClaw) | `kn-water-surface` | Large only where depths differ much; the bookkeeping at the seams is hard | G1, W. Session 8, later |
 
 ### 2.3 Larger bets
 
@@ -197,8 +197,8 @@ Read: the parts that touch ours, in source. Opened: its documents, papers or a f
 
 ## Where the ideas stand, 2026-12-25 (gate row F5's first half)
 
-Row F5 asks that every idea here have its outcome beside it. Counted today, 21 of the 38 do, in the convention this
-file already uses: the outcome appended in bold to the idea's own row. **Seventeen do not**, and they are listed here
+Row F5 asks that every idea here have its outcome beside it. Counted today, 22 of the 38 do, in the convention this
+file already uses: the outcome appended in bold to the idea's own row. **Sixteen do not**, and they are listed here
 by whose scenes they belong to, so that each owner can see what is left rather than read the whole table. Filling
 one in is a line in its row, not a document: what was tried, what it measured, and whether it is on main, turned
 down or still open.
@@ -207,10 +207,9 @@ down or still open.
 |---|---|
 | Session 6 | 1 (a tyre's sinkage alone), 2 (step side by side what only reads), 3 (stop asking every shaft), 4 (the wheel-rail ellipse once), 12 (a pressure ratio once), 13 (a cell's impedance once), 29 (with idea 1, on S20) |
 | Session 9 | 19 (carry a straight element's stamp), 30 (on S10), 31 (two of three bands for a ship) |
-| Main build | 34 (on S14) |
 | Person session | 25 (a person's rig rows) |
 | Each owner | 20 (load craft and vehicles side by side) |
 | Nobody, by design | 22 (all, after the rest: the last step of the speed phase), 36, 37, 38 (the larger bets and what we have decided against) |
 
-The twenty-one that do have their outcome: 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 21, 23, 24, 26, 27, 28, 32, 33, 35. Of those,
+The twenty-two that do have their outcome: 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 21, 23, 24, 26, 27, 28, 32, 33, 34, 35. Of those,
 nine are on main, six were turned down with a measurement beside them, and the rest are recorded as done.
