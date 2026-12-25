@@ -129,11 +129,16 @@ impl Clutch {
     }
 
     /// Takes the heat of one slip at this facing temperature, and gives the depth each facing wore.
+    ///
+    /// The friction is the one the facing is rubbing at, as the brake pads' `absorb` does it: a slip of the same
+    /// energy at half the friction slides twice as far, so a faded, glazed or oiled facing wears the more for it.
+    /// Taken as the facing stood when the slip began, so a slip that glazes it counts from the next one on.
     pub fn slip(&mut self, energy: Joules, facing: Kelvin) -> Meters {
+        let rubbing = self.friction_at(facing);
         self.glazed |= facing.value() > self.glaze.value();
         let char = CHAR.0 * det::exp((facing.value() - self.fade.value()) / CHAR.1);
         let rate = self.wear * (1.0 + char);
-        let depth = rate * energy.value().abs() / (self.friction * self.area() * self.faces).max(1e-12);
+        let depth = rate * energy.value().abs() / (rubbing * self.area() * self.faces).max(1e-12);
         self.worn += depth;
         Meters::new(depth)
     }

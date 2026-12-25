@@ -80,7 +80,8 @@ fn a_seal_wears_through_its_squeeze_before_it_leaks() {
 }
 
 /// A facing's friction falls from 250 °C to half its cool value at 400 °C, a cerametallic one's not before 450 °C.
-/// Charring at 400 °C wears it 1 + 0.05 e⁶ = 21.2 times as fast as cool; at its rivets it rubs at 0.18.
+/// At 400 °C the same slip wears it 42.3 times as fast as cool: 1 + 0.05 e⁶ = 21.2 of charring, and twice again
+/// because half the friction slides twice as far for the same energy. At its rivets it rubs at 0.18.
 #[test]
 fn a_hot_clutch_facing_fades_and_chars() {
     let at = |c: f64| Kelvin::from_celsius(c).unwrap_or(Kelvin::STANDARD_AMBIENT);
@@ -92,7 +93,7 @@ fn a_hot_clutch_facing_fades_and_chars() {
     assert!(close(metal.friction_at(at(449.0)), 0.35, 1e-12) && metal.friction_at(at(550.0)) < 0.30);
     let (mut cool, mut hot) = (organic, organic);
     let ratio = hot.slip(Joules::new(1e4), at(400.0)).value() / cool.slip(Joules::new(1e4), at(20.0)).value();
-    assert!(close(ratio, 21.17, 1e-2), "charred {ratio} times as fast");
+    assert!(close(ratio, 2.0 * 21.17, 2e-2), "charred and slipping {ratio} times as fast");
     while !hot.on_rivets() {
         hot.slip(Joules::new(1e6), at(500.0));
     }
