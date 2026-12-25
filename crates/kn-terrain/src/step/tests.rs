@@ -1,5 +1,5 @@
 use kn_terrain_soil::{SoilKind, ticks_in};
-use kn_terrain_world::{Caster, CellPos, MacroMap, PatchKey, Roof, Strata};
+use kn_terrain_world::{Caster, CellPos, MacroMap, PATCH_CELLS, PatchKey, Roof, Strata};
 use kn_units::{Kilograms, KilogramsPerSquareMeter, Meters, MetersPerSecond, Seconds};
 
 use crate::{Commit, Edit, Front, Shades, Terrain, Weather};
@@ -266,6 +266,31 @@ fn ground_put_away_and_brought_back_ends_as_ground_kept() {
     // The front crossed the cell while it was away: the plain rain alone soaks in whole.
     let p = kept.world().patch(PatchKey::of(cell)).unwrap();
     assert!(p.puddle_nm(cell).unwrap() > 0);
+}
+
+/// A region of 625 patches that was away for two seconds and is come near to 400 m has five more seconds of weather to run while it catches up, 625 patches' each second:
+/// it is abreast within the five all the same. At the pace of what it had missed alone, two patches a step, it would fall behind by 145 a second.
+#[test]
+fn a_region_soon_back_catches_up_in_five_seconds() {
+    let mut terrain = Terrain::new(ground(SoilKind::Clay));
+    for z in 0..25 {
+        for x in 0..25 {
+            terrain.make(PatchKey::of(CellPos::new(x * PATCH_CELLS, z * PATCH_CELLS)));
+        }
+    }
+    let rain = Weather { rain: MetersPerSecond::new(2e-6), ..Weather::default() };
+    let at = |x: f64| [(Meters::new(x), Meters::new(0.0))];
+    assert_eq!(terrain.stream_on(&at(9_000.0)).unwrap().stowed, 1);
+    for _ in 0..480 {
+        let _ = terrain.step(Vec::new(), &rain, DT);
+    }
+    assert_eq!(terrain.stream_on(&at(-400.0)).unwrap().brought, 1);
+    let _ = terrain.step(Vec::new(), &rain, DT);
+    assert_eq!(terrain.behind.len(), 1);
+    for _ in 1..1_200 {
+        let _ = terrain.step(Vec::new(), &rain, DT);
+    }
+    assert!(terrain.behind.is_empty());
 }
 
 /// 200 g of snow thrown up on one cell loses 5 kg/m² of it to a thaw, 78 g off its 0.0156 m², which stand on the

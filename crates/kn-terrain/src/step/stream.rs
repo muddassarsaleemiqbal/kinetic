@@ -29,6 +29,7 @@ const AT_ONCE: Meters = Meters::new(256.0);
 
 /// The steps a region's missed weather is spread over: five seconds'.
 const STEPS: usize = 1_200;
+const STEPS_A_SECOND: usize = 240;
 
 /// A region brought back that still misses weather.
 #[derive(Clone, Debug, PartialEq)]
@@ -90,8 +91,9 @@ impl Terrain {
                 done.brought += 1;
                 let keys = self.patches_of(region);
                 let missed = self.missed(since);
-                // Each second's turns take every patch once.
+                // Each second's turns take every patch once, and the seconds that go by while it catches up are owed too.
                 let owed: usize = missed.iter().map(|&(.., turn)| due(&keys, turn).count()).sum();
+                let owed = owed + STEPS / STEPS_A_SECOND * keys.len();
                 self.behind.push(Behind { region, keys, next: since, pace: owed.div_ceil(STEPS).max(1) });
             }
         }

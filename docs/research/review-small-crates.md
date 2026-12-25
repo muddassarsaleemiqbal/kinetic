@@ -1,4 +1,4 @@
-# A fresh review of forty small crates (quality gate row W3)
+# A fresh review of forty-seven small crates (quality gate row W3)
 
 Static review at 12e2142b by a session that wrote none of them (session 5), reading the code against the sources it cites and working the
 limits by hand. Locations are under each crate's `src/`.
@@ -276,3 +276,17 @@ Checked and right: the save's form, its tags and its lengths, and that a bad len
 slice's lift and its rub over the board; the disc's segment and the share of its rub along its way; the roller's trapezoid rule and Lundberg's sinkage; the root's cable; the strut's virtual work; a stroke's sum over a cell; a retaken step's order; the engine's map through its monotone cubic; the hull's
 second moments by a small heel about its waterplane's centre; a couple as two forces; the iron slab's elimination and its face over its mean; the booster's air, weighed; the coolant's flash and its cap; the pump's lock on gas; the machine's sensitivity from the network's factorisation; the jack's oil and
 its catch; the shaft's planes and phases; the mirror's exact swing; a tank's breath and its water; the supply's phase after its mains.
+
+## The fifth round: kn-couple, kn-net, kn-weather, kn-terrain, kn-flowview, kn-agent and kn-agent-host
+
+Read at c3bda01d by the same session, which wrote none of them. Two small faults, both mended; none in kn-couple, kn-net, kn-flowview, kn-agent and kn-agent-host.
+
+- **Ground away for a few seconds never caught up on its weather** (kn-terrain, `step/stream.rs`). A region that comes back near a machine owes its patches the time it was away, and the pace of paying it off was set by that debt alone. Patches that still waited fell
+  further behind by each step's own time meanwhile, so a region away for less than about five seconds owed as much for ever, until a machine came within 256 m and it was settled at once. The pace counts the time that goes by now, and a test holds a region of 625 patches to five seconds.
+- **The moon shone through storm towers** (kn-weather, `world/light.rs`). Its light was dimmed by the flat decks and not by the towers, as the sun's is. It passes through all of them now.
+
+Note, left as it is: a place's sunlight is scaled so that its mean over the ground is the weather's own, and that mean takes the towers and the low deck as unconnected (`world/broken.rs`), though a tower stands only where the low deck is thickest. With the sun high the mean over many places is a few per
+cent over the weather's, up to about a tenth under thick decks.
+
+Checked and right: the root search's bracket and its Illinois step; a group of ports' rows, targets and what its lines give up, with the blocked inverse; Penman's evaporation with its wind at 2 m; a hailstone's speed of fall and the largest a storm holds up; the normal distribution's rank (Abramowitz and
+Stegun 26.2.17); Price and Rind's flashes by the share of land; Green and Ampt's wetting front and Stefan's frost under a blanket of snow; Gatto's thaw exponents; WEPP's rills; Manning's sheet in ruts; compaction down the elastic line; a trace's fading; least-squares slopes; a tube's frames carried along it without a twist.

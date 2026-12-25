@@ -89,7 +89,7 @@ pub fn light(
         direct: WattsPerSquareMeter::new(1.0),
         diffuse: WattsPerSquareMeter::new(0.0),
     };
-    let dimmed = through(unit, moon.zenith, &layers).global.value().clamp(0.0, 1.0);
+    let dimmed = through(unit, moon.zenith, &all).global.value().clamp(0.0, 1.0);
     let vapour = vapour(weather.temperature, weather.humidity);
     let sky = emissivity(clear_emissivity(vapour, weather.temperature), cloud_share(&layers));
     Light {
