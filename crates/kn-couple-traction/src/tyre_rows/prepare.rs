@@ -140,6 +140,7 @@ impl Tyre {
         let [mu_x, mu_y] = brush.friction;
         let mu = ratio * (mu_x + mu_y) / 2.0;
         let camber = Radians::new(libm::asin(c.camber.clamp(-1.0, 1.0)));
+        self.take_turn(n, pose.rotation * self.axle);
         let turn = self.turn((fz, pressure), half, (speed.value() * rolling.signum(), camber), (mu, soil));
         let aside = self.aside(camber, deflection);
         let series = |i: usize| ExternalKind::Series {
@@ -247,6 +248,15 @@ impl Tyre {
         let spread = self.size.crown().lateral_load(camber, deflection);
         self.state.lopsided = spread.shares[1] - spread.shares[0];
         spread.centre.value() + bent
+    }
+
+    /// Twists its tread by what its wheel was turned at no rate since the step ([`Tyre::turned`]), about the road's normal
+    /// `n` less its part along the `axle`, as its turn row reads it.
+    fn take_turn(&mut self, n: DVec3, axle: DVec3) {
+        let by = core::mem::take(&mut self.state.turned);
+        if by != DVec3::ZERO {
+            self.state.twist += by.dot(n - axle * n.dot(axle));
+        }
     }
 
     /// The rows for a tyre clear of its road: nothing but its brake. Its carcass springs back and its tread forgets.

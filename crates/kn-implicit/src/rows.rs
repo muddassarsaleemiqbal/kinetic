@@ -110,9 +110,10 @@ impl Rows {
         self.set(r, spook.sigma, spook.target(g, self.rate(r, bodies)));
     }
 
-    /// Row `r` as a pure damper of `c` (its impulse `−h c G v⁺`).
-    pub(crate) fn damper(&mut self, r: usize, c: f64, h: f64) {
-        self.set(r, 1.0 / (h * c), 0.0);
+    /// Row `r` as a pure damper of `c` over a step of `h`, `late` of it at the rate the step ends with, which moves at `gv` as the step
+    /// begins.
+    pub(crate) fn damper(&mut self, r: usize, (c, late): (f64, f64), h: f64, gv: f64) {
+        self.set(r, 1.0 / (h * c * late), -(1.0 - late) / late * gv);
     }
 
     /// Row `r` off.
@@ -129,23 +130,50 @@ impl Rows {
     }
 }
 
+/// How much of a damper's rate over a step is the one it ends with, the rest the one it began with: `(1 + a) / (2 + a)`, where `a`
+/// is the damper times the step over the mass it moves.
+///
+/// Taken whole at the step's end, a damper `c` acts as `h c / 2` more mass, which the step's places never carry: at 30 steps a
+/// second a car's four pushed as 170 kg would, and it pitched a fifth less than at 240. Half of each rate is free of
+/// that and lets a strong damper throw its load to and fro. By this share what alone it slows keeps `1 / (1 + a + a² / 2)` of
+/// its speed, Padé's (0, 2) approximant of `e⁻ᵃ`: true to the second order, and never past rest (Hairer and Wanner,
+/// *Solving Ordinary Differential Equations II*, 1996, §IV.3).
+pub(crate) const fn late(a: f64) -> f64 {
+    (1.0 + a) / (2.0 + a)
+}
+
+/// A damper `c` and a drive's `fall` as one: how much of the two is at the rate the step ends with, a unit of impulse moving their bodies
+/// by `moves` and the step being `h`. A drive's line is what its network or its engine says it gives at the rate the step ends
+/// with, by which it then counts what it gave and took: taken at any other, a motor's books and a pump's would not be the machine's.
+pub(crate) fn late_of((c, fall): (f64, f64), moves: f64, h: f64) -> f64 {
+    if fall > 0.0 { (c * late(h * c * moves) + fall) / (c + fall) } else { late(h * c * moves) }
+}
+
 /// SPOOK's constants for a compliance `eps`, a damping time `tau` and a step `h`, the same for every row held so.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Spook {
     pub sigma: f64,
     ups: f64,
+    /// The share of the row's rate it keeps: `ups`, less what a damper is early.
+    keeps: f64,
     h: f64,
 }
 
 impl Spook {
     pub(crate) fn new(eps: f64, tau: f64, h: f64) -> Self {
         let ups = 1.0 / (1.0 + 4.0 * tau / h);
-        Self { sigma: 4.0 * ups * eps / (h * h), ups, h }
+        Self { sigma: 4.0 * ups * eps / (h * h), ups, keeps: ups, h }
+    }
+
+    /// The same with a damper of time `drag` beside the row's own, [`late`] of it at the rate the step ends with.
+    pub(crate) fn damped(eps: f64, tau: f64, (drag, late): (f64, f64), h: f64) -> Self {
+        let held = Self::new(eps, tau + late * drag, h);
+        Self { keeps: held.ups * (1.0 - 4.0 * (1.0 - late) * drag / h), ..held }
     }
 
     /// The right side of a row at violation `g` moving at `gv`.
     pub(crate) fn target(&self, g: f64, gv: f64) -> f64 {
-        -4.0 / self.h * self.ups * g + self.ups * gv
+        -4.0 / self.h * self.ups * g + self.keeps * gv
     }
 
     /// The right side of a row at violation `g` aiming at no motion along it, its drift alone taken out. Static friction

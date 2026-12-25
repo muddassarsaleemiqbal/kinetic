@@ -82,8 +82,10 @@ impl Unit {
     pub(crate) fn all(rows: &[External]) -> Vec<Self> {
         // Room for all at once: each is some hundreds of bytes, and a growing list would carry them along.
         let mut all = Vec::with_capacity(rows.len());
-        all.extend(Stand::all(rows.len(), |i| rows.get(i)?.partner).map(|on| {
-            Self { on, base: Few::new(&[]), group: None }
+        all.extend(Stand::all(rows.len(), |i| rows.get(i)?.partner).map(|on| Self {
+            on,
+            base: Few::new(&[]),
+            group: None,
         }));
         all
     }

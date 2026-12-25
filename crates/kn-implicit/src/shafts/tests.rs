@@ -54,13 +54,14 @@ fn a_clutch_slips_and_then_holds() {
     assert!(shafts.iter().all(|s| (s.rate - 50.0).abs() < 1e-3), "{shafts:?}");
 }
 
-/// Its own damping stops a shaft as `1 / (1 + h c / J)` a step, and a row under a bound the other row sets, `μ` times its push,
+/// Its own damping stops a shaft as `1 / (1 + a + a² / 2)` a step, `a = h c / J`, and a row under a bound the other row sets, `μ` times its push,
 /// drags it by no more.
 #[test]
 fn a_brake_takes_what_presses_it() {
     let mut shafts = [Shaft { damping: 2.0, ..turning(0.5, 100.0) }];
     Shafts::default().step(&mut shafts, (&[], &mut []), H, 12);
-    assert!((shafts[0].rate - 100.0 / (1.0 + H * 2.0 / 0.5)).abs() < 1e-12);
+    let a = H * 2.0 / 0.5;
+    assert!((shafts[0].rate - 100.0 / (1.0 + a + 0.5 * a * a)).abs() < 1e-12);
     let mut shafts = [turning(0.5, 100.0), turning(1.0, 0.0)];
     // Shaft 1 is pressed on a stop by 30 N·m and lends its push to the brake on shaft 0.
     let stop = ShaftRow {
@@ -123,6 +124,7 @@ fn idle_rows_change_nothing() {
             .map(|_| Shaft {
                 inertia: 0.05 + unit(100),
                 effort: 100.0 * unit(100) - 50.0,
+                fall: 0.1 * unit(10),
                 damping: 0.1 * unit(10),
                 rate: 200.0 * unit(1000) - 100.0,
             })

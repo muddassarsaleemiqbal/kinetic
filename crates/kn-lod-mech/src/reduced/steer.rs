@@ -9,7 +9,7 @@
 //! A slide's own tables ([`Path`](super::Path)) stay those of the wheel as the tree was made: at full lock its camber goes
 //! otherwise with its travel.
 
-use kn_math::{DQuat, DVec3};
+use kn_math::{DQuat, DVec3, rotation_vector};
 use kn_physics::{ExternalKind, JointId, JointMotion, Pose, RowSide, World};
 
 use super::{Group, ReduceError, ReducedTree, Steer};
@@ -105,7 +105,7 @@ impl Group {
                 let (Some(a), Some(b)) = (poses.get(h.part), ends.get(h.part)) else {
                     return (DVec3::ZERO, DVec3::ZERO);
                 };
-                let turn = kn_math::rotation_vector(b.rotation * a.rotation.inverse());
+                let turn = rotation_vector(b.rotation * a.rotation.inverse());
                 (turn / NUDGE, (b.transform_point(h.point) - a.transform_point(h.point)) / NUDGE)
             };
             let arms = self.linkage.hubs.iter().map(arm).collect();
@@ -159,9 +159,11 @@ impl ReducedTree {
     }
 
     /// Stands its wheels' carriers on their slides as what steers them has them, where that has gone `least` or more,
-    /// and as their linkages have them at their travels, where that has turned one by [`LEANS`].
-    pub(super) fn follow(&mut self, world: &mut World, least: f64) {
-        let Some(out) = &mut self.out else { return };
+    /// and as their linkages have them at their travels, where that has turned one by [`LEANS`]. The turn that gave each it
+    /// moved, by its wheel's hinge, a rotation vector in the world: the wheel is there at once, at no rate.
+    pub(super) fn follow(&mut self, world: &mut World, least: f64) -> Vec<(JointId, DVec3)> {
+        let mut turned_by = Vec::new();
+        let Some(out) = &mut self.out else { return turned_by };
         for (g, stood) in self.groups.iter_mut().zip(&mut out.stood) {
             let to: Vec<f64> = g.steers.iter().map(|s| stands(world, s.joint).unwrap_or(s.set)).collect();
             let turned = g.steers.iter().zip(&to).any(|(s, x)| (s.set - x).abs() > least);
@@ -184,8 +186,13 @@ impl ReducedTree {
                 let rotation = (DQuat::from_scaled_axis(lean) * carrier.rotation).normalize();
                 let desc = strut.slide(&Pose::new(point - rotation * hub.point, rotation));
                 let on_frame = Pose::new(desc.anchor_parent, desc.frame_parent);
+                let from = world.pose(strut.carrier);
                 world.hold_at(slide, on_frame, Pose::new(desc.anchor_child, desc.frame_child));
+                if let Some((from, to)) = from.zip(world.pose(strut.carrier)) {
+                    turned_by.push((strut.hub, rotation_vector(to.rotation * from.rotation.inverse())));
+                }
             }
         }
+        turned_by
     }
 }

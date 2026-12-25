@@ -15,7 +15,7 @@
 use kn_math::det;
 
 use crate::external::{Given, Law};
-use crate::rows::Stand;
+use crate::rows::{Stand, late};
 use crate::step::{AGAIN, TOGETHER, least};
 
 /// The most shafts a row of this kind joins, or two that share a friction ellipse.
@@ -26,12 +26,25 @@ const ENDS: usize = 6;
 pub struct Shaft {
     /// Its inertia about its axis, kg·m².
     pub inertia: f64,
-    /// The moment about its axis, N·m, and how much it falls for each rad/s the step ends at.
+    /// The moment about its axis, N·m.
     pub effort: f64,
-    /// The fall.
+    /// How much that moment falls for each rad/s it turns at as the step ends, N·m·s: its drive's line.
+    pub fall: f64,
+    /// Its damper, N·m·s.
     pub damping: f64,
     /// How fast it turns, rad/s: as the step begins, and after it as it ends.
     pub rate: f64,
+}
+
+impl Shaft {
+    /// The impulse its damper and its drive's fall take over a step of `h`, N·m·s, for each rad/s it begins with and each it ends with
+    /// (`rows::late`, `rows::late_of`).
+    #[must_use]
+    pub const fn drags(&self, h: f64) -> [f64; 2] {
+        let drag = h * self.damping;
+        let late = late(drag / self.inertia);
+        [drag * (1.0 - late), drag * late + h * self.fall]
+    }
 }
 
 /// A row on shafts: each shaft's place and how fast the row goes for each rad/s of it.
@@ -213,9 +226,9 @@ impl Shafts {
         self.matrix.clear();
         self.matrix.resize(at(shafts.len(), 0), 0.0);
         self.right.clear();
-        self.right.extend(shafts.iter().map(|s| s.inertia * s.rate + h * s.effort));
+        self.right.extend(shafts.iter().map(|s| (s.inertia - s.drags(h)[0]) * s.rate + h * s.effort));
         for (i, s) in shafts.iter().enumerate() {
-            self.matrix[at(i, i)] = s.inertia + h * s.damping;
+            self.matrix[at(i, i)] = s.inertia + s.drags(h)[1];
         }
         for tie in &self.ties {
             tie.fold(&mut self.matrix, &mut self.right);
@@ -225,7 +238,7 @@ impl Shafts {
     /// How far to go to the rates the last pass found ([`least`]).
     fn search(&self, shafts: &[Shaft], h: f64) -> f64 {
         let each = shafts.iter().zip(self.right.iter().zip(&self.trial));
-        let mass = each.map(|(s, (u, t))| (s.inertia + h * s.damping) * (u - t) * (u - t)).sum();
+        let mass = each.map(|(s, (u, t))| (s.inertia + s.drags(h)[1]) * (u - t) * (u - t)).sum();
         least(mass, |a| {
             let each = self.ties.iter().map(|tie| tie.on.along(tie.sums(|s, g| g * self.right[s]), a));
             each.fold([0.0; 2], |s, [x, y]| [s[0] + x, s[1] + y])

@@ -4,7 +4,7 @@
 
 use kn_math::{DQuat, DVec3, det, rotation_vector};
 
-use super::{Rows, Spook, dot6};
+use super::{Rows, Spook, dot6, late, late_of};
 use crate::body::Body;
 use crate::model::{Kind, Settings};
 use crate::motion::Motion;
@@ -237,14 +237,23 @@ pub(crate) fn joint_rows(
     free_row(j, f, (s, bodies), &hold, &mut pen, r)
 }
 
-/// The spring's row of a joint along or about `axis` with a damping of `c`, stable at any stiffness.
+/// The spring's row of a joint along or about `axis` with a damping of `c` and a drive that falls by `fall`, stable at any stiffness.
 ///
 /// With no damping it is the trapezoidal rule, which neither damps nor feeds a straight spring, however stiff, and only
 /// turns the sign of one far past the step (`ω h ≫ 1`) from step to step. On a part that turns that is no longer so: a 0.25 g pin on
 /// a ball of 4e8 N m a radian gained energy without end. Such a spring is given the damping of a held row, by how far past
 /// the step it is, `w² / (1 + w²)`, `w = (ω h / 2)²`: none that shows on one the step follows. Each end is as heavy as all that hangs
 /// together on its side: by a strut's few kilograms alone a car taken at 60 Hz pitched a quarter less than at 240.
-fn sprung(j: &Joint, axis: DVec3, c: f64, (s, bodies): (&Settings, &[Body])) -> Spook {
+fn sprung(j: &Joint, axis: DVec3, (c, fall): (f64, f64), (s, bodies): (&Settings, &[Body])) -> Spook {
+    let (h, moves) = (s.step, moves(j, axis, bodies));
+    let w = 0.25 * h * h * j.stiffness * moves;
+    let held = s.relax * h * w * w / (1.0 + w * w);
+    Spook::damped(1.0 / j.stiffness, held, ((c + fall) / j.stiffness, late_of((c, fall), moves, h)), h)
+}
+
+/// How far a unit impulse along or about `axis` between the joint's bodies moves them, each as heavy as all that hangs together on
+/// its side.
+fn moves(j: &Joint, axis: DVec3, bodies: &[Body]) -> f64 {
     let moves = |i: usize, share: f64| {
         bodies.get(i).filter(|b| !b.fixed).map_or(0.0, |b| {
             share
@@ -254,9 +263,7 @@ fn sprung(j: &Joint, axis: DVec3, c: f64, (s, bodies): (&Settings, &[Body])) -> 
                 }
         })
     };
-    let h = s.step;
-    let w = 0.25 * h * h * j.stiffness * (moves(j.a, j.carries[0]) + moves(j.b, j.carries[1]));
-    Spook::new(1.0 / j.stiffness, c / j.stiffness + s.relax * h * w * w / (1.0 + w * w), h)
+    moves(j.a, j.carries[0]) + moves(j.b, j.carries[1])
 }
 
 /// A ball's spring and damper about its rest, three angular rows.
@@ -266,10 +273,11 @@ fn ball_spring(j: &Joint, f: &Frames, (s, bodies): (&Settings, &[Body]), pen: &m
         let r = 3 + k;
         let gv = pen.row(r, DVec3::ZERO, axis, axis);
         if j.stiffness > 0.0 {
-            let spring = sprung(j, axis, j.damping, (s, bodies));
+            let spring = sprung(j, axis, (j.damping, 0.0), (s, bodies));
             pen.rows.set(r, spring.sigma, spring.target(e.dot(axis), gv));
         } else {
-            pen.rows.damper(r, j.damping, s.step);
+            let late = late(s.step * j.damping * moves(j, axis, bodies));
+            pen.rows.damper(r, (j.damping, late), s.step, gv);
         }
     }
 }
@@ -290,6 +298,7 @@ fn free_row(
         _ => pen.row(r, axis * sign, f.ra.cross(axis) * sign, f.rb.cross(axis) * sign),
     };
     let h = s.step;
+    let damps = (j.damping, j.drive_damping);
     let c = j.damping + j.drive_damping;
     let mut force = j.drive;
     // A held row (a limit, or sticking friction) sets the free motion's rate, so the joint's own spring and damper
@@ -315,10 +324,10 @@ fn free_row(
                 force += f64::from(j.fric) * j.friction;
             }
             if j.stiffness > 0.0 {
-                let spring = sprung(j, axis, c, (s, bodies));
+                let spring = sprung(j, axis, damps, (s, bodies));
                 pen.rows.set(r, spring.sigma, spring.target(j.q, gv));
             } else if c > 0.0 {
-                pen.rows.damper(r, c, h);
+                pen.rows.damper(r, (c, late_of(damps, moves(j, axis, bodies), h)), h, gv);
             } else {
                 pen.rows.off(r);
             }

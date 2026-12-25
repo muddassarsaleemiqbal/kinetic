@@ -36221,3 +36221,100 @@ made to work over what has moved rather than over all that is awake.
 **Measured.** (cloud Xeon 2.8 GHz, 4 threads, five runs of each in turn, 60 frames after 60, medians, with §1327.) G1's surface water 14.1 to 10.8 ms a frame, its level of detail 1.31 to 0.41 (the budget is 0.3), the whole frame 61.0 to 56.6; by these alone L1 went from 10.1 to 8.8. On one thread G1's 24 frames take 5.4 % fewer instructions, the plan 11 million for 175. The smaller rows changed no scene's time that could be told (M1 126.9 to 126.6, B 18.0 to 17.8).
 
 **Tests.** The crates' own, which ask for the same numbers as before; the scenes' hashes are the same.
+
+## 1327. A machine's dampers weigh nothing, a car's tyres feel it steered, and the town's reduced cars and the far site step on the machine solver (speed list S42, S43; `kn-implicit` `rows.rs`, `kn-lod-mech` `reduced/`, `kn-couple-traction` `tyre_rows`, `kn-stress` `lod/`) (2026-12-25)
+
+**Question.** The town's nearest cars step on the machine solver (§1318); the ones past them, on the reduced tree, went back to the world's own, for a reduced car missed two marks on it. Why, and what else does that spoil?
+
+**What was wrong.**
+- **A damper weighed something.** The solver took a damper's force at the rate a step ends with, `−c u₁`. That is `−c (u₀ + u₁) / 2` and `−c (u₁ − u₀) / 2`, and the second is a mass of `h c / 2` that no place carries: at 30 steps a second a car's four dampers held it as 170 kg would, and it pitched 21 % less than at 240 where the world's own solver loses 2 %. A whole car at 60 did the same by 12 %.
+- **A reduced car's tyres did not feel it steered.** Its rack stands its wheels round on their slides at once and at no rate (`World::hold_at`), so the row by which the tread resists being turned saw only the car's own yaw: 6 N m a wheel of the 28 that turn it back were gone, its rack went 6 % too far as it turned in and it overshot by 3 %, on either solver.
+
+**Decided.**
+- **A damper is taken at a mean of the step's two rates**, `θ` of the one it ends with, `θ = (1 + a) / (2 + a)`, `a = h c / m`, `m` the mass it moves with all that hangs together on either side (`rows.rs`, `late`). What it alone slows keeps `1 / (1 + a + a² / 2)` of its speed, Padé's (0, 2) approximant of `e⁻ᵃ`: true to the second order, and never past rest however strong (Hairer and Wanner, *Solving Ordinary Differential Equations II*, 1996, §IV.3). It holds for joints' springs and dampers, for the world's compliant rows (`Law::drag`), and for the shafts solved in their speeds (§1490, `Shaft::drags`). A drive's line, `T − c ω`, stays at the rate the step ends with (`late_of`): that is the rate at which its network or its engine counts the work it did and the oil it took, and its books would not be the machine's at any other (§1516 asks the same of a port that stores).
+- **Whoever turns a wheel at no rate says so.** `ReducedTree::drive` gives back how far it turned each wheel's carrier, and `Tyre::turned` twists the tread by it, as the tread that stays on the road is twisted.
+- **Reduced cars stay on the machine solver, and the far site steps on it** (`lod/car.rs`, `lod/yard.rs`).
+
+**Turned down.** The mean of the two rates alone: a strong damper then throws its load to and fro. `e⁻ᵃ` itself: no better at the steps in use, and a call for each row. Splitting a far car's step in two, which gives half the error for twice the work.
+
+**Measured.** A reduced car on LOD-02's wavy road at 30 steps a second pitches 11 % less than the whole one at 240 where it was 21 %, heaves 3 % less, not 6; steered, it turns in at 0.0748 rad/s for the whole one's 0.0753 where it had 0.0791, and swings back at −0.355 for −0.353, not −0.364. A 1.5 Hz spring damped at 0.3 of critical dies down within 3 % of its law at 30 steps a second, where it was 9 % out. With §1326 L1 takes 6.7 ms a frame for 10.1 (cloud Xeon 2.8 GHz, 4 threads, five runs of each in turn, medians; the budget is 5.8): two in five of its one-thread work was the reduced cars on the other solver.
+
+**Hashes.** New for every scene with a damped part on `kn-implicit`: A, B, L1, L3, L5, C1, C3, M1, M4, and for L1 and its like by the steering.
+
+**Tests.** `kn-physics` `tests/machine.rs`: a damped spring dies down and swings by its law, as a row and as a slide's own; a clutch let go slows by the approximant. `kn-stress` `lod/car/tests.rs` as they were, now on this solver.
+**Tests.** `kn-physics` `tests/machine.rs`: a damped spring dies down and swings by its law, as a row and as a slide's own; a clutch let go slows by the approximant; a motor gives what its line says at the speed it reaches. `kn-stress` `lod/car/tests.rs` as they were, now on this solver.
+
+## 1328. A machine alone in its world looks for no contacts (speed list S43; `kn-physics` `world/apart.rs`) (2026-12-25)
+
+**Question.** The town steps each near car in a world of its own, and so does the site its cranes. All the parts of such a machine are in one collision group, so none may touch another, and there is nothing else there. Its step still looked ahead at what its drives do to each part, moved every part's bounds, and searched them for pairs: 285 of 1,503 million instructions of L1's 24 frames, a fifth.
+
+**Decided.** A world all of whose bodies are in one group, with no contact standing between them, skips both. It is asked once for each state of the world's structure, which a body, a group, a weld or a joint's frame changes; the first body of another group brings the search back, afresh, before the step that could need it.
+
+**Turned down.** Skipping it for each machine of a world that holds several: the search is made for all at once, and what it costs is the bodies' bounds, which the others need. Leaving it to the caller (`World::search_nothing`): a caller who forgets to call it back has bodies fall through one another.
+
+**Measured.** L1's 24 frames take 1,178 million instructions for 1,465, 20 % fewer. The same results to the bit in L1, L3, L4, L5, A, the crane fleet, C1 and G1.
+
+**Tests.** `world/apart.rs`: two blocks swinging through one another move bit for bit as they do beside a block far off, for whose sake their world searches; and a block put in their way later stops them.
+
+## 1329. A wheel's spin goes round with its axle on the machine solver, and no gyroscope needs a shorter step (`kn-implicit` `step/spin.rs`, `motion.rs`) (2026-12-25)
+
+**Question.** With every test of `kn-physics` forced onto the machine solver, which ones fail for a fault of the solver's own?
+
+**What was wrong.** A 10 kg disc at 400 rad/s in 0.5 kg gimbals tumbled within twenty steps, where theory has it go round at 0.054 rad/s and stay up. §1319 has a part on an axle turn about that axle first and then go where the axle goes, so that a crank's bearing stays true at any speed. Its angular velocity, though, was left as it was in the world, so at the step's end the spin was out of line with the axle by all the axle had turned, `ω h φ`. In a crank's bearings the crank's holder takes that up and it comes to the right torque. A light gimbal cannot, and the nod grew by `√(1 + (ω h)²)` a step.
+
+**What it does now.** The velocity of a part on an axle goes round with the axle (`motion::carried`). Its gyroscopic term is then what it takes to turn it in that frame, `G = ω × I ω + I (r × ω)`, `r` the axle's own turn: `r × I_s ω_s` for a round rotor. A steady turn now needs exactly its true torque at any step (before, a top went round 13 % too fast at `½ h ν = 0.9`).
+
+**No more steps for a gyroscope.** The half-way term's skew part acts on the load of the step before, which draws in only while `κ = ½ h I_s ω_s / I_t` is under one, so §1319 halved the step until it was (`Solver::gyroscope_needs`). With `G` as it is now a town car's wheels at 38 rad/s stepped at 30 Hz have `κ = 1.1` and every car in L1 would have taken two steps for one. The load is followed instead of copied: with `K` the skew part and `s` from 0 (weightless gimbals) to 1 (heavy bearings), what is felt is `τ = c − s K x`, and `x += B (τ − x)` with `B = (a + ½ K)⁻¹`, `a = ½ (1 + √(1 + κ²))`, makes the worst `|1 − B (1 + s K)|` over all `s` as small as it can be, and under one for every `κ`. That halving is gone.
+
+**What tumbles is no wheel.** A wheel's slope `G'` is skew and leaves the system as firm as its inertia. A thin rod's that turns end over end is not: past half its own inertia (`firm`) the rod is taken at the step's end, as before. Without that a 2.5 g rod landing at 18 m/s went past all numbers. A midpoint rule for loose bodies was tried and turned down: `World` gives this solver no loose bodies, only its own tests do.
+
+**Checked.** The disc in its gimbals against `m g l / (I ω)` over two seconds, one step each time: 400 rad/s at 240 Hz 0.04 % out, at 120 Hz 0.5 %, at 60 Hz 2.4 %; 4,000 rad/s (38,000 r/min) at 240 Hz 1.6 %; 20,000 rad/s 8.5 %, the first steps in which the load is found. Gimbals of 0.0001 to 1,000 kg m², rates of 40 to 20,000 rad/s and steps of 60 to 480 Hz, eighty runs: none grows. Forced onto the machine solver, `kn-physics`' own gyroscope and its wheel on hinged rods pass, and nothing that passed fails.
+
+**One test asked better.** The monster (`kn-stress` `lod/monster`) left behind and met again was held to its worst weld at one instant, its last check while rolling off. Its 307 checks on the way out run from 0.171 to 0.219 of the weld's strength both before this change (mean 0.1885) and after it (0.1903), and it stands at 0.1746 and 0.1747 when met; only which jolt came last differed. It is held now to stand within what those checks ran over, which a vehicle met with none of its damage, at 0.169, does not.
+## 1550. A part that whips round within a step keeps its joints shut on the machine solver (`kn-implicit` `step/whip.rs`, `rows/joint.rs` `bends`) (2026-12-25)
+
+**Question.** Forced onto the machine solver, a 60-link chain sliding off a bar gains 9 kJ in one step. Which part of the step makes it?
+
+**What was wrong.** A joint's rows hold its two points together at the step's end, and leave room for the way each point bends off straight as its body turns (`motion.rs`). That bend was reckoned by the turn a body has as the step begins, while the body is moved by the one it comes out with. A blow in the heap took a link from 25 to 160 rad/s: it went two thirds of a radian round in the step, its joint opened by 11 mm, then by 36 in the shorter steps after, and was drawn shut at the solver's share of the gap a step, tens of metres a second at 1/3,840 s, which the links kept.
+
+**Decided.** Where a jointed body comes out turning more than 0.02 rad a step otherwise than was reckoned with, its spin about its own axle aside, the joints on it are reckoned again by how it does turn, and the difference is solved for with the factor the last pass left, as `relax.rs` does. Again until it stands, eight times at the most, and no further once it draws no nearer. A machine that nothing strikes never comes to it, and its results are the same to the bit.
+
+**Turned down.** Drawing a joint shut no faster than 1 m/s: the chain still gained 12 kJ, for the gap itself is the energy. Solving the whole step again at half the length where something turned too far: every machine of the world would have to wait for the one that was struck.
+
+**Checked.** The chain, held at one end, now only loses energy on the machine solver, 235 J of it by the step that made 9 kJ, and its joints stay within 0.03 mm (`a_chain_sliding_off_a_bar_keeps_its_energy`, which runs on both solvers now). The simple pendulum's period, another of the tests forced onto it, comes right by the same change, and nothing that passed fails. A plank that seemed to tip too late there does not: it had fallen, and the test read it level in the air.
+
+## 1551. A light part is steadied for the load it comes out with, and what steadies it gives nothing back (`kn-implicit` `step/steady.rs`) (2026-12-25)
+
+**Question.** The building site's cranes step 240 times a second seen from 4 km. At 120 or 60, what goes wrong first?
+
+**What was found.** At 60 Hz a link of the chain sling that carries the load flew off after 18 s, with §1550's whips or without. The sling alone shows it at any step: 4.6 t on four legs of nineteen 0.9 kg links, set swinging at 1 m/s, comes apart at 240 Hz as well, on main as it stood. A leg goes slack and snaps tight, 200 N to 20 kN in one step and to 200 kN in two. A joint's force swings its bodies like a spring (its geometric stiffness), and the inertia put there to outweigh it was reckoned from the force of the step before: links steadied for 200 N met a hundred times that.
+
+**What it does now.**
+- **The load that comes out.** After the passes each body's load is held against what it was steadied for. Where one asks 1.2 times as much, the passes are taken again with the larger forces, four times at most. A sling that hangs still never does it; one jerked at 3 m/s does in 3 steps of a hundred.
+- **What it goes on at.** The added inertia is carried on at a speed of its own. The mean of the last two steps' speeds kept some of each snap, 40 J in one, since the inertia is there while the leg is tight and gone when it is slack. It is now their mean less half of what they differ by, none where that is more: along a line, the slower of the two. A steady turn is not braked; what shakes is not fed.
+
+**Turned down.** The last speed alone (a chain under 50 t gained 140 kJ) and none at all (a sling loses 100 J of its swing where 23 are due). Asking again at 1.0 times: three passes for one at every step, for the pull is never quite the last one's. The larger force alone, with the mean kept: the sling still flew at 240 Hz, from 1.6 m/s on asking at 1.2 times and from 1.1 at twice. Steadying only along the pull: a matrix for each body in place of two numbers, for bodies that are light in every direction.
+
+**Also.** Reckoning a whip again (§1550) is kept only while each round draws in by a third; before, the round that went wrong was the one that stood. Without this section that mend could throw a tight chain apart at 120 Hz, so the two go together.
+
+**Checked.** 64 slings, 0.2 to 3.2 m/s at 240, 120, 60 and 30 Hz, ten seconds each: none is ever above the energy it began with, and at 240 and 120 Hz they agree on what is left within a tenth. Before, 15 of 64 between 0.1 and 1.6 m/s flew apart, some at each of the four. A crane lifting for 45 s holds at 240, 120, 60 and 30 Hz.
+
+**Tests.** `kn-implicit` `tests.rs`: a jerked sling holds its load, at four steps and three speeds.
+
+## 1552. A crane nobody measures steps 120 times a second (scene L3, speed list S42; `kn-stress` `lod/yard/cranes.rs`) (2026-12-25)
+
+**Decided.** A site crane keeps its own clock (`kn_lod_mech::Pace`): every tick with a gauge on it, every second tick without, odd and even cranes by turns. Its joints are still looked at 60 times a second.
+
+**Why not 60**, `lod.md`'s rate for a machine at LOD1: that table keeps moving hydraulics at 240 unless they are shown to bear less. Over a 45 s lift the slew, against the same crane at 240, is 0.1 m off at the boom's tip at 120 Hz and 5 m at 60, where its lift cylinder read 21 MPa for 4. The weld at the boom's foot is counted 23 % more tired at 120, on the safe side.
+
+**Tests.** `lod/yard/tests.rs`: a far crane works as its gauged twin for 20 s.
+
+## 1553. An engine fitted to a car that comes close stops settling once it is right (scene L1, speed list S43; `kn-couple-lod` `Running::taken_up`) (2026-12-25)
+
+**The gap.** A town car's engine is run up off the thread while the car comes near, then run on to where the car has got to by the time it is fitted: half a second of its cylinders on the game's thread, 4 to 9 ms, in one frame. It was L1's worst.
+
+**Decided.** It is run on cycle by cycle until one's mean torque is within 5 % of what the driver asks (5 N·m at least), half a second at most, with twice the governor's gain. Its driver trims the rest as it goes, as ever. Most are right after one cycle or two.
+
+**Turned down.** The same stop for an engine first run up or put on its map (`brought`): that one is measured, not driven, and `a_far_engines_map_burns_what_the_engine_burns` holds it to its fuel. Three times the gain: at light load it hunts.
+
+**Tests.** `lod/power/tests.rs`. The car that changes gear was held to its crank's speed at single instants, which swing 5 % between two firings at 850 r/min; it is held to its mean over half a second now, within 3 %.

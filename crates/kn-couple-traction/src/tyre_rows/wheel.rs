@@ -71,6 +71,9 @@ pub(super) struct State {
     pub touching: bool,
     #[serde(default)]
     pub down: DVec3,
+    /// How far its wheel was turned since the step at no rate ([`Tyre::turned`]), a rotation vector in the world.
+    #[serde(default)]
+    pub turned: DVec3,
 }
 
 /// A pneumatic tyre on a wheel body, the wheel's centre at the body's origin.
@@ -247,6 +250,14 @@ impl Tyre {
     /// wheel loose on its studs or its bearing, which wobbles as it turns. Nothing for one that runs true.
     pub fn set_lean(&mut self, lean: DVec3) {
         self.lean = if lean.is_finite() { lean } else { DVec3::ZERO };
+    }
+
+    /// Tells it that its wheel was turned by `by`, a rotation vector in the world, between two steps and at no rate, as what
+    /// stands in for a steering linkage far away turns it: its tread, which stays on the road, is twisted by that much.
+    pub fn turned(&mut self, by: DVec3) {
+        if self.state.touching && by.is_finite() {
+            self.state.turned += by;
+        }
     }
 
     /// The wheel.

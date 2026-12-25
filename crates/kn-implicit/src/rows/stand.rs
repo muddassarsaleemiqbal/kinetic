@@ -7,6 +7,7 @@
 
 use kn_math::det;
 
+use super::late;
 use crate::external::{Given, Law};
 
 /// A rigid row's give, as a share of what its impulse moves its bodies by were they free: it creeps by a millionth of
@@ -126,7 +127,14 @@ impl Stand {
             let law = laws(self.rows[r]);
             let rigid = if law.grip.is_some() || law.least == 0.0 { PRESSED } else { RIGID };
             let (rigid, least) = (rigid * joined, LEAST * free);
-            self.soft[r] = det::max(law.soft, det::max(rigid, least));
+            // Its damper by a mean of the step's rates ([`late`]), the first of them put on the side of what is aimed at.
+            let (mut soft, mut target) = (law.soft, law.target);
+            if law.drag > 0.0 && soft > 0.0 {
+                let early = law.drag * (1.0 - late(law.drag * joined));
+                let left = 1.0 / soft - early;
+                (soft, target) = (1.0 / left, (target / soft - early * slips[r]) / left);
+            }
+            self.soft[r] = det::max(soft, det::max(rigid, least));
             // What a rigid row gives for the impulse it gave last is aimed off beforehand, so that one under a steady load
             // does not creep (the augmented Lagrangian's step: Hestenes, "Multiplier and gradient methods", *J. Optim. Theory
             // Appl.* 4(5), 1969).
@@ -136,7 +144,7 @@ impl Stand {
             let share = if least > rigid { rigid / least } else { 1.0 };
             let was = given.get(self.rows[r]).map_or(0.0, |g| g.impulse) * share;
             self.push[r] = law.push;
-            self.target[r] = law.target + law.push + (self.soft[r] - law.soft) * was;
+            self.target[r] = target + law.push + (self.soft[r] - soft) * was;
         }
         // From where the last step left it: at the rate it slips at, or at the one that asks for what it gave.
         self.at = [0, 1].map(|r| {

@@ -72,15 +72,17 @@ impl ReducedTree {
     }
 
     /// Sets its slides' springs for the coming step, to the linkages' own force and stiffness where the wheels' travels
-    /// have them: call it before each step while the vehicle is reduced.
+    /// have them: call it before each step while the vehicle is reduced. How far its steering and its travels turned each
+    /// wheel's carrier, by the wheel's hinge, as rotation vectors in the world: at once and at no rate, so whatever goes
+    /// by how fast a wheel is steered, as its tyre's tread does, is to be told.
     ///
     /// They are rows of the solver's and not the slides' own compliance, so that they are solved with the tyres the
     /// wheels stand on: a wheel weighs little, and stepped freely under its spring for a thirtieth of a second it is
     /// centimetres off before the road holds it, the spring's force with it.
-    pub fn drive(&mut self, world: &mut World) {
-        self.follow(world, FOLLOWS);
+    pub fn drive(&mut self, world: &mut World) -> Vec<(JointId, DVec3)> {
+        let turned = self.follow(world, FOLLOWS);
         self.push_steering(world);
-        let (Some(out), Some(frame)) = (&mut self.out, world.pose(self.frame)) else { return };
+        let (Some(out), Some(frame)) = (&mut self.out, world.pose(self.frame)) else { return turned };
         let pull = frame.rotation.inverse() * world.settings().gravity;
         let moves: Vec<(f64, f64)> = self.struts.iter().zip(&out.slides).map(|(s, &j)| s.travel(world, j)).collect();
         for (i, (s, (row, set))) in self.struts.iter().zip(&mut out.springs).enumerate() {
@@ -100,6 +102,7 @@ impl ReducedTree {
                 world.set_external_row(*row, s.spring(stiffness, force));
             }
         }
+        turned
     }
 
     /// Puts the vehicle back: its linkages' parts where its wheels' travels put them, moving as those travel, its frame

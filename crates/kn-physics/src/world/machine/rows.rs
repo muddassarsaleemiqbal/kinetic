@@ -127,6 +127,7 @@ fn law(e: &ExternalEntry, h: f64, came: f64) -> Law {
             Law {
                 soft: 1.0 / (h * s),
                 target: (part * was - stiffness * (position + e.moved)) / s,
+                drag: h * damping,
                 least: h * least,
                 most: h * most,
                 ..Law::default()

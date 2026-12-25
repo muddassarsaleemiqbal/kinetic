@@ -36,6 +36,9 @@ pub struct Law {
     pub soft: f64,
     /// The rate aimed at.
     pub target: f64,
+    /// How much of `1 / soft` is a damper's, `h c`: the solver takes it at a mean of the rates the step begins and ends with.
+    #[serde(default)]
+    pub drag: f64,
     /// A rate more, m/s, that its bodies are moved by and do not keep: what draws an overlap out, or a slipped place back.
     pub push: f64,
     /// The least impulse and the most.

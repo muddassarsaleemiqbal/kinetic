@@ -147,7 +147,7 @@ impl World {
         *unsettled += u64::from(!shafts.step(turning, (ties, given), h, PASSES));
         self.bear(axles, own.iter().filter_map(|&i| of(i)), (ties, given), borne);
         for ((a, s), b) in axles.iter_mut().zip(turning.iter()).zip(borne.iter()) {
-            self.settle(a, s.rate, b, h);
+            self.settle(a, s, b, h);
         }
     }
 
@@ -161,7 +161,8 @@ impl World {
         Some(Shaft {
             inertia: (l.inertia * own).dot(own) + l.mass * out.cross(axle.axis).length_squared(),
             effort: axle.axis.dot(out.cross(force) + l.torque) + j.drive,
-            damping: j.drive_damping + j.desc.compliance.angular_damping.value(),
+            fall: j.drive_damping,
+            damping: j.desc.compliance.angular_damping.value(),
             rate: coordinate(l)?.1,
         })
     }
@@ -225,11 +226,11 @@ impl World {
         }
     }
 
-    /// Turns `axle` at `rate` for `h`, and reads what its bearing bore.
-    fn settle(&self, axle: &mut Axle, rate: f64, borne: &Borne, h: f64) {
+    /// Turns `axle` for `h` as fast as `shaft` came out, and reads what its bearing bore.
+    fn settle(&self, axle: &mut Axle, shaft: &Shaft, borne: &Borne, h: f64) {
         let Some(((l, out), j)) = self.on_axle(axle).zip(self.joints.get(axle.joint)) else { return };
         let Some((q, was)) = coordinate(l) else { return };
-        let axis = axle.axis;
+        let (axis, rate) = (axle.axis, shaft.rate);
         axle.motion = (q + h * rate, rate);
         let (sin, cos) = det::sin_cos(0.5 * h * rate);
         let half = axis * sin;
@@ -242,8 +243,8 @@ impl World {
         let own = l.inertia * (j.desc.frame_child * DVec3::X);
         let moment =
             (turned * own * rate - l.pose.rotation * own * was) / h + out.cross(force) - l.torque - borne.moment / h;
-        let damping = j.drive_damping + j.desc.compliance.angular_damping.value();
-        let along = j.drive - damping * rate + borne.along / h;
+        let [early, late] = shaft.drags(h);
+        let along = j.drive + (borne.along - early * was - late * rate) / h;
         let moment = moment + axis * (along - axis.dot(moment));
         let inv = (turned * j.desc.frame_child).inverse();
         axle.load = JointLoad { force: inv * force, moment: inv * moment };

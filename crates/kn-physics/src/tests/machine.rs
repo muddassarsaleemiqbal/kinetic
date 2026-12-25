@@ -3,7 +3,7 @@
 
 use kn_articulation::{ExternalKind, JointKind};
 use kn_math::DVec3;
-use kn_units::{KilogramMetersSquared, Kilograms, NewtonMeters};
+use kn_units::{KilogramMetersSquared, Kilograms, NewtonMeters, NewtonSecondsPerMeter, NewtonsPerMeter, Seconds};
 
 use crate::{
     AddedInertia, BodyDesc, BodyId, JointDesc, JointFriction, JointId, MachineRefusal, MassProperties, Material,
@@ -265,9 +265,8 @@ fn a_weld_carries_what_its_halves_pass() {
     assert!((load.moment.length() - want).abs() < 0.05, "{load:?} for {want}");
 }
 
-/// A 10 kg ball at 1 m/s along x on a spring of `hertz` whose force is its mean over a step (`World::average_external_row`), `gap`
-/// from its rest, bounded to `most` pulling.
-fn sprung(hertz: f64, gap: f64, most: f64) -> (World, BodyId, f64) {
+/// A 10 kg ball at 1 m/s along x with nothing on it, on the machine solver.
+fn free_ball() -> (World, BodyId) {
     let mut world = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
     world.set_machine_solver(true);
     let shape = Shape::Box { half_extents: DVec3::splat(0.05) };
@@ -276,6 +275,13 @@ fn sprung(hertz: f64, gap: f64, most: f64) -> (World, BodyId, f64) {
     let mut desc = BodyDesc::dynamic(shape, Material::STEEL, straight(DVec3::ZERO)).with_mass(mass);
     desc.velocity = DVec3::X;
     let ball = world.add_body(&desc).unwrap();
+    (world, ball)
+}
+
+/// The same on a spring of `hertz` whose force is its mean over a step (`World::average_external_row`), `gap`
+/// from its rest, bounded to `most` pulling.
+fn sprung(hertz: f64, gap: f64, most: f64) -> (World, BodyId, f64) {
+    let (mut world, ball) = free_ball();
     let omega = 2.0 * core::f64::consts::PI * hertz;
     let kind = ExternalKind::Compliant {
         stiffness: 10.0 * omega * omega,
@@ -310,6 +316,49 @@ fn a_spring_at_its_mean_force_swings_on_in_the_machine() {
     }
 }
 
+/// A damper weighs nothing: a 10 kg ball on a spring of 1.5 Hz damped at 0.3 of critical, by a row and by a slide of its own, dies
+/// down at `ζ ω` and swings at `ω √(1 − ζ²)` within 3 % at 30 steps a second, where a damper taken at the step's end is 9 % out. What it does is read off four places in a row, which
+/// a linear step carries on as `x₁ = p x₀ − q x₋₁`, `q` the square of what a step leaves of it.
+#[test]
+fn a_damper_weighs_nothing_in_the_machine() {
+    let (share, h) = (0.3, 1.0 / 30.0);
+    for on_slide in [false, true] {
+        let (mut world, ball) = free_ball();
+        assert!(world.set_step(Seconds::new(h)));
+        let omega = 3.0 * core::f64::consts::PI;
+        let (stiffness, damping) = (10.0 * omega * omega, 20.0 * share * omega);
+        if on_slide {
+            let mut desc = JointDesc::new(JointKind::Slider { limits: None }, DVec3::ZERO, DVec3::ZERO, DVec3::X);
+            desc.compliance.linear_stiffness = NewtonsPerMeter::new(stiffness);
+            desc.compliance.linear_damping = NewtonSecondsPerMeter::new(damping);
+            let far = Shape::Box { half_extents: DVec3::splat(0.1) };
+            let post = world.add_body(&BodyDesc::fixed(far, Material::STEEL, straight(DVec3::Y))).unwrap();
+            desc.anchor_parent = -DVec3::Y;
+            world.add_joint(post, ball, &desc).unwrap();
+        } else {
+            let (least, most) = (f64::NEG_INFINITY, f64::INFINITY);
+            let kind = ExternalKind::Compliant { stiffness, damping, position: 0.0, least, most };
+            let side = RowSide::Body { body: ball, force: DVec3::X, point: DVec3::ZERO, moment: DVec3::ZERO };
+            let row = world.add_external_row(&[side], kind).unwrap();
+            assert!(world.average_external_row(row, true));
+        }
+        let mut x = [0.0; 6];
+        for x in &mut x {
+            world.step();
+            assert!(world.on_machine_solver(), "{:?}", world.machine_refusal());
+            *x = world.pose(ball).unwrap().position.x;
+        }
+        let [_, _, a, b, c, d] = x;
+        let det = a * c - b * b;
+        let (p, q) = ((a * d - b * c) / det, (b * d - c * c) / det);
+        let left = q.sqrt();
+        let (dies, swings) = (-left.ln() / h, (p / (2.0 * left)).acos() / h);
+        assert!((dies / (share * omega) - 1.0).abs() < 0.03, "dies down at {dies} a second, not {}", share * omega);
+        let want = omega * (1.0 - share * share).sqrt();
+        assert!((swings / want - 1.0).abs() < 0.03, "swings at {swings} rad/s, not {want}");
+    }
+}
+
 /// Struck, a spring that only pushes gives back the speed it took.
 #[test]
 fn a_spring_that_only_pushes_returns_what_it_took_in_the_machine() {
@@ -324,7 +373,7 @@ fn a_spring_that_only_pushes_returns_what_it_took_in_the_machine() {
 }
 
 /// A clutch let go is a row that may bear nothing, and slips by its oil alone the step after, a damper with no bounds: the 10 kg ball it
-/// drags at 1 m/s slows by `1 / (1 + h c / m)` a step from there on.
+/// drags at 1 m/s slows by `1 / (1 + a + a² / 2)`, `a = h c / m`, a step from there on (`kn-implicit`, `rows.rs`, `late`).
 #[test]
 fn a_row_that_loses_its_bounds_leaves_them() {
     let (mut world, ball, _) = sprung(1.0, 10.0, 0.0);
@@ -342,7 +391,8 @@ fn a_row_that_loses_its_bounds_leaves_them() {
     let mut want = 1.0;
     for _ in 0..240 {
         world.step();
-        want /= 1.0 + 24.0 / (240.0 * 10.0);
+        let a = 24.0 / (240.0 * 10.0);
+        want /= 1.0 + a + 0.5 * a * a;
         assert!(world.on_machine_solver(), "{:?}", world.machine_refusal());
     }
     let v = world.velocity(ball).unwrap().0.x;
@@ -555,4 +605,85 @@ fn it_leaves_what_it_has_no_rows_for_and_comes_back() {
     went(&mut world, Some(MachineRefusal::Joint));
     assert!(world.set_joint_bearing(ball, None));
     went(&mut world, None);
+}
+
+/// 5 kg whose weight is 0.1 m off its hinge goes round at 3, 11 and 50 rad/s with nothing else on it: the hinge pulls `m ω² r` on it, 4.5, 60.5 and
+/// 1,250 N, within 1 % on either solver.
+#[test]
+fn a_weight_off_its_hinge_pulls_as_hard_as_it_goes_round() {
+    for machine in [false, true] {
+        for turning in [3.0, 11.0, 50.0] {
+            let mut world = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+            world.set_machine_solver(machine);
+            let post = Shape::Box { half_extents: DVec3::splat(0.01) };
+            let post = world.add_body(&BodyDesc::fixed(post, Material::STEEL, straight(DVec3::ZERO))).unwrap();
+            world.set_group(post, 1);
+            let arm = DVec3::X * 0.1;
+            let shape = Shape::Box { half_extents: DVec3::splat(0.05) };
+            let inertia = [0.01; 3].map(KilogramMetersSquared::new);
+            let mass = MassProperties { mass: Kilograms::new(5.0), inertia, volume: shape.volume() };
+            let mut body = BodyDesc::dynamic(shape, Material::STEEL, straight(arm)).with_mass(mass);
+            (body.velocity, body.angular_velocity) = (DVec3::Y * (0.1 * turning), DVec3::Z * turning);
+            let body = world.add_body(&body).unwrap();
+            world.set_group(body, 1);
+            let hinge = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, -arm, DVec3::Z);
+            let hinge = world.add_joint(post, body, &hinge).unwrap();
+            let mut pull = 0.0;
+            for step in 0..240 {
+                world.step();
+                pull += if step < 120 { 0.0 } else { world.joint_load(hinge).unwrap().force.length() / 120.0 };
+            }
+            let (now, asked) = (world.velocity(body).unwrap().1.z, 5.0 * turning * turning * 0.1);
+            println!("machine {machine} {turning} rad/s: {pull} N for {asked}, now {now} rad/s");
+            assert!(
+                (pull / asked - 1.0).abs() < 0.01 && (now / turning - 1.0).abs() < 0.01,
+                "{machine} {turning}: {pull} for {asked}, {now}"
+            );
+        }
+    }
+}
+
+/// A motor's line `T − c ω` on a wheel of 0.5 kg m² is taken at the speed each step ends with, by which its network counts the work it
+/// did: `I (ω₁ − ω₀) = h (T − c ω₁)` to the last digits, whether the wheel is solved as a shaft or as a body, on its own damper too, which takes
+/// `θ ω₁ + (1 − θ) ω₀` as any damper does.
+#[test]
+fn a_motor_gives_what_its_line_says_at_the_speed_it_reaches() {
+    use kn_units::{NewtonMeterSecondsPerRadian, Radians};
+    let (inertia, torque, fall, drag) = (0.5, 50.0, 40.0, 6.0);
+    for (stops, drag) in [(None, 0.0), (Some(1e6), 0.0), (None, drag), (Some(1e6), drag)] {
+        let mut world = World::new(Settings::default());
+        let wall = Shape::Box { half_extents: DVec3::splat(0.01) };
+        let wall = world.add_body(&BodyDesc::fixed(wall, Material::STEEL, straight(DVec3::ZERO))).unwrap();
+        let shape = Shape::Box { half_extents: DVec3::splat(0.1) };
+        let mass = MassProperties {
+            mass: Kilograms::new(20.0),
+            inertia: [inertia; 3].map(KilogramMetersSquared::new),
+            volume: shape.volume(),
+        };
+        let wheel = BodyDesc::dynamic(shape, Material::STEEL, straight(DVec3::ZERO)).with_mass(mass);
+        let wheel = world.add_body(&wheel).unwrap();
+        world.set_group(wall, 1);
+        world.set_group(wheel, 1);
+        let limits = stops.map(|q| [-q, q].map(Radians::new));
+        let mut hinge = JointDesc::new(JointKind::Hinge { limits }, DVec3::ZERO, DVec3::ZERO, DVec3::Z);
+        hinge.compliance.angular_damping = NewtonMeterSecondsPerRadian::new(drag);
+        let hinge = world.add_joint(wall, wheel, &hinge).unwrap();
+        world.set_machine_solver(true);
+        let (mut was, h) = (0.0, 1.0 / 240.0);
+        for _ in 0..60 {
+            let line = kn_articulation::Drive::Torque {
+                torque: NewtonMeters::new(torque),
+                damping: NewtonMeterSecondsPerRadian::new(fall),
+            };
+            world.set_joint_drive(hinge, line);
+            world.step();
+            let now = world.velocity(wheel).unwrap().1.z;
+            let a = h * drag / inertia;
+            let late = (1.0 + a) / (2.0 + a);
+            let gave = torque - fall * now - drag * (late * now + (1.0 - late) * was);
+            assert!((inertia * (now - was) / h - gave).abs() < 1e-6 * torque, "{stops:?} {drag}: {was} to {now}");
+            was = now;
+        }
+        assert!(world.on_machine_solver() && (was / (torque / (fall + drag)) - 1.0).abs() < 1e-3, "{was} rad/s");
+    }
 }

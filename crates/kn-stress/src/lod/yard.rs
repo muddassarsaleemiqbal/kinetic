@@ -149,6 +149,8 @@ impl Yard {
         let cranes = (0..size.cranes).map(Crane::new).collect::<Option<Vec<_>>>()?;
         let mut world = World::new(Settings { step: Seconds::new(DT_COUPLED), ..Settings::default() });
         let Ground { terrain, placed, machines, bodies } = Ground::new(&mut world, size)?;
+        // Each machine on the soil by itself (docs/decisions.md §1460).
+        world.set_machine_solver(true);
         let works = Works::new(terrain, Weather::default(), machines).with_placed(placed);
         let mut farm = Farm::fleet(usize::try_from(size.sets).ok()?)?;
         farm.set_sharing(Sharing::Line);

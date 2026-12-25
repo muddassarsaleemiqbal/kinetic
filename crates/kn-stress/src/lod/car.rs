@@ -173,7 +173,10 @@ impl Car {
     /// One step on `road` with its wheels driven as they are. False where a tyre's row could not be set.
     pub(crate) fn go(&mut self, road: &impl Road) -> bool {
         if let Some(r) = self.tree.as_mut().filter(|t| t.is_reduced()) {
-            r.drive(&mut self.world);
+            for (hub, by) in r.drive(&mut self.world) {
+                let its = self.vehicle.wheels.iter().zip(&mut self.tyres).find(|(w, _)| w.hub == hub);
+                its.into_iter().for_each(|(_, tyre)| tyre.turned(by));
+            }
         }
         let mut fine = true;
         for t in &mut self.tyres {
@@ -207,8 +210,6 @@ impl Car {
     pub fn reduce(&mut self) -> Result<Joules, ReduceError> {
         self.compile()?;
         let lost = self.tree.as_mut().ok_or(ReduceError::Not)?.reduce(&mut self.world)?;
-        // A body on four slides has no loop: the world's own solver, which its slides were fitted on, is as quick.
-        self.world.set_machine_solver(false);
         Ok(lost)
     }
 
@@ -219,7 +220,6 @@ impl Car {
     /// [`ReduceError`]; it stays reduced.
     pub fn restore(&mut self) -> Result<Joules, ReduceError> {
         let lost = self.tree.as_mut().ok_or(ReduceError::Not)?.restore(&mut self.world)?;
-        self.world.set_machine_solver(true);
         Ok(lost)
     }
 
