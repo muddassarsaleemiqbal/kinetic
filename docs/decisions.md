@@ -34442,7 +34442,23 @@ turn, average ms a frame):
 | B-fleet, B-pickups, F, H, I, AW1, C1, C3, M5, T2, T4 | | 3 % faster to 1 % slower |
 | L1-town | 7.0 | 7.2 |
 
-**What it costs.** The town (L1) is some 2 % slower: five sets of nine runs gave -1, +3, 0, +4 and +4 %. It is many small worlds of one car
+**These are the scenes' first moments** (20 frames after 5), which the table did not say when it was written (corrected 2026-12-25). Later in the
+scenes, medians of 3 runs in turn, 8d64e3be against this on it, average ms a frame over 20 frames, the same hashes where `run` prints one:
+
+| Scene | After 60 frames | After 120 frames |
+|---|---|---|
+| M1 | 382 to 267 | 420 to 304 |
+| P1-site | 95.9 to 77.6 | 104.8 to 81.0 |
+| P2-platforms | 30.2 to 22.1 | 31.2 to 22.2 |
+| P3-crowd | 108.7 to 100.5 | 105.6 to 85.3 |
+| P4-cabs | 5.6 to 4.4 | 5.2 to 4.6 |
+| P5-everything | 94.8 to 71.8 | 105.8 to 75.6 |
+| L1-town | 10.1 to 10.1 | 10.9 to 11.8 |
+
+So the gain holds, but P3's crowd costs 85 to 100 ms once it has closed up, not 14, and gains 8 to 19 %, not 24; and the town read 8 % slower
+after 120 frames. A people's scene is to be timed after 60 frames or more.
+
+**What it costs.** The town (L1), over its first moments, is some 2 % slower: five sets of nine runs gave -1, +3, 0, +4 and +4 %. It is many small worlds of one car
 each, side by side, which gain nothing from any of this. Earlier sets of 3 to 7 runs on this branch had read it 4 to 16 % slower, with and
 without small loops kept on their thread (`held.rs`, `roster.rs`, `home::islands_a_task`); that these cured it was never shown, and the
 machine's own speed changed twofold between sets, so only runs taken in turn say anything here.
