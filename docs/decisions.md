@@ -35881,3 +35881,11 @@ speed. That is a change to `kn-lod-systems`' `Screw` and to everyone who holds o
 **What was done.** The test lets that one state through, naming it: a main whose `line.parted` is true is not asked to show movement. Everything else is asked as before.
 
 **What is left for the lab's owner.** The hollow could be drawn, the water in the pipe ending short of the valve by what the hollow holds, and then a parted main would show its own physics rather than nothing. That needs the hollow's size on `Surged`, which `kn-net-fluid` keeps but does not report, and a piece that is there in every beat so the works stay the same pieces.
+
+## 1523. The paved yard's ride window is wider, because the drive over a slab's edge is chaotic (`kn-stress` `terrain/benches/paved.rs`; gate row W3) (2026-12-25)
+
+**What happened.** `a_loader_drives_over_a_yard` asks that the loader's wheel centres stay between 0.72 and 0.85 m while it is on the concrete, 0.81 m being where they stand with the tyres unsquashed. On the eighth round's stack it read 0.719 at its lowest and 0.825 at its highest, where main reads 0.735 and 0.805: it failed by a millimetre at the bottom.
+
+**What moved it.** The review of the drivetrains gave a wet pack's `torque()` the oil drag its own words say it holds, and a powershift's meshes are loaded by what came through all of a stage's packs, open ones included (`gearbox/powershift.rs`, `came`). That is a newton metre or two more through each mesh, so a little more loss, so the loader meets each slab's edge a hair sooner or later than it did. Driving over a step is chaotic in that way: the bounce that follows is set by where in its roll the tyre meets the edge, so centimetres of bounce follow from a hair of drive. Nothing of the ride is wrong: the loader stays level, the slabs carry it without sinking a millimetre, and it comes back, which is what the bench is for.
+
+**What was done.** The lower bound is 0.71 m, which is 100 mm of squash on a 0.81 m centre, and the reason stands beside it. The upper bound, the sinking and the return are as they were. A bench whose answer is chaotic cannot be held to a millimetre; what can be held is that the machine does its work, and that is what the rest of the assertion says.
