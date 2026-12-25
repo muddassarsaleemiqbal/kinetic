@@ -36,12 +36,7 @@ use kn_units::{
 /// The phasor of phase `k` (0, 1, 2) of a balanced set: B lags A by 120°.
 #[must_use]
 pub fn phase(k: usize) -> Complex {
-    let angle = match k {
-        0 => 0.0,
-        1 => -2.0 * core::f64::consts::FRAC_PI_3,
-        _ => 2.0 * core::f64::consts::FRAC_PI_3,
-    };
-    Complex::polar(1.0, angle)
+    Complex::third(k)
 }
 
 /// The forward-sequence part of three phase phasors.

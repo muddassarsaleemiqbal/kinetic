@@ -330,14 +330,20 @@ impl<S: Scalar> Lu<S> {
             if let Some(slot) = y.get_mut(k) {
                 *slot += v;
             }
+            // Its path to the root, whose places rise, in among those found: from where it meets one of them it is theirs.
             let mut at = Some(k);
+            let first = rows.is_empty();
             while let Some(r) = at {
-                rows.push(r);
+                if first {
+                    rows.push(r);
+                } else if let Err(place) = rows.binary_search(&r) {
+                    rows.insert(place, r);
+                } else {
+                    break;
+                }
                 at = self.parent(r);
             }
         }
-        rows.sort_unstable();
-        rows.dedup();
         for &i in rows.iter() {
             let (s, _) = self.range(i);
             let d = self.diag.get(i).copied().unwrap_or(s);

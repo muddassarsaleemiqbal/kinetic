@@ -39,6 +39,20 @@ impl Complex {
         Self { re: r * c, im: r * s }
     }
 
+    /// Phase `k` of three: a unit at no angle for 0, a third of a turn behind for 1 and ahead for the rest. The very numbers
+    /// [`Complex::polar`] gives, which a farm's twenty generators asked it for 400 times a step (§1582).
+    #[must_use]
+    pub const fn third(k: usize) -> Self {
+        // `cos` and `sin` of the double nearest to a third of a turn, a little over it: hence not half to the last place.
+        const RE: f64 = f64::from_bits(0xbfe0_0000_0000_0002);
+        const IM: f64 = f64::from_bits(0x3feb_b67a_e858_4caa);
+        match k {
+            0 => Self::ONE,
+            1 => Self { re: RE, im: -IM },
+            _ => Self { re: RE, im: IM },
+        }
+    }
+
     /// The complex conjugate, `re − j·im`.
     #[must_use]
     pub const fn conj(self) -> Self {
@@ -129,5 +143,20 @@ impl AddAssign for Complex {
 impl SubAssign for Complex {
     fn sub_assign(&mut self, o: Self) {
         *self = *self - o;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Complex;
+
+    /// The three phases' constants are what the angles' own sines give, to the bit.
+    #[test]
+    fn a_third_of_a_turn_is_the_sines_own() {
+        let third = 2.0 * core::f64::consts::FRAC_PI_3;
+        for (k, angle) in [0.0, -third, third].into_iter().enumerate() {
+            let (kept, made) = (Complex::third(k), Complex::polar(1.0, angle));
+            assert_eq!((kept.re.to_bits(), kept.im.to_bits()), (made.re.to_bits(), made.im.to_bits()), "phase {k}");
+        }
     }
 }

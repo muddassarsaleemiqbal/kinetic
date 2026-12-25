@@ -7,6 +7,9 @@ use super::Network;
 use crate::Scalar;
 use crate::element::{Element, Handle};
 
+/// Room made at once for the rows on an element's paths, so that they are not moved as they are found.
+const PATHS: usize = 64;
+
 impl<S: Scalar> Network<S> {
     /// After [`Network::solve`]: the change in element `handle`'s terminal potentials (`out`, one a terminal) when
     /// `injection[k]` more flows out of it into terminal `k`'s node, the rest of the network held, by the step's own
@@ -36,7 +39,7 @@ impl<S: Scalar> Network<S> {
                 None => at.push((t - 1, i)),
             }
         }
-        let (mut y, mut rows) = (Vec::new(), Vec::new());
+        let (mut y, mut rows) = (Vec::new(), Vec::with_capacity(c.lu.len().min(PATHS)));
         c.lu.solve_at(&mut at, &mut y, &mut rows);
         for (o, &t) in out.iter_mut().zip(terms) {
             if t != 0

@@ -36269,6 +36269,16 @@ one another edge by edge were then held apart where nothing touched.
 
 **Result.** 12.92 to 11.08 million instructions a step, 14 % less. On four threads 0.68 to 0.52 ms a step, 23 % (medians of five in turn, 600 steps, a cloud machine), more than the count says, because the part whose fuse blew was the longest piece of its step and the others waited for it. The budget is 0.5 ms on the owner's Mac.
 
+## 1582. A farm's generators ask for no sine of a third of a turn, and a solve at a few nodes finds its rows without a sort (`kn-math` `Complex::third`; `kn-sparse` `Lu::solve_at`; `docs/roadmap/phase-1-gate.md` F5) (2026-12-25)
+
+**Context.** Scene M3, twenty generator sets on one bus, read afresh for row F5: 0.42 ms a frame of the machines' own for a budget of 0.4. A tenth of its instructions were two small things. Every phase's unit phasor was made from its angle by a sine and a cosine, 400 times a step. And the network's answer to one more ampere from a set, asked once a set a step, gathered the rows on its three terminals' paths to the elimination tree's root in full, sorted them and dropped the doubles, into a list that grew four times on the way.
+
+**Decision.** The three phasors are constants, held by a test to what the sine and cosine give to the bit. A second path goes in among the rows found already and stops where it meets one of them, as everything above it is there. The list has its room from the start. Same bits.
+
+**Result.** 0.418 to 0.378 ms a frame on four threads (medians of five in turn, a cloud machine), inside the budget there.
+
+**Counted and left.** What a port's stored push costs (§1516) is 9 % of the instructions of A-machine and 6 of A-monster: of 450,000 a step, half is the solve of a unit at each node a port moves, a third the slopes of what is stored, at both ends of the step. The port's line and the group's impedance then solve for parts of the same columns, and one solve could serve all three. That would save some 4 % of A-machine's instructions, on a thread that waits for the bodies' there, and round every line of every port differently. Not for that.
+
 ## 1520. A far propeller's single-speed table is allowed 4 % at an off-design shaft speed (`kn-couple-lod`) (2026-12-25, a test's allowance, gate row W3)
 
 **What this is.** The statistical tier holds a screw as `K_T` and `K_Q` against the advance ratio alone (`compile/screw.rs`), read from the near blade's own elements at one shaft
