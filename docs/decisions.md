@@ -36279,6 +36279,13 @@ one another edge by edge were then held apart where nothing touched.
 
 **Counted and left.** What a port's stored push costs (§1516) is 9 % of the instructions of A-machine and 6 of A-monster: of 450,000 a step, half is the solve of a unit at each node a port moves, a third the slopes of what is stored, at both ends of the step. The port's line and the group's impedance then solve for parts of the same columns, and one solve could serve all three. That would save some 4 % of A-machine's instructions, on a thread that waits for the bodies' there, and round every line of every port differently. Not for that.
 
+## 1583. The aircraft and the vehicles in wind, read afresh: nothing there wins 8 % (`kn-stress` AW4, AW5; `docs/roadmap/phase-1-gate.md` F5) (2026-12-25, nothing changed)
+
+Counted by callgrind, a frame of AW5 (twenty aircraft) is 85 million instructions and of AW4 (a hundred trucks) 100 million, of the whole frame and not of the air's share alone, and no function takes a twelfth of either.
+
+- **AW5.** One wing's wash on another is the largest piece, 10 %: a leg and a segment of vortex for every strip and point. Two strips that meet share an end, so its distance and direction were found once for both. Same bits, 2 % fewer instructions, and no time to be measured (2.34 s of processor time before, 2.41 after, medians of four). Not kept. Newton's matrix from the step before in place of two made afresh saves 5 % and costs a round or two more of everything else: not tried further. The weights kept while the wake turns by less than some thousandths of a radian would save 7 %, and give the tail's air small jumps: not for that.
+- **AW4.** The panels' pressures, what each sees upstream and down, and the channel under the floor are 25 % together, each asked for once a truck a step; a third is the trucks' own joints.
+
 ## 1520. A far propeller's single-speed table is allowed 4 % at an off-design shaft speed (`kn-couple-lod`) (2026-12-25, a test's allowance, gate row W3)
 
 **What this is.** The statistical tier holds a screw as `K_T` and `K_Q` against the advance ratio alone (`compile/screw.rs`), read from the near blade's own elements at one shaft
