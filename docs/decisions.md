@@ -37619,3 +37619,18 @@ half impulse of a slide (`Slid`) go by it as before; a sticking one's bound is t
 
 **By hand**, for a joint in a tree and one that closes a loop: a steel ball of 0.2 m that spins at 10 rad/s about (3, 4, 12) against 40 N·m is slowed at `T / I` about that axis at every step of a second, to 0.02 rad/s, and then stands. Spinning at 20 rad/s and pushed across by a tenth of `T`, it turns across at a tenth of its rate; before, never.
 
+## 1572. A grid's Fourier transform takes its lines side by side (`kn-math` `fft.rs`) (2026-12-25)
+
+The sea is transformed afresh every frame: eight grids of 64 by 64. Each line was copied out, transformed and copied
+back, one complex number after another. That was 28 % of what scene AW2 (one ship in a storm) asks of the processor.
+
+- All the lines along an axis go through a round together now (`kn_math::fft_grid`), real parts apart from imaginary
+  ones, so the processor takes two or more in one instruction. The first axis' lines are turned to lie side by side first,
+  and back after.
+- Each line's own operations and their order are what they were, so every bit of the result is: compared on six shapes of
+  grid, both ways, with the old code; `a_line_among_others_is_the_line_alone` keeps it so.
+- One grid of 64 by 64: 73 to 35 µs here. With both parts of a number in one pair, as before, it is 47.
+- Looked at first and turned down, idea 31 of `open-engines-2026-12.md` (leave out waves much shorter than a ship): reading
+  the sea is 7 % of that scene, and working out the short band is worth less than this now. AW1's boats are 10 m long and
+  the short band's waves up to 8 m, so for them it isn't noise.
+

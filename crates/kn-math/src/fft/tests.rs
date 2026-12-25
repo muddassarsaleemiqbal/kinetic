@@ -73,3 +73,22 @@ fn a_grid_transforms_along_every_axis() {
     let before = grid.clone();
     assert!(!fft_grid(&mut grid, &[8, 8, 2], false) && grid == before);
 }
+
+/// A grid's lines go through together, and each comes out as it does alone, to the bit.
+#[test]
+fn a_line_among_others_is_the_line_alone() {
+    let (wide, high) = (16, 32);
+    for inverse in [false, true] {
+        let mut grid = signal(wide * high);
+        let mut want = grid.clone();
+        assert!(fft_grid(&mut grid, &[wide, high], inverse));
+        assert!(want.chunks_exact_mut(wide).all(|row| fft(row, inverse)));
+        for column in 0..wide {
+            let mut line: Vec<Complex> = want.iter().skip(column).step_by(wide).copied().collect();
+            assert!(fft(&mut line, inverse));
+            want.iter_mut().skip(column).step_by(wide).zip(line).for_each(|(to, from)| *to = from);
+        }
+        let bits = |x: &[Complex]| x.iter().map(|c| [c.re.to_bits(), c.im.to_bits()]).collect::<Vec<_>>();
+        assert_eq!(bits(&grid), bits(&want));
+    }
+}
