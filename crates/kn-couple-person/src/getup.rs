@@ -3,7 +3,7 @@
 //! The push-up stage in two parts. First the hands are placed beside the chest, a little outside and behind the
 //! shoulders, the elbows bent out and up: each arm's shoulder and elbow are set by a two-link solve for the wrist,
 //! the arm's twist set so the elbow bends in the plane of the solve. Only then do the arms push: the upper arms
-//! straight down and the elbows straight, the thighs down and the shanks back. Aimed at once, the arms lying along
+//! down and a little ahead ([`PUSHES_BACK`]) and the elbows straight, the thighs down and the shanks back. Aimed at once, the arms lying along
 //! the sides could not lift a chest pressed onto them: the shoulders stood 60–70° off their aim at 95 N·m and the
 //! hands never moved. Pushed from beside the chest, the body comes up onto its hands and feet, the hips high, the
 //! centre of mass past §4.4's 0.40 of its standing height.
@@ -22,6 +22,7 @@ use kn_person_body::Joint;
 use kn_physics::World;
 
 use crate::hold::Posture;
+use crate::lunge::Kind;
 use crate::rig::Person;
 use crate::step::flat;
 
@@ -54,6 +55,10 @@ const LEVEL: f64 = 0.8;
 /// aimed to let the chest down, the elbows giving out to the sides, m (estimates, §955).
 const HELD_UP: f64 = 0.2;
 const LETS_DOWN: f64 = 0.12;
+/// How far ahead of straight down the arms push, over how far down: the push carries the body back over its feet as well as up. Pushed
+/// straight down, 35 of 80 people 1.55 m tall were not up again in 12 s, and 4 with this (tried, §1594: 0.12 to 0.36). On ice, where the
+/// hands would slide, straight down is best.
+const PUSHES_BACK: f64 = 0.25;
 /// The shoulders, elbows and wrists, left then right.
 const ARMS: [(Joint, Joint, Joint, f64); 2] = [
     (Joint::ShoulderLeft, Joint::ElbowLeft, Joint::WristLeft, 1.0),
@@ -105,8 +110,12 @@ impl Person {
         let (normal, along) = self.lies_along(ahead);
         // A push square to a slope carries the body down it: the limbs are set to lean against that.
         let down = (down + flat(normal) * self.tuned(self.rises_as(world)).leans).normalize_or(down);
-        for joint in [Joint::ShoulderLeft, Joint::ShoulderRight, Joint::HipLeft, Joint::HipRight] {
-            set(joint, self.child_toward(world, joint, down));
+        let back = if self.rises_as(world) == Kind::UpSlick { 0.0 } else { PUSHES_BACK };
+        let arms = (down + along * back).normalize_or(down);
+        for (joint, toward) in
+            [(Joint::ShoulderLeft, arms), (Joint::ShoulderRight, arms), (Joint::HipLeft, down), (Joint::HipRight, down)]
+        {
+            set(joint, self.child_toward(world, joint, toward));
         }
         for joint in [Joint::KneeLeft, Joint::KneeRight] {
             set(joint, self.child_toward(world, joint, -along));

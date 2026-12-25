@@ -328,5 +328,5 @@ fn people_of_other_builds_get_up() {
         false
     });
     let up = up.count();
-    assert!(up >= 7, "{up} of 12");
+    assert!(up >= 10, "{up} of 12");
 }

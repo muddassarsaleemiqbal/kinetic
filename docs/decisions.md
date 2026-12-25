@@ -38331,3 +38331,29 @@ and at 240 Hz that is 7 % too high. A second-order hand-over would mend both.
 **Left.** Six of 96 in 5 m/s, most where the ice ends.
 
 **Tests.** `ice_is_crossed_in_a_gentle_wind_and_not_in_a_fresh_one`.
+
+## 1594. The arms push back as well as up (`getup.rs`; follows §711, §1309, §1505) (2026-12-25)
+
+**The gap.** Of falls pushed over any way on the level, 35 of 80 of a person 1.55 m tall and 52 kg were not up again within 12 s, 15 of 32 at 1.60 m, 7 of 32 at 1.65 and 4 or 5 at 1.85. Searches over the numbers of the rise found nothing better.
+
+**What it was.** Not the rise, but how the push-up hands the body to it. Read as each of 283 rises began, those that ended standing lay in one narrow cluster (the hips over the centre of mass to 2 mm), and those that did not were spread. What parted them best: with the centre of mass going back over the feet at less than 0.2 m/s only 9 of 69 stood, faster than that, the hands no wider than 0.32 m to a side, 83 of 133. Pushed straight down, the arms throw a short body up and leave it hanging before its feet.
+
+**Decision.** The arms push down and a quarter of that ahead, 14°. On ice they push straight down as before: the hands slide there, and of 48 falls on it 23 do not end standing with straight arms and 34 with these.
+
+**Found.** Not up in 12 s, before and after:
+
+| Person | Before | After |
+|---|---|---|
+| 1.55 m, 52 kg | 35 of 80 | 4 of 80 |
+| 1.60 m, 58 kg | 15 of 32 | 0 of 32 |
+| 1.65 m, 60 kg | 7 of 32 | 0 of 32 |
+| 1.75 m, 55 kg | 4 of 32 | 0 of 32 |
+| 1.75 m, 75 kg | 2 of 32 | 1 of 32 |
+| 1.85 m, 85 kg | 4 of 32 | 4 of 32 |
+| 1.85 m, 100 kg | 5 of 32 | 4 of 32 |
+
+**Turned down.** The hands 5 cm farther forward instead: 1 of 80 for 35 at 1.55 m, but 17 of 32 for 2 at 1.75 m. The thighs turned either way, the hands closer, the hands farther back: 61 to 77 of 80.
+
+**Left.** The tallest, one in eight.
+
+**Tests.** `people_of_other_builds_get_up` asks for 10 of 12, and asked for 7.
