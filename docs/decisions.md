@@ -34895,10 +34895,11 @@ nobody.
 **What it does**, 900 frames of P3 against main 4a7d7295: pairs ever under 0.45 m 59 to 15 (those left brush past at
 0.37 m or more, where the simplified bodies touch at 0.40); pairs under 0.2 m at frame 59, 8 to none; full bodies on
 the ground at once, at most 10 to 4 of 25 in the half-second readings. A frame of P3 takes, medians of three in turn,
-100.5 to 23.9 ms after 60 frames and 83.1 to 26.5 after 120: the piles were the cost. P3's hash changes, by design.
-The crowd's own share stays at 0.8 ms: after the first round only those near to someone are looked at again, and the
-grid finds the three cells of a column in one search instead of three. In `kn-stress` a tram still passes them all, no
-nearer than 0.52 m; its test now asks that someone is held at the lane's edge and crosses once it has gone by, where
-it asked for one who stands still: they walk round the site's rings now and stroll along the lane while they wait.
+100.5 to 23.9 ms after 60 frames and 83.1 to 26.5 after 120: the piles were the cost. P3's and P5's hashes change, by
+design (P5 has a thousand walkers). The crowd's own share stays at 0.8 ms: after the first round only those near to
+someone are looked at again, and the grid finds the three cells of a column in one search instead of three. In
+`kn-stress` a tram still passes them all, no nearer than 0.52 m; its test now asks that someone is held at the lane's
+edge and crosses once it has gone by, where it asked for one who stands still: they walk round the site's rings now
+and stroll along the lane while they wait.
 
 **Not done.** Full bodies turn and stop, and don't sidestep yet.
