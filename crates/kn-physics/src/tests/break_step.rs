@@ -70,6 +70,62 @@ fn a_break_costs_the_ram_the_same_at_either_rate() {
     );
 }
 
+/// The ram and its welded bar, or a heap of blocks falling on a floor 20 m off, or both in one world: where
+/// each body stands and how fast it goes after 40 steps, the ram's and the bar's first, and whether a weld broke.
+fn beside(ram: bool, heap: bool) -> (Vec<[DVec3; 3]>, bool) {
+    let mut w = World::new(Settings { substeps: 1, ..Settings::default() });
+    let at = |x: f64, y: f64| Pose::at(DVec3::new(x, y, 0.0));
+    let (mut bodies, mut weld) = (Vec::new(), None);
+    if ram {
+        let wall = BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.4)), Material::CONCRETE, at(0.0, 0.0));
+        let wall = w.add_body(&wall).unwrap();
+        let bar = Shape::cuboid(DVec3::new(0.1, 0.025, 0.025));
+        let bar = w.add_body(&BodyDesc::dynamic(bar, Material::STEEL, at(0.5, 0.0))).unwrap();
+        let member = Member {
+            section: Section::Rectangle { y: Meters::new(SIDE), z: Meters::new(SIDE) },
+            material: Material::STEEL,
+        };
+        let joint = JointDesc::new(JointKind::Fixed, DVec3::new(0.4, 0.0, 0.0), DVec3::new(-0.1, 0.0, 0.0), DVec3::X);
+        weld = Some(w.add_joint(wall, bar, &joint.with_member(member)).unwrap());
+        let start = at(0.62, 0.3);
+        let ram = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.15)), Material::STEEL, start)).unwrap();
+        w.launch(ram, start, (DVec3::new(0.0, -5.0, 0.0), DVec3::ZERO), &[]).unwrap();
+        bodies.extend([bar, ram]);
+    }
+    if heap {
+        let floor = BodyDesc::fixed(Shape::cuboid(DVec3::new(4.0, 0.2, 4.0)), Material::CONCRETE, at(20.0, -0.1));
+        w.add_body(&floor).unwrap();
+        for k in 0..4_u32 {
+            let block = Shape::cuboid(DVec3::new(0.2, 0.16, 0.24));
+            let place = at(20.0 + 0.07 * f64::from(k), 0.1 + 0.17 * f64::from(k));
+            bodies.push(w.add_body(&BodyDesc::dynamic(block, Material::STEEL, place)).unwrap());
+        }
+    }
+    for _ in 0..40 {
+        w.step();
+    }
+    let told = |b: crate::BodyId| {
+        let (v, spin) = w.velocity(b).unwrap();
+        [w.pose(b).unwrap().position, v, spin]
+    };
+    (bodies.into_iter().map(told).collect(), weld.is_some_and(|j| w.is_broken(j)))
+}
+
+/// A step taken again for a break is solved again only for what the break can reach (decision §1510): a heap falling
+/// 20 m away comes out to the last bit as it does with no ram in its world, and the ram as it does without the heap, but
+/// for the rounding of what is solved four at a time.
+#[test]
+fn a_break_leaves_what_it_cannot_reach_as_it_was_solved() {
+    let ((ram, broke), (heap, _), (both, broke_too)) = (beside(true, false), beside(false, true), beside(true, true));
+    assert!(broke && broke_too, "the weld broke: {broke} alone, {broke_too} beside the heap");
+    let (struck, fallen) = both.split_at(ram.len());
+    assert_eq!(fallen, heap);
+    assert!(heap[0][0].y > 0.075, "the heap stands on its floor: {}", heap[0][0].y);
+    for (with, alone) in struck.iter().flatten().zip(ram.iter().flatten()) {
+        assert!((*with - *alone).length() < 1e-12, "{with} beside the heap, {alone} alone");
+    }
+}
+
 /// A wall of twenty steel blocks, each 0.3 m square and welded to the one below by a 6 mm square weld, with a 2 t
 /// block on top, stepped at `hertz` for one second. Returns how many of its welds have broken. The welds are far too
 /// weak for the load, so a front runs down the wall from the top.

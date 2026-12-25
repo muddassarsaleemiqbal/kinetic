@@ -63,6 +63,13 @@ impl World {
         self.machine = Some(machine);
     }
 
+    /// Every impulse, the machines' too, has been brought to a substep of `h`.
+    pub(crate) fn keep_over(&mut self, h: f64) {
+        if let Some((_, kept)) = self.machine.as_mut().and_then(|m| m.aside.lengths.as_mut()) {
+            *kept = h;
+        }
+    }
+
     /// The impulses of what does not sit out as `by` times as long a substep would have had them.
     fn stretch(&mut self, by: f64) {
         if by == 1.0 {

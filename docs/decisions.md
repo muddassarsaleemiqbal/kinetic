@@ -35808,6 +35808,7 @@ gyroscopic torque and the joints' springs as well as the networks.
 
 **Tests.** The engine's 93.
 
+## 1510. A step taken again is solved again only for what its break can reach (`kn-physics` `world/retake.rs`, `world/struck.rs`; §1446; scene G) (2026-12-25)
 
 
 
@@ -35936,3 +35937,29 @@ does not ask for, so they still read as not wired.
 The alternative was to wait for the owners, or to make the reader generic over a scene trait the designs do not
 share. Waiting left six of eight rows unprovable overnight; a shared trait would mean changing six designs' scene
 types to satisfy a test, which is the test wagging the engine.
+
+
+**Context.** §1446 takes a step back and solves it once more when a blow breaks a member in it. It did so for the whole
+world. In a collapse that is dear: alternating builds from before and after it, scene G went from 405 to 512 ms a frame
+and its worst from 865 to 1,360 (the collapse session's measurement); of 480 steps 312 were taken again, and seven
+eighths of what that costs is the second solve.
+
+Bodies that no contact point, joint, coupling, rope or row joins, one by one, cannot tell of one another within a step.
+So the second solve can differ from the first only for the bodies joined so to the two that the broken member held.
+
+**Decision.** The world before the step loses its member and pays its energy as before, and is searched for contacts.
+From both bodies of each broken member the reach is walked over the contact points of both solves, joints, couplings,
+ropes and rows; what it does not come to sleeps through the second solve and is then put back as the first left it, its
+impulses, friction anchors and joint loads with it. A step is taken again, too, only where a member that a blow is on
+broke, where any break anywhere in the world set it off before.
+`break_step::a_break_leaves_what_it_cannot_reach_as_it_was_solved` holds it: a heap beside a ram that breaks its weld
+ends the step bit for bit as it does with no ram, and the ram as it does with no heap. In G's first 480 steps 53 % of
+the awake links are in the second solve, and the contact sweeps of the whole run fall by 18 %.
+
+**Rejected.** Starting the second solve from the first one's impulses, which looks free: over G's first 360 steps the
+sweeps did not fall (2.61 a constraint against 2.42 without). A step's impulses are solved for the state it starts
+in, and a contact that struck in the third substep has no business pushing in the first.
+
+**Left.** A part still welded to the ground joins the two heaps on either side of it, though it moves for neither: with
+such parts left out of the walk 48 % of the links would be reached and not 65 % (counted, on the first cut). Its welds'
+loads are the sum of both heaps', so it needs those summed after the two are put together.

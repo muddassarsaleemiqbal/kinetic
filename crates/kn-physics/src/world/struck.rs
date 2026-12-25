@@ -67,7 +67,6 @@ impl World {
         if !any {
             return false;
         }
-        let step = self.settings.step.value();
         let on = |b: usize| self.tree_of(b).and_then(|t| held.get(t)).map_or(&[][..], Vec::as_slice);
         self.contacts.pairs().par_iter().with_min_len(PAIR_CHUNK).any(|pair| {
             let members = [on(pair.a), on(pair.b)];
@@ -75,11 +74,16 @@ impl World {
                 return false;
             }
             let Some(blow) = self.blow_of(pair) else { return false };
-            let give = self.lightness(pair.a) + self.lightness(pair.b);
-            // Met and thrown back: twice what stops it.
-            let force = 2.0 * blow.closing / (give * step);
-            give > 0.0 && members.into_iter().flatten().any(|&ji| self.could_break(ji, blow.at, force))
+            members.into_iter().flatten().any(|&ji| self.breaks(ji, &blow))
         })
+    }
+
+    /// Whether `blow` could break joint `ji`'s member.
+    fn breaks(&self, ji: usize, blow: &Blow) -> bool {
+        let give = self.lightness(blow.bodies[0]) + self.lightness(blow.bodies[1]);
+        // Met and thrown back: twice what stops it.
+        let force = 2.0 * blow.closing / (give * self.settings.step.value());
+        give > 0.0 && self.could_break(ji, blow.at, force)
     }
 
     /// The blow the bodies of `pair` are about to strike each other with, if one is due: at the middle of the points that
@@ -136,37 +140,55 @@ impl World {
         }
     }
 
-    /// Takes the step just finished again from `before`, without the members it broke, until one breaks nothing more, at
-    /// most [`TAKES`] times.
-    pub(super) fn take_again(&mut self, mut before: Self) {
+    /// Takes the step whose solve was just read back again from `before`, as it stood ahead of that solve, without the
+    /// members that a blow broke in it, until it breaks none more, at most [`TAKES`] times: only what those members and
+    /// the blow can touch within the step is solved again (`retake.rs`). A member that gave way under a load that stands,
+    /// or behind another's break, is gone from the next step on, as ever. Whether the step's members are judged already.
+    pub(super) fn take_again(&mut self, mut before: Self, sleeps: bool) -> bool {
         for _ in 0..TAKES {
-            let gone = |w: &Self, ji: usize| w.joints.get(ji).is_some_and(|j| j.place == JointPlace::Broken);
-            let broken: Vec<usize> =
-                (0..before.joints.len()).filter(|&ji| gone(self, ji) && !gone(&before, ji)).collect();
-            if broken.is_empty() {
-                return;
+            let due = before.blows_due();
+            if !self.struck_past(&before, &due) {
+                return false;
             }
-            for ji in broken {
-                let blow = before.blow_on(ji);
+            let mut judged = self.clone();
+            judged.judge_members();
+            let gone = |w: &Self, ji: usize| w.joints.get(ji).is_some_and(|j| j.place == JointPlace::Broken);
+            let struck: Vec<(usize, Blow)> = (0..self.joints.len())
+                .filter(|&ji| gone(&judged, ji) && !gone(self, ji))
+                .filter_map(|ji| before.struck_on(ji, &due).map(|blow| (ji, blow)))
+                .collect();
+            if struck.is_empty() {
+                *self = judged;
+                return true;
+            }
+            for &(ji, blow) in &struck {
                 let energy = before.strain_energy(ji);
                 before.break_member(ji);
-                if let Some(blow) = blow {
-                    before.pay(ji, &blow, energy);
-                }
+                before.pay(ji, &blow, energy);
                 // As it broke, for whoever reads it.
-                if let (Some(j), Some(k)) = (before.joints.get_mut(ji), self.joints.get(ji)) {
+                if let (Some(j), Some(k)) = (before.joints.get_mut(ji), judged.joints.get(ji)) {
                     (j.load, j.stress) = (k.load, k.stress);
                 }
             }
-            before.merge_marked();
-            before.lone.roster.forget();
-            before.scene().call_roster();
-            before.find_kicks();
-            before.detect_contacts();
-            *self = before.clone();
-            self.solve_step(true);
-            self.complete();
+            self.solve_again(&mut before, &struck.iter().map(|&(ji, _)| ji).collect::<Vec<_>>(), sleeps);
         }
+        false
+    }
+
+    /// Whether any member that a blow due in `before` could break is past its strength, or may have bent past it.
+    fn struck_past(&self, before: &Self, due: &[Blow]) -> bool {
+        self.joints.iter().enumerate().any(|(ji, j)| {
+            j.place != JointPlace::Broken
+                && j.desc.member.is_some_and(|m| {
+                    self.yielding.contains_key(&ji) || m.section.stress(&j.load, &m.material).utilisation >= 1.0
+                })
+                && before.struck_on(ji, due).is_some()
+        })
+    }
+
+    /// The blow of those `due` on the tree joint `ji` holds together, if it could break its member.
+    fn struck_on(&self, ji: usize, due: &[Blow]) -> Option<Blow> {
+        self.blow_on(ji, due).filter(|blow| self.breaks(ji, blow))
     }
 
     /// What joint `ji`'s member can take before it breaks, J (module documentation).
@@ -177,13 +199,18 @@ impl World {
         if energy.is_finite() { energy } else { 0.0 }
     }
 
-    /// The fastest blow due on the tree joint `ji` holds together, from something else.
-    fn blow_on(&self, ji: usize) -> Option<Blow> {
+    /// Every blow due within the step, in the order of the pairs that strike.
+    fn blows_due(&self) -> Vec<Blow> {
+        self.contacts.pairs().par_iter().with_min_len(PAIR_CHUNK).filter_map(|pair| self.blow_of(pair)).collect()
+    }
+
+    /// The fastest of the blows `due` on the tree joint `ji` holds together, from something else.
+    fn blow_on(&self, ji: usize, due: &[Blow]) -> Option<Blow> {
         let held = self.joint_trees(ji);
         let on = |b: usize| self.tree_of(b).is_some_and(|t| held.contains(&t));
-        (self.contacts.pairs().iter())
-            .filter(|pair| on(pair.a) != on(pair.b))
-            .filter_map(|pair| self.blow_of(pair).map(|blow| if on(pair.b) { blow } else { blow.turned() }))
+        due.iter()
+            .filter(|blow| on(blow.bodies[0]) != on(blow.bodies[1]))
+            .map(|blow| if on(blow.bodies[1]) { *blow } else { blow.turned() })
             .reduce(|a, b| if b.closing > a.closing { b } else { a })
     }
 

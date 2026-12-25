@@ -289,8 +289,7 @@ impl World {
         }
     }
 
-    /// The end of a step the machine solver took: the forces put on it spent, its pins' friction by their load, and what
-    /// is past its strength broken.
+    /// The end of a step the machine solver took: the forces put on it spent, and its pins' friction by their load.
     pub(crate) fn machine_finish(&mut self) {
         for l in self.trees.iter_mut().flat_map(|t| &mut t.links) {
             (l.force, l.torque) = (DVec3::ZERO, DVec3::ZERO);
@@ -300,7 +299,6 @@ impl World {
         }
         self.update_anchors();
         self.rub_bearings();
-        self.break_members();
     }
 }
 

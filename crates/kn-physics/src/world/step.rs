@@ -63,7 +63,7 @@ impl World {
             let advanced = self.advance(early);
             if advanced && self.deferred_breaks.is_empty() && self.joints.iter().all(|j| j.desc.member.is_none()) {
                 settle(self, &mut result);
-                rayon::join(|| commit(result), || self.complete());
+                rayon::join(|| commit(result), || self.finish());
             } else {
                 if advanced {
                     self.finish();
@@ -118,7 +118,7 @@ impl World {
         if unchanged && !self.trees.par_iter().with_min_len(TREE_CHUNK).any(|t| !t.asleep && !t.links.is_empty()) {
             self.steps += 1;
             self.asked.forget();
-            self.lone.roster.called = false;
+            self.lone.roster.forget();
             return false;
         }
         // Contacts are found every `detect_steps` steps, with a speculative margin for that many steps' motion
@@ -233,33 +233,18 @@ impl World {
         });
     }
 
-    /// The step's end, and the step again from its solve where a blow broke a member in it (`struck.rs`).
+    /// The step's end: what the solve left read back, the step taken again where a blow broke a member in it
+    /// (`struck.rs`), the breaks and the sleep.
     fn finish(&mut self) {
-        let before = self.before.take();
-        self.complete();
-        if let Some(before) = before {
-            self.take_again(*before);
-        }
-    }
-
-    /// The step's end: readout, breaks and sleep.
-    pub(super) fn complete(&mut self) {
-        let span = self.settings.detect_steps.max(1);
-        let h = self.settings.substep_length(self.substeps_now).value();
         // The sleep update once every `detect_steps` steps, over their time, on a count of its own: on the detection
         // span's, which every early search restarts, a world edited each step never slept, and the next update then
         // credited all the time since to whatever was there, a body just added too (round 13 review, finding 10).
-        let sleeps = self.sleep_steps + 1 >= span;
-        if self.on_machine_solver() {
-            phase("finish", || self.machine_finish());
-        } else {
-            phase("finish", || self.finish_step(h, sleeps));
-            if self.sitting.is_some() {
-                phase("finish.machines", || {
-                    self.take_in();
-                    self.machine_finish();
-                });
-            }
+        let sleeps = self.sleep_steps + 1 >= self.settings.detect_steps.max(1);
+        let before = self.before.take();
+        phase("finish", || self.read_back(sleeps));
+        let judged = before.is_some_and(|before| self.take_again(*before, sleeps));
+        if !judged {
+            phase("finish", || self.judge_members());
         }
         // The ropes' mass nodes split in and merged out for the next step, before the sleep update reads the trees.
         phase("ropes.nodes", || self.update_rope_nodes());
@@ -283,7 +268,7 @@ impl World {
         // The applied forces were this step's.
         self.pushes.clear();
         self.kicks.clear();
-        self.lone.roster.called = false;
+        self.lone.roster.forget();
         self.steps += 1;
         self.asked.forget();
     }
@@ -391,10 +376,34 @@ impl World {
         }
     }
 
+    /// What the step's solve left, read back into the bodies and joints, `sleeps` where the sleep update follows.
+    pub(super) fn read_back(&mut self, sleeps: bool) {
+        if self.on_machine_solver() {
+            self.machine_finish();
+        } else {
+            self.read_step(self.settings.substep_length(self.substeps_now).value(), sleeps);
+            if self.sitting.is_some() {
+                phase("finish.machines", || {
+                    self.take_in();
+                    self.machine_finish();
+                });
+            }
+        }
+    }
+
+    /// The members past their strength broken, and the solvers' lists made again if any was.
+    pub(super) fn judge_members(&mut self) {
+        let was = self.structure();
+        self.break_members();
+        if self.structure() != was {
+            self.lone.roster.forget();
+            self.scene().call_roster();
+        }
+    }
+
     /// The step's end: the lone bodies' impulses and states kept and every tree's applied forces cleared (in one
-    /// pass over the trees, `lone_finish`), the joints' loads read, the general trees' velocities synchronised, and
-    /// members broken.
-    fn finish_step(&mut self, h: f64, sleeps: bool) {
+    /// pass over the trees, `lone_finish`), the joints' loads read and the general trees' velocities synchronised.
+    fn read_step(&mut self, h: f64, sleeps: bool) {
         phase("finish.store", || self.scene().lone_store());
         let (elapsed, step) = self.since_found();
         let left = phase("finish.lone", || {
@@ -450,12 +459,6 @@ impl World {
         at_home(trees, |t| t.sync_velocities(statics));
         // Loop welds' shares by their frames' stiffness (#144), before the members are judged.
         self.share_loops();
-        let was = self.structure();
-        self.break_members();
-        if self.structure() != was {
-            self.lone.roster.forget();
-            self.scene().call_roster();
-        }
     }
 
     /// The settings' substeps, or more so that no joint or free body turns more than [`MAX_TURN`] in a

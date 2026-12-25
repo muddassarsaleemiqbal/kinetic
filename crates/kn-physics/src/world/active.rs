@@ -141,6 +141,11 @@ impl World {
         (links / each.max(1)).max(1)
     }
 
+    /// Has the next contact search look at everything: the contacts were changed behind the schedule's back.
+    pub(super) const fn forget_schedule(&mut self) {
+        self.active.valid = false;
+    }
+
     /// The step's contact search with a one-step span (module documentation).
     pub(super) fn detect_active(&mut self) {
         let dt = self.span();
