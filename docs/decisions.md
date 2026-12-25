@@ -35645,3 +35645,26 @@ follow, and a validation case is free to take a finer step than a frame.
 The tool is now 40 cases, 0 failed, 0 skipped for want of a tool, 35 of them checked by ngspice or
 SciPy beside the engine, and it runs in 17 seconds.
 
+
+## 1485. A torsional pendulum, for the joints' own springs (`kn-validate`, `cases/mech.rs`)
+
+Every bushing, every suspension and every soft mount in the game is a joint with a spring and a
+damper in it, and nothing put one to an outside answer. MCH-07 does: a body of 0.5 kg·m² on a hinge
+of 20 N·m/rad with no gravity, turned a fifth of a radian and let go, twice over, once free and once
+with 1 N·m·s/rad of damping.
+
+Both have an answer in closed form (Rao, *Mechanical Vibrations*, sections 2.3 and 2.6): free, the
+angle is `θ₀ cos ω t` with `ω = √(k/I)`; damped, it is
+`θ₀ e^(−ζωt) (cos ω_d t + ζω/ω_d sin ω_d t)`. After two seconds the free one stands at 0.199334 rad
+against 0.199316, nine parts in a hundred thousand out, and the damped one at 0.026717 against
+0.026657, two parts in a thousand. SciPy integrates `I θ'' + c θ' + k θ = 0` for both and agrees.
+
+The damped case is the looser of the two because the damping term is the one the step size tells on:
+free, the engine is integrating a pure oscillation it is well inside the stability of; damped, it is
+also integrating a decay of `e^(−t)`, and a step of a 240th resolves that to about a part in a
+thousand. Two parts in a thousand over two seconds is that, not drift.
+
+The tool is now 41 cases, 0 failed, 0 skipped for want of a tool, 36 of them checked by an outside
+solver, and it covers the articulated solver, contact friction, rolling, free rotation, impact,
+gyroscopic torque and the joints' springs as well as the networks.
+

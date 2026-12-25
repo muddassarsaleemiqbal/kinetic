@@ -32,6 +32,14 @@ const WHEEL: (f64, f64) = (0.25, 0.5);
 const RAMP: f64 = 20.0;
 const ROLLS: f64 = 2.0;
 
+/// The torsional pendulum: the hinge's stiffness, N·m/rad, the damping of the second one,
+/// N·m·s/rad, the inertia it turns, kg·m², the angle it is let go at, rad, and how long, s.
+const TWIST: f64 = 20.0;
+const DAMPED: f64 = 1.0;
+const TURNS_WITH: f64 = 0.5;
+const LET_GO_AT: f64 = 0.2;
+const TWISTS_FOR: f64 = 2.0;
+
 /// The top: a disc of this radius and half thickness, m, its centre of mass this far from the
 /// pivot, m, spun this fast about its own axis, rad/s, and watched for this long, s, at a step fine
 /// enough that a step turns it a thirtieth of a radian.
@@ -68,6 +76,14 @@ pub(super) const CASES: &[Case] = &[
         tier: crate::case::Tier::Ci,
         run: slope,
         outside: &[Outside::Modelica("MCH02", slope_model)],
+    },
+    Case {
+        id: "MCH-07",
+        about: "a torsional pendulum, free and damped",
+        source: "Rao, Mechanical Vibrations, 5th ed., sections 2.3 and 2.6",
+        tier: crate::case::Tier::Ci,
+        run: twisting,
+        outside: &[Outside::Modelica("MCH07", twisting_model)],
     },
     Case {
         id: "MCH-06",
@@ -327,6 +343,86 @@ fn rolling_model() -> String {
          \x20 annotation(experiment(StopTime = {ROLLS}));\n\
          end MCH04;\n",
         2.0 / 3.0 * G * libm::sin(RAMP.to_radians()),
+    )
+}
+
+/// The engine's torsional pendulum: a body on a hinge with a spring, and nothing else, turned
+/// `LET_GO_AT` and let go. Returns its angle after `TWISTS_FOR`, rad.
+fn twisted(damping: f64) -> Result<f64, String> {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let post = w
+        .add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.05)), Material::STEEL, Pose::at(DVec3::ZERO)))
+        .map_err(|e| format!("{e:?}"))?;
+    let desc = BodyDesc::dynamic(
+        Shape::cuboid(DVec3::splat(0.3)),
+        Material::STEEL,
+        Pose { position: DVec3::ZERO, rotation: DQuat::from_rotation_z(LET_GO_AT) },
+    )
+    .with_mass(MassProperties {
+        mass: Kilograms::new(10.0),
+        inertia: [KilogramMetersSquared::new(TURNS_WITH); 3],
+        volume: CubicMeters::new(0.027),
+    });
+    let arm = w.add_body(&desc).map_err(|e| format!("{e:?}"))?;
+    let joint = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, DVec3::Z).with_compliance(
+        kn_physics::Compliance {
+            angular_stiffness: kn_units::NewtonMetersPerRadian::new(TWIST),
+            angular_damping: kn_units::NewtonMeterSecondsPerRadian::new(damping),
+            ..kn_physics::Compliance::default()
+        },
+    );
+    w.add_joint(post, arm, &joint).map_err(|e| format!("{e:?}"))?;
+    let step = w.settings().step.value();
+    let mut t = 0.0;
+    while t < TWISTS_FOR - 0.5 * step {
+        w.step();
+        t += step;
+    }
+    let turn = w.pose(arm).ok_or("the arm is still there")?.rotation;
+    Ok(2.0 * libm::atan2(turn.z, turn.w))
+}
+
+/// Where a torsional pendulum of stiffness `TWIST` and inertia `TURNS_WITH` stands after
+/// `TWISTS_FOR`, rad: free, `θ₀ cos ω t`; damped, `θ₀ e^(−ζωt) (cos ω_d t + ζω/ω_d sin ω_d t)`.
+fn twisted_by_hand(damping: f64) -> f64 {
+    let w0 = libm::sqrt(TWIST / TURNS_WITH);
+    let decay = 0.5 * damping / TURNS_WITH;
+    let wd = libm::sqrt(w0 * w0 - decay * decay);
+    LET_GO_AT * libm::exp(-decay * TWISTS_FOR) * (libm::cos(wd * TWISTS_FOR) + decay / wd * libm::sin(wd * TWISTS_FOR))
+}
+
+/// Both pendulums, against the closed form.
+fn twisting() -> Run {
+    let free = twisted(0.0)?;
+    let damped = twisted(DAMPED)?;
+    Ok(vec![
+        near("free", free, twisted_by_hand(0.0), 2e-3, "rad"),
+        near("damped", damped, twisted_by_hand(DAMPED), 5e-3, "rad"),
+    ])
+}
+
+/// Both pendulums for SciPy, which integrates `I θ'' + c θ' + k θ = 0` twice over.
+fn twisting_model() -> String {
+    format!(
+        "model MCH07 \"A torsional pendulum, free and damped\"\n\
+         \x20 parameter Real k = {TWIST};\n\
+         \x20 parameter Real i = {TURNS_WITH};\n\
+         \x20 parameter Real c = {DAMPED};\n\
+         \x20 Real a(start = {LET_GO_AT}, fixed = true);\n\
+         \x20 Real va(start = 0.0, fixed = true);\n\
+         \x20 Real b(start = {LET_GO_AT}, fixed = true);\n\
+         \x20 Real vb(start = 0.0, fixed = true);\n\
+         \x20 Real free;\n\
+         \x20 Real damped;\n\
+         equation\n\
+         \x20 der(a) = va;\n\
+         \x20 der(va) = -k*a/i;\n\
+         \x20 der(b) = vb;\n\
+         \x20 der(vb) = (-k*b - c*vb)/i;\n\
+         \x20 free = a;\n\
+         \x20 damped = b;\n\
+         \x20 annotation(experiment(StopTime = {TWISTS_FOR}));\n\
+         end MCH07;\n"
     )
 }
 
