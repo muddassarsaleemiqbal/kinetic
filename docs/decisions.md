@@ -36504,3 +36504,38 @@ The design, its files and its order are in `docs/design/loose-contacts.md`; the 
 **Rejected.** *Wider registers in 64 bits:* 96 to 88 ms on the pyramid and nothing on the cubes. *The whole engine in 32 bits:* places far from the origin and the machines' solves need 64, and neither is what a pile pays for.
 
 **Left.** The split by island is not tried (the copy switches the whole world), nor is the Mac. Row F4 still fails, by 5.4, 4.8 and 2.7, and half to three quarters of a frame is now finding contacts and making lists.
+
+## 1565. The broad phase's box keeps growing on all six sides, because a tighter one loses a trailer's swing (`kn-contact`) (2026-12-25)
+
+**Context.** `bounds_of` grows a body's box by its whole speed times the step on every side, so a body falling at
+50 m/s carries a box a metre and a half wider than it needs in each of the five directions it is not going. Step
+1.46's reading beside Box3D names this as one of its two gains that are not about sweeps: swept along the
+motion alone, with cells of 8 m, its tumbling cubes went from 241 to 176 ms a frame and the pyramid and H-pile
+kept their error to the last digit.
+
+Built here as a split: where the origin travels, which is one way only, and how far the body's own points can
+swing or be pushed about that, which is every way at once. `escaped` was given the same shape, so a body whose
+velocity turns leaves its stored bounds and forces a fresh search.
+
+**What it measured.** On one machine, the probe, 600 steps of each of the twelve scenes: eleven are unchanged to
+the last digit of their hash and their times move by less than the machine's own spread. G-collapse is the only
+scene whose hash moves, and over 2,400 steps, three runs each way, it goes from 50.2 to 51.6 ms a step. The
+profile says why, and it is not what it looks like: with the tighter box the broad phase runs 805 times rather
+than 828 and costs 1,414 ms rather than 1,533, the narrow phase 3,520 rather than 3,673, and the step is still
+2.2 ms slower. The saving is spent in the solver, for the same reason as §1563: fewer speculative contacts leave
+bodies arriving deeper and faster into each other, and `substeps_needed` then splits the step more often.
+
+**Decision.** Keep the box as it is. Of 2,270 tests that stand on `kn-contact`, 2,152 passed and one failed:
+`kn-stress`' `a_trailer_swings_as_the_hand_sum_says_and_snakes_with_its_load_behind`, where the trailer's swing
+came out 0.301 against the hand sum's 0.400 and the test passes on the same build without the change. A quarter
+of a towed trailer's swing is not a rounding difference: contacts its tyres need are being missed, most likely
+because a tyre's velocity turns within the step under its own friction, which the isotropic box covered and a
+swept one does not.
+
+**Rejected.** Landing it for Box3D's scenes and carrying the trailer's loss. The gain is in scene shapes we do
+not ship, our twelve show none, and a bench that reads a quarter low is a bug however fast it runs.
+
+**Left.** The middle version, for whoever takes the loose-contact work: swept along the motion, with an
+isotropic allowance of a fraction of the speed kept for a velocity that can turn within the step. The gain is in
+the five directions, so a quarter kept still saves most of it. The trailer bench is the test to hold it to, and
+the cubes are measured in the tenth session's own harness, not in ours.
