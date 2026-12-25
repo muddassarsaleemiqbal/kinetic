@@ -147,6 +147,14 @@ impl World {
             }
         }
         self.deferred_breaks = deferred;
+        if kn_body::profile::ENABLED {
+            // What the rules held back this step, for the rubble case of decision §1457: a path only loses its worst
+            // member in a step, so these three apart show where a front is paced by the step and not by its loads.
+            let as_count = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+            kn_body::profile::count("breaks: members past ultimate", as_count(over.len()));
+            kn_body::profile::count("breaks: members broken", as_count(breaking.len()));
+            kn_body::profile::count("breaks: members the cap held", as_count(self.deferred_breaks.len()));
+        }
         for ji in breaking {
             if self.bends_rather(ji) { self.yield_member(ji) } else { self.break_member(ji) }
         }

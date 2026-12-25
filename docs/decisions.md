@@ -35024,7 +35024,12 @@ exists: it broke members whose load the first break had already taken away. Also
 which sounds physical and is not: load crosses a few metres of steel in tens of microseconds, far inside a 240 Hz
 step, so a front that completes within one step is the honest answer where the loads really are there.
 
-**Left.** The rubble case. The cure is to solve a path again inside the step after each break, as session 5's §1446
-does for what a blow breaks, so the step ends with the front at rest; the cost is one solve a break, and
-`BREAKS_A_STEP` stays as the cap on the work. That waits for §1446 to land, and the measurement to take first is how
-often the cap actually binds in G, since if it binds only in the opening frames the fix need only hold there.
+**Left.** The rubble case, and it is now known to be dear. The cure in view was to solve a path again inside the step
+after each break, as §1446 does for what a blow breaks. Both measurements are in since: of about 9.6 members past
+their ultimate in a step of the stress collapse, 1.3 break, 2.0 wait for the work cap and the rest are held by the
+one-a-path rule, so the rule binds on seven of every nine; and §1446's step taken again, for blows alone, costs scene
+G a quarter of its average frame and over half its worst (405 to 512 ms, and 865 to 1,360, binaries alternated in
+turn). Doing that for every break, where seven of nine are waiting, would cost several times again what the blows do.
+So the honest next step is not to extend it but to find which of those seven really need their own solve: a member
+whose own load path the break did not touch needs none, and `apart` already answers that question for a tree. Until
+someone measures that, the rubble front stays paced by the step and the gate should say so.
