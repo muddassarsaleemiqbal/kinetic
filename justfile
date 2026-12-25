@@ -3,8 +3,11 @@
 set shell := ["zsh", "-cu"]
 export KINETIC_SILENT := "1"
 
-# Everything a merge needs: format, lints, the small test set, licences.
-ci: fmt-check lint test licences
+# The packages whose tests `ci` leaves to `test-slow`: the labs, the scene benches and the coupling crates.
+SLOW := "package(/^kn-lab-/) or package(kn-stress) or package(kn-forge) or package(/^kn-couple/)"
+
+# Everything a merge needs: format, lints, the quick test set, licences. 77 s warm (gate row W1).
+ci: fmt-check lint test-quick licences
 
 fmt-check:
     cargo fmt --all --check
@@ -12,8 +15,20 @@ fmt-check:
 lint:
     cargo clippy --workspace --all-targets -- -D warnings
 
+# Every test there is, in one go: 4,058 of them, about forty minutes warm.
 test:
     cargo nextest run --workspace --no-tests=pass
+
+# What `ci` runs: 2,293 tests in about a minute, measured 2026-12-25 on a four-core cloud machine. The two filters
+# are each other's complement, so every test is in exactly one of `test-quick` and `test-slow` and none is
+# forgotten. The two minutes is a warm cache: from cold, building the test binaries alone takes twenty minutes.
+test-quick:
+    cargo nextest run --workspace --no-tests=pass -E 'not ({{SLOW}})'
+
+# The 1,765 tests `ci` leaves out, to be run by hand before a push that touches them, and nightly: forty minutes,
+# of which the labs and the scene benches are 33 and the coupling crates 6.
+test-slow:
+    cargo nextest run --workspace --no-tests=pass -E '{{SLOW}}'
 
 # Licences only: offline and quick (advisories are checked by GitHub's dependency alerts).
 licences:
