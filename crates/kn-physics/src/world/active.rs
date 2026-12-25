@@ -49,6 +49,9 @@ pub(crate) struct Active {
     /// Edits that changed only a body's mass (`World::set_mass`): they move no bounds and no manifold, so the
     /// schedule and the link groups outlive them (a bucket poured every step).
     pub(crate) mass_edits: u64,
+    /// Edits that only added an external row to one tree, or took one from it (a standing foot's row on its ground): they
+    /// change neither what touches what nor which trees move together ([`World::touching`]).
+    pub(crate) row_edits: u64,
     /// Searches made on the schedule, and kept turns of a search over several steps, since the world was made.
     pub(crate) scheduled: u64,
 }
@@ -112,10 +115,33 @@ impl World {
         self.edits.saturating_sub(self.active.mass_edits)
     }
 
+    /// The edits that can change which bodies touch and which trees move together: [`World::structure`]'s but those of rows
+    /// on one tree alone. People who walk from one plate to the next set a foot on new ground at nearly every step of
+    /// the world, and each time the whole contact search and the link groups were made again (decisions §1381).
+    pub(crate) fn touching(&self) -> u64 {
+        self.structure().saturating_sub(self.active.row_edits)
+    }
+
+    /// Notes that external row `ri` was added, or is about to be taken away: an edit of [`World::touching`] too if it joins
+    /// two trees.
+    pub(super) fn note_row(&mut self, ri: usize) {
+        self.edits += 1;
+        if self.external_trees(ri).len() < 2 {
+            self.active.row_edits += 1;
+        }
+    }
+
+    /// The trees a loop over them all takes a task through, at least, for a task to go through some `links` links: a hundred
+    /// people are a hundred trees of fifteen, and as many crates are a hundred of one.
+    pub(super) fn trees_a_task(&self, links: usize) -> usize {
+        let each = self.awake_links / self.trees.len().max(1);
+        (links / each.max(1)).max(1)
+    }
+
     /// The step's contact search with a one-step span (module documentation).
     pub(super) fn detect_active(&mut self) {
         let dt = self.span();
-        let epoch = (self.structure(), self.moves);
+        let epoch = (self.touching(), self.moves);
         let stable = !self.active.full
             && self.active.valid
             && self.active.epoch == epoch

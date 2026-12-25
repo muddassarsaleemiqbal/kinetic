@@ -21,15 +21,17 @@ use kn_math::DVec3;
 
 use super::{Parent, Tree};
 
-/// The unit spatial impulses: a unit torque about x, y and z, then a unit force along x, y and z.
-fn units() -> [Sv; 6] {
+/// What `of` makes of the unit spatial impulses: a unit torque about x, y and z, then a unit force along x, y and z. Written out: an
+/// array's `map` carries each column to and fro through memory, a third of the whole pass.
+#[inline]
+fn columns(of: impl Fn(Sv) -> Sv) -> [Sv; 6] {
     [
-        Sv::new(DVec3::X, DVec3::ZERO),
-        Sv::new(DVec3::Y, DVec3::ZERO),
-        Sv::new(DVec3::Z, DVec3::ZERO),
-        Sv::new(DVec3::ZERO, DVec3::X),
-        Sv::new(DVec3::ZERO, DVec3::Y),
-        Sv::new(DVec3::ZERO, DVec3::Z),
+        of(Sv::new(DVec3::X, DVec3::ZERO)),
+        of(Sv::new(DVec3::Y, DVec3::ZERO)),
+        of(Sv::new(DVec3::Z, DVec3::ZERO)),
+        of(Sv::new(DVec3::ZERO, DVec3::X)),
+        of(Sv::new(DVec3::ZERO, DVec3::Y)),
+        of(Sv::new(DVec3::ZERO, DVec3::Z)),
     ]
 }
 
@@ -53,23 +55,23 @@ impl Tree {
             // `Q_t Xᵀ Ω_p X P_t + S_t D_t⁻¹ S_tᵀ` (none behind it to the world but its own), and the ball's recursion
             // runs from that frame's.
             let slide = link.slide.as_deref();
-            let columns = match (link.parent, slide) {
-                (Parent::Free, _) => units().map(|f| root.mul_motion(f)),
-                (Parent::World(_), None) => units().map(own),
-                (Parent::World(_), Some(sl)) => units().map(|f| {
+            let omega = match (link.parent, slide) {
+                (Parent::Free, _) => columns(|f| root.mul_motion(f)),
+                (Parent::World(_), None) => columns(own),
+                (Parent::World(_), Some(sl)) => columns(|f| {
                     let mid = sl.own(f - dy.u_mul(dy.d_solve(dy.s_onto(f))));
                     mid - dy.s_mul(dy.d_solve(dy.u_onto(mid))) + own(f)
                 }),
                 (Parent::Link(p), _) => {
                     let Some(parent) = self.links.get(p) else { continue };
-                    let (omega, d) = (&parent.dyn_.omega, dy.at - parent.dyn_.at);
-                    units().map(|f| {
+                    let (theirs, d) = (&parent.dyn_.omega, dy.at - parent.dyn_.at);
+                    columns(|f| {
                         let up = f - dy.u_mul(dy.d_solve(dy.s_onto(f)));
                         let (up, own_slide) = match slide {
                             Some(sl) => (sl.pass_in(up, DVec3::ZERO).0, Some(sl.own(up))),
                             None => (up, None),
                         };
-                        let back = product(omega, up.shift_force(d)).shift_motion(d);
+                        let back = product(theirs, up.shift_force(d)).shift_motion(d);
                         let back = match (slide, own_slide) {
                             (Some(sl), Some(o)) => sl.pass_out(back, DVec3::ZERO).0 + o,
                             _ => back,
@@ -79,7 +81,7 @@ impl Tree {
                 }
             };
             if let Some(l) = self.links.get_mut(i) {
-                l.dyn_.omega = columns;
+                l.dyn_.omega = omega;
             }
         }
     }

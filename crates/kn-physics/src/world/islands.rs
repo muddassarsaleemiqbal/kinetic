@@ -53,9 +53,15 @@ impl World {
                 sets.join(a, b);
             }
         }
-        for ei in 0..self.externals.len() {
-            if let [a, b] = *self.external_trees(ei).as_slice() {
+        if self.lone.roster.stands(self.structure()) {
+            for [a, b] in self.lone.roster.across() {
                 sets.join(a, b);
+            }
+        } else {
+            for ei in 0..self.externals.len() {
+                if let [a, b] = *self.external_trees(ei).as_slice() {
+                    sets.join(a, b);
+                }
             }
         }
         // Only a contact that pushed joins its bodies: a speculative point across a gap carries no impulse and

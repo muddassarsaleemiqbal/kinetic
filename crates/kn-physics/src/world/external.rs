@@ -84,7 +84,7 @@ impl World {
         let id = self.put_external(ExternalEntry::new(sides, kind));
         self.wake_external(id.0);
         self.lone.resident = false;
-        self.edits += 1;
+        self.note_row(id.0);
         Ok(id)
     }
 
@@ -325,9 +325,9 @@ impl World {
             return false;
         }
         self.wake_external(ri);
+        self.note_row(ri);
         self.free_external(ri);
         self.lone.resident = false;
-        self.edits += 1;
         true
     }
 

@@ -35057,6 +35057,32 @@ machines, the pile, the collapse's neighbours, the ground, the weather, the town
 **Not done.** The other small parts: the forces held through the free motion, what is put down after a substep, the sleep
 update, the search's lists; and the balance itself, which reads the centre of mass eight times a step.
 
+## §1381 The small parts of a step are shared out too, and a foot on new ground no longer has everything looked for afresh (2026-12-25, speed, the people's scenes)
+
+**Shares go by links, not by trees.** A loop over all trees hands each thread at least so many trees, 64 to 256 of them, which was
+chosen for crates and stones: one link each. A hundred people are a hundred trees of fifteen links, so such loops ran on one thread.
+A share is so many links now, turned into trees by how many links the world's trees have (`World::trees_a_task`,
+`Scene::trees_a_task`): the forces held through the free motion, the free motion's own start and end, the sleep update.
+
+**A walker's foot changed the world's structure.** Each foot set down on a plate adds an external row and each lifted one takes one
+away, and either was an edit after which the whole contact search and the groups of trees that move together were made anew. With
+a hundred walkers that was nearly every step. A row on one tree alone changes neither what touches what nor which trees move together,
+so those two now go by the edits without such rows (`World::touching`); all else goes by all edits as before.
+
+**What was gone through more than once.** The sleep update read every tree's links in three loops, its second and third after the
+first had pushed them out of the cache: one loop now, which reads whether a tree has strayed before it starts its window again.
+The trees tied by rows are told by the roster (§1374) and not asked row by row. Links that ride on others are not looked for in a
+world without any, nor cuts in one without loops. What a substep leaves (rows' and contact points' impulses) is put down by all
+threads, each its share of the rows and points; where a row takes its limit from another's answer, they are put down in turn.
+
+**The response's columns** (`omega.rs`) are written out, for the compiler carried each through memory in an array's `map`: a third
+of that pass.
+
+**What it does**, medians of five to seven rounds in turn on one cloud machine with four cores, after 60 frames, 16 frames, against main
+9beca8d6: P1 2 to 7 % less, P2 up to 4 %, P3 4 %, P5 3 %; the town, the pile of wrecks and the engines stay within the machine's own
+noise. That is less than the timeline promised (the small parts were eight of 31 ms): a part shared by four still waits for its
+slowest, and the threads' own waking is not free. **The same results** to the bit in 36 scenes.
+
 ## 1455. The biased pass's sweeps get their own cap, left at the relaxing pass's 32 (`kn_constraint::Settings::bias_sweeps`; `lone/stages.rs`; scene G) (2026-12-25)
 
 **Context.** Four of every five solver sweeps a step belong to the BIASED pass: 10,296 a step against the relaxing

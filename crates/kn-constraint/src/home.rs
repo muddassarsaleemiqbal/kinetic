@@ -18,6 +18,14 @@ pub(crate) fn islands_a_task<T>(rows: &[Vec<T>]) -> usize {
     if rows.iter().map(Vec::len).sum::<usize>() > ROWS { 1 } else { rows.len().max(1) }
 }
 
+impl crate::Scene<'_> {
+    /// The trees a loop over them all takes a task through, at least, for a task to go through some `links` links: a hundred people
+    /// are a hundred trees of fifteen, each link a kilobyte apart from the next, and as many crates a hundred of one.
+    pub(crate) fn trees_a_task(&self, links: usize) -> usize {
+        (links / (self.joints.len() / self.trees.len().max(1) + 1)).max(1)
+    }
+}
+
 /// A piece waiting for a thread, then what came of it.
 enum Piece<T, R> {
     Waits(T),

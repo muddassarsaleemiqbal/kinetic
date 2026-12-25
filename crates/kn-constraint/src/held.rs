@@ -73,8 +73,8 @@ use crate::Scene;
 use crate::rows::Side;
 use crate::view::View;
 
-/// Trees and joints a task goes through, at least.
-const TREES: usize = 128;
+/// Links and joints a task goes through, at least.
+const LINKS: usize = 128;
 const ENTRIES: usize = 512;
 
 mod cut;
@@ -87,7 +87,8 @@ impl Scene<'_> {
     /// Gives each tree that holds forces ([`Scene::holds`]) the loop joints' last linear impulses on its links, as
     /// forces held through this substep's free motion of `h`.
     pub(crate) fn hold_forces(&mut self, h: f64) {
-        self.trees.par_iter_mut().with_min_len(TREES).for_each(|t| t.held.clear());
+        let grain = self.trees_a_task(LINKS);
+        self.trees.par_iter_mut().with_min_len(grain).for_each(|t| t.held.clear());
         // (body, point in its frame, force, joint)
         let mut held = Vec::new();
         for &joint in &self.lone.roster.loops {
@@ -119,10 +120,10 @@ impl Scene<'_> {
         }
         // A composite link's riders' applied forces, each at its own centre of mass with its moment (`Rider::torque`
         // in `kn-articulation`).
-        let general = &self.lone.is_general;
-        self.trees.par_iter_mut().enumerate().with_min_len(TREES).for_each(|(ti, t)| {
+        let (general, ridden) = (&self.lone.is_general, !self.lone.roster.unridden);
+        self.trees.par_iter_mut().enumerate().with_min_len(grain).for_each(|(ti, t)| {
             let Tree { links, held, .. } = t;
-            let links = if t.asleep || general.get(ti) != Some(&true) { &[][..] } else { links.as_slice() };
+            let links = if ridden && !t.asleep && general.get(ti) == Some(&true) { links.as_slice() } else { &[][..] };
             for (link, l) in links.iter().enumerate() {
                 for r in l.riders.iter().filter(|r| r.force != DVec3::ZERO || r.torque != DVec3::ZERO) {
                     held.push(Held {

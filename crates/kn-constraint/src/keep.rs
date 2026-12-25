@@ -5,8 +5,9 @@
 //! went through them all three times at a substep's end took longer over it than four did over a pass of the solver (decisions
 //! §1373). What the world keeps of them, a few numbers each, is put down after, in their order.
 
-use kn_articulation::ExternalKind;
+use kn_articulation::{ExternalEntry, ExternalKind};
 use kn_body::Sv;
+use kn_contact::ContactPoint;
 use rayon::prelude::*;
 
 use crate::Scene;
@@ -23,19 +24,18 @@ use kn_articulation::JointPlace;
 #[derive(Debug, Default)]
 pub(crate) struct Kept {
     looped: bool,
-    rows: Vec<KeptRow>,
+    /// Whether one of its external rows goes by a Coulomb law on another.
+    coulomb: bool,
+    /// Its external rows', each by its entry.
+    externals: Vec<(usize, KeptExternal)>,
+    /// Its contact rows' impulses, each by its point: which of the point's rows, and the impulse.
+    contacts: Vec<(usize, (usize, f64))>,
+    /// Its other rows, by their places.
+    others: Vec<usize>,
 }
 
-/// What is kept of a row.
-#[derive(Clone, Copy, Debug)]
-enum KeptRow {
-    /// A contact's impulse: its point, which of its rows, and the impulse.
-    Contact(usize, usize, f64),
-    /// An external row's.
-    External(usize, KeptExternal),
-    /// Any other row, by its place among its island's.
-    Row(usize),
-}
+/// Rows whose keepings are worth sharing out.
+const ROWS: usize = 1_000;
 
 /// What is kept of an external row ([`Scene::store_external`]).
 #[derive(Clone, Copy, Debug)]
@@ -51,15 +51,20 @@ struct KeptExternal {
 /// What is kept of an island's rows over a substep `h`, their external ones `moved` so far as it says, row by row.
 pub(crate) fn kept_of(view: &impl View, island: &[Row], moved: &[Option<f64>], h: f64) -> Kept {
     let looped = island.iter().any(|r| matches!(r.owner, Owner::Loop { .. } | Owner::Loose { .. }));
-    let keep = |(k, row): (usize, &Row)| match row.owner {
-        Owner::Contact { point, axis } => Some(KeptRow::Contact(point, axis, row.lambda)),
-        Owner::External(ei) => {
-            let e = kept_external(view, ei, row, h, looped)?;
-            Some(KeptRow::External(ei, KeptExternal { moved: moved.get(k).copied().flatten(), ..e }))
+    let coulomb = island.iter().any(|r| matches!(r.kind, Kind::External { coulomb: Some(_), .. }));
+    let mut kept = Kept { looped, coulomb, ..Kept::default() };
+    for (k, row) in island.iter().enumerate() {
+        match row.owner {
+            Owner::Contact { point, axis } => kept.contacts.push((point, (axis, row.lambda))),
+            Owner::External(ei) => {
+                if let Some(e) = kept_external(view, ei, row, h, looped) {
+                    kept.externals.push((ei, KeptExternal { moved: moved.get(k).copied().flatten(), ..e }));
+                }
+            }
+            _ => kept.others.push(k),
         }
-        _ => Some(KeptRow::Row(k)),
-    };
-    Kept { looped, rows: island.iter().enumerate().filter_map(keep).collect() }
+    }
+    kept
 }
 
 /// What is kept of external row `row`, entry `ei`'s: its impulse, and its rate, `J v` at the velocities kept.
@@ -85,32 +90,24 @@ impl Scene<'_> {
         self.put_down(rows, kept, h);
     }
 
-    /// Puts down what was `kept` of each island's `rows`, in their order.
+    /// Puts down what was `kept` of each island's `rows`, in their order: what a contact point or an external row takes, side by side,
+    /// each thread a share of the points and of the rows, whose places in memory are what it waits for. A row under a Coulomb law
+    /// reads what another keeps, and takes its turn.
     pub(crate) fn put_down(&mut self, rows: &[Vec<Row>], kept: Vec<Kept>, h: f64) {
-        for (island, kept) in rows.iter().zip(kept) {
-            for k in kept.rows {
-                match k {
-                    KeptRow::Contact(point, axis, lambda) => self.store_contact(point, axis, lambda),
-                    KeptRow::External(ei, e) => self.store_external(ei, &e, h),
-                    KeptRow::Row(k) => {
-                        if let Some(row) = island.get(k) {
-                            self.store_impulse(row, h, kept.looped);
-                        }
-                    }
-                }
+        let turns = kept.iter().any(|k| k.coulomb);
+        if turns {
+            for (ei, e) in kept.iter().flat_map(|k| &k.externals) {
+                self.store_external(*ei, e, h);
             }
+        } else {
+            share_out(self.externals, &kept, |k| &k.externals, |e, kept| put_external(e, kept, h, None));
         }
-    }
-
-    /// Keeps the impulse `lambda` of a contact point's normal (`axis` 0) or of its friction.
-    fn store_contact(&mut self, point: usize, axis: usize, lambda: f64) {
-        let Some(p) = self.contacts.points_mut().get_mut(point) else { return };
-        if axis == 0 {
-            let kept = persisted(lambda * p.lambda_n, lambda * lambda);
-            p.blow = if lambda == 0.0 { 0.0 } else { 1.0 - kept };
-            p.lambda_n = lambda;
-        } else if let Some(t) = p.lambda_t.get_mut(axis - 1) {
-            *t = lambda;
+        let points = self.contacts.points_mut();
+        share_out(points, &kept, |k| &k.contacts, |p, &(axis, lambda)| store_contact(p, axis, lambda));
+        for (island, kept) in rows.iter().zip(kept) {
+            for row in kept.others.iter().filter_map(|&k| island.get(k)) {
+                self.store_impulse(row, h, kept.looped);
+            }
         }
     }
 
@@ -205,23 +202,63 @@ impl Scene<'_> {
                 .map_or(0.0, |n| if n.lambda_step > 0.0 { n.lambda * h / n.lambda_step } else { 0.0 });
             h * c.cohesion + c.mu * kn_math::det::max(push, 0.0)
         });
-        let Some(e) = self.externals.get_mut(ei) else { return };
-        let lambda = kept.lambda;
-        (e.let_go, e.stiff, e.rate) = (kept.let_go, kept.stiff, kept.rate);
-        e.moved = kept.moved.unwrap_or(e.moved);
-        e.lambda = lambda;
-        e.lambda_step = h;
-        e.load = if h > 0.0 { lambda / h } else { 0.0 };
-        // At its cap, to the rounding of the impulses: the cap it was solved with, before the next substep's kind
-        // may move it (a cutter's bank deepening as it cuts).
-        let most = match e.kind {
-            ExternalKind::Bounded { slope: 0.0, .. } if coulomb.is_some() => coulomb.unwrap_or(0.0),
-            ExternalKind::Bounded { cap, slope: 0.0, .. } => h * cap,
-            ExternalKind::Resist { cap, .. } => h * cap,
-            _ => 0.0,
-        };
-        e.saturated = most > 0.0 && lambda.abs() >= most * (1.0 - 1e-9);
+        if let Some(e) = self.externals.get_mut(ei) {
+            put_external(e, kept, h, coulomb);
+        }
     }
+}
+
+/// Keeps an external row's impulse, its force and its rate, its cap by a `coulomb` law if it has one.
+fn put_external(e: &mut ExternalEntry, kept: &KeptExternal, h: f64, coulomb: Option<f64>) {
+    let lambda = kept.lambda;
+    (e.let_go, e.stiff, e.rate) = (kept.let_go, kept.stiff, kept.rate);
+    e.moved = kept.moved.unwrap_or(e.moved);
+    e.lambda = lambda;
+    e.lambda_step = h;
+    e.load = if h > 0.0 { lambda / h } else { 0.0 };
+    // At its cap, to the rounding of the impulses: the cap it was solved with, before the next substep's kind
+    // may move it (a cutter's bank deepening as it cuts).
+    let most = match e.kind {
+        ExternalKind::Bounded { slope: 0.0, .. } if coulomb.is_some() => coulomb.unwrap_or(0.0),
+        ExternalKind::Bounded { cap, slope: 0.0, .. } => h * cap,
+        ExternalKind::Resist { cap, .. } => h * cap,
+        _ => 0.0,
+    };
+    e.saturated = most > 0.0 && lambda.abs() >= most * (1.0 - 1e-9);
+}
+
+/// Keeps the impulse `lambda` of a contact point's normal (`axis` 0) or of its friction.
+fn store_contact(p: &mut ContactPoint, axis: usize, lambda: f64) {
+    if axis == 0 {
+        let kept = persisted(lambda * p.lambda_n, lambda * lambda);
+        p.blow = if lambda == 0.0 { 0.0 } else { 1.0 - kept };
+        p.lambda_n = lambda;
+    } else if let Some(t) = p.lambda_t.get_mut(axis - 1) {
+        *t = lambda;
+    }
+}
+
+/// Puts what is `kept` for each of `items` by its place there, as `of` lists it, in that order, each thread a share of the items.
+fn share_out<'k, T: Send, K: Sync + 'k>(
+    items: &mut [T],
+    kept: &'k [Kept],
+    of: impl Fn(&'k Kept) -> &'k [(usize, K)] + Sync,
+    put: impl Fn(&mut T, &K) + Sync,
+) {
+    let count: usize = kept.iter().map(|k| of(k).len()).sum();
+    if count == 0 {
+        return;
+    }
+    let tasks = if count > ROWS { rayon::current_num_threads() } else { 1 };
+    let share = items.len().div_ceil(tasks).max(1);
+    items.par_chunks_mut(share).enumerate().for_each(|(c, items)| {
+        let first = c * share;
+        for (at, kept) in kept.iter().flat_map(&of) {
+            if let Some(item) = at.checked_sub(first).and_then(|at| items.get_mut(at)) {
+                put(item, kept);
+            }
+        }
+    });
 }
 
 impl Part<'_> {

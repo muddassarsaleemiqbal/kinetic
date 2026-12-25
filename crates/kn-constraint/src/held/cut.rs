@@ -114,6 +114,9 @@ impl Scene<'_> {
     /// Cuts the forces held on the trees loop joints hold to what is needed of them, where they would part a loop's anchors
     /// or a joint and its stop over a free motion of `h` (module documentation).
     pub(super) fn cut_held(&mut self, h: f64) {
+        if self.lone.roster.loops.is_empty() {
+            return;
+        }
         let looped = |j: usize| self.joints.get(j).is_some_and(|j| j.place == JointPlace::Loop);
         let on: Vec<usize> = (self.trees.iter().enumerate())
             .filter(|(_, t)| t.held.iter().any(|k| k.joint.is_some_and(looped)))

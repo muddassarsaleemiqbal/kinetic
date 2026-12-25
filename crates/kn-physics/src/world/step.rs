@@ -101,6 +101,7 @@ impl World {
         phase("roster", || {
             let structure = self.structure();
             self.lone.roster.keep_or_call(structure, &self.joints, &self.externals, &self.bodies);
+            self.lone.roster.unridden = !self.has_riders;
         });
         // A world with nothing awake and nothing changed through its interface since its last step moves nothing in
         // this one: a sleeper wakes only when an awake body touches it, and every input from outside (a force, a
@@ -318,7 +319,8 @@ impl World {
 
     /// The fastest anything awake turns that a row reads the angle of.
     pub(super) fn fastest_turn(&self) -> f64 {
-        let awake = || self.trees.par_iter().with_min_len(TREE_CHUNK).filter(|t| !t.asleep && !t.links.is_empty());
+        let grain = self.trees_a_task(TREE_CHUNK);
+        let awake = || self.trees.par_iter().with_min_len(grain).filter(|t| !t.asleep && !t.links.is_empty());
         let rate = |t: &kn_articulation::Tree| {
             t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max)
         };
@@ -455,7 +457,7 @@ impl World {
         let plain = self
             .trees
             .par_iter()
-            .with_min_len(TREE_CHUNK)
+            .with_min_len(self.trees_a_task(TREE_CHUNK))
             .filter(|t| !t.asleep && !t.links.is_empty())
             .map(|t| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max))
             .reduce(|| 0.0, kn_math::det::max);
@@ -479,7 +481,7 @@ impl World {
         self.trees
             .par_iter()
             .enumerate()
-            .with_min_len(TREE_CHUNK)
+            .with_min_len(self.trees_a_task(TREE_CHUNK))
             .filter(|(_, t)| !t.asleep && !t.links.is_empty())
             .filter(|(_, t)| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).any(|w| w > limit))
             .map(|(i, _)| i)

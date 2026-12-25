@@ -31,10 +31,22 @@ use kn_body::profile::phase;
 pub(super) const SLEEP_TIME: f64 = 0.5;
 /// An awake body touching a sleeping one faster than this at their contact (m/s) wakes it.
 const WAKE_SPEED: f64 = 0.1;
+/// Links a task goes through at least, where a pass reads or moves on every link of a tree.
+const LINKS_A_TASK: usize = 256;
 /// Trees and pairs a task takes at least: a pass over every tree reads or sets a few flags, and a task of fewer trees
 /// cost more to hand over than to run (spike `achain`).
 const TREES_A_TASK: usize = 256;
 const PAIRS_A_TASK: usize = 256;
+
+/// What the sleep update reads of a tree before anything of it changes.
+struct Seen {
+    /// Whether it moves, `None` for a tree that sleeps or has no links.
+    fast: Option<bool>,
+    /// Whether it has a still time to put back, or nothing in it to keep it awake.
+    stale: bool,
+    /// Whether it reads still and yet has gone past the sleep range since its window started: moving, if it is driven.
+    strays: bool,
+}
 
 impl World {
     /// Each tree's link group: trees joined by couplings, ropes and loop joints alone.
@@ -68,43 +80,43 @@ impl World {
         // Each awake tree's fastest point: moving, or still enough to count towards sleep, and whether the
         // island-less pass below would change it (a still time to reset, or no links and awake). A packed tree's were
         // found as the step's end wrote it (`lone_finish`), and nothing has touched it since; the others' are here.
+        // Then each awake tree that has gone past its range since its window started starts it again, after its
+        // stillness was read against the old one. All in one go through the trees, whose links it reads three times.
         let pre = core::mem::take(&mut self.lone.speeds);
-        let index = &self.lone.index;
-        let (fast, stale): (Vec<Option<bool>>, Vec<bool>) = self
+        let (index, grain) = (&self.lone.index, self.trees_a_task(LINKS_A_TASK));
+        let seen: Vec<Seen> = self
             .trees
-            .par_iter()
+            .par_iter_mut()
             .enumerate()
-            .with_min_len(TREES_A_TASK)
-            .map(|(ti, t)| match (index.get(ti), pre.get(ti)) {
-                (Some(&i), Some(&known)) if i != kn_constraint::STILL => known,
-                _ => speed(t),
+            .with_min_len(grain)
+            .map(|(ti, t)| {
+                let (fast, stale) = match (index.get(ti), pre.get(ti)) {
+                    (Some(&i), Some(&known)) if i != kn_constraint::STILL => known,
+                    _ => speed(t),
+                };
+                let strays = fast == Some(false) && !kn_articulation::in_strict_range(t);
+                if !t.asleep {
+                    kn_articulation::renew(t, kn_units::Seconds::new(dt));
+                }
+                Seen { fast, stale, strays }
             })
-            .unzip();
+            .collect();
         self.lone.speeds = pre;
         // A driven tree is still only if its points stayed within the sleep range over its window, read against the
         // old one as its speed was: a drive can move it slower than the sleep speed for longer than the sleep time.
-        let mut fast = fast;
+        let mut fast: Vec<Option<bool>> = seen.iter().map(|s| s.fast).collect();
         // So can a row that holds a rate: a jack's, a winch's.
         let drives = kn_articulation::drives(self.lone.roster.driven.iter().filter_map(|&ji| self.joints.get(ji)));
         let rows: Vec<usize> = self.lone.roster.rated.iter().flat_map(|&ei| self.external_trees(ei)).collect();
         for tree in drives.keys().map(|&(tree, _)| tree).chain(rows) {
-            if let (Some(f @ Some(false)), Some(t)) = (fast.get_mut(tree), self.trees.get(tree))
-                && !kn_articulation::in_strict_range(t)
-            {
+            if let (Some(f @ Some(false)), Some(true)) = (fast.get_mut(tree), seen.get(tree).map(|s| s.strays)) {
                 *f = Some(true);
             }
         }
-        // Each awake tree that has gone past its range since its window started starts it again here, after its
-        // stillness was read against the old one.
-        self.trees.par_iter_mut().with_min_len(TREES_A_TASK).for_each(|t| {
-            if !t.asleep {
-                kn_articulation::renew(t, kn_units::Seconds::new(dt));
-            }
-        });
         // Every awake tree moving: none falls asleep (a settling pile's first steps). A tree of no links has nothing
         // moving it and sleeps.
         if fast.iter().flatten().all(|&f| f) {
-            if stale.iter().any(|&s| s) {
+            if seen.iter().any(|s| s.stale) {
                 self.trees.par_iter_mut().with_min_len(TREES_A_TASK).for_each(|t| {
                     if t.links.is_empty() {
                         sleep(t);
@@ -133,7 +145,7 @@ impl World {
         // A link group with a blocking tree blocks whole: its trees move together. The groups change only with an
         // edit of the structure (a joint, a coupling, a rope, a split): kept until the next.
         let groups = match self.active.groups.take() {
-            Some((at, groups)) if at == self.structure() => groups,
+            Some((at, groups)) if at == self.touching() => groups,
             _ => self.link_groups(),
         };
         let mut group_blocks = vec![false; n];
@@ -209,7 +221,7 @@ impl World {
             self.still_rows();
         }
         self.trees_counted = n;
-        self.active.groups = Some((self.structure(), groups));
+        self.active.groups = Some((self.touching(), groups));
     }
 
     /// Every external row whose trees are all asleep reads no rate: its sides no longer move (`kn_articulation::sleep`

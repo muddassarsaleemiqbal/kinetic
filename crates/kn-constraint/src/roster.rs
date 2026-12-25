@@ -47,6 +47,9 @@ pub struct Roster {
     /// Whether an external row says of itself what the world must know before the substep is over: one along a line, whose way it
     /// keeps, or a tread's, which slides with its partner's.
     pub(crate) told: bool,
+    /// Whether the world knows that no body rides on another's link (`composite.rs` in `kn-articulation`): none then has forces of
+    /// its own to hold.
+    pub unridden: bool,
 }
 
 /// Whether a row of `kind` keeps its sides moving at a rate.
@@ -122,6 +125,17 @@ impl Roster {
         self.told |= e.line.is_some() || matches!(e.kind, ExternalKind::Series { .. });
     }
 
+    /// The external rows on two trees, each its trees: what they join moves together.
+    pub fn across(&self) -> impl Iterator<Item = [usize; 2]> {
+        self.sides.iter().filter_map(|sides| {
+            let mut trees = sides.iter().filter(|&&t| t != NO_TREE).map(|&t| usize::try_from(t).unwrap_or(usize::MAX));
+            match (trees.next(), trees.next(), trees.next()) {
+                (Some(a), Some(b), None) => Some([a, b]),
+                _ => None,
+            }
+        })
+    }
+
     /// Looks through `joints` and `externals`, which stand on `bodies`.
     pub fn call(&mut self, joints: &[JointEntry], externals: &[ExternalEntry], bodies: &[BodyEntry]) {
         let of_joints = |(c, chunk): (usize, &[JointEntry])| {
@@ -162,6 +176,12 @@ impl Roster {
             self.call(joints, externals, bodies);
             self.at = Some(structure);
         }
+    }
+
+    /// Whether it stands for the step under way in a world of this `structure`.
+    #[must_use]
+    pub fn stands(&self, structure: u64) -> bool {
+        self.called && self.at == Some(structure)
     }
 
     /// Whether looking through them all again finds the same.

@@ -422,7 +422,8 @@ impl Scene<'_> {
         let all_kept = core::sync::atomic::AtomicBool::new(true);
         let stopped = core::sync::atomic::AtomicU64::new(0);
         speeds.resize(self.trees.len(), (None, false));
-        self.trees.par_iter_mut().zip(speeds.par_iter_mut()).enumerate().with_min_len(BODY_CHUNK).for_each(
+        let grain = self.trees_a_task(BODY_CHUNK);
+        self.trees.par_iter_mut().zip(speeds.par_iter_mut()).enumerate().with_min_len(grain).for_each(
             |(ti, (t, speed_out))| {
                 if t.asleep {
                     *speed_out = (None, false);

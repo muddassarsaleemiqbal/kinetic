@@ -37,7 +37,7 @@ impl World {
         if !self.rope_nodes.made.is_empty() {
             pairs.retain(|&(a, b)| !self.rope_nodes.has(a) && !self.rope_nodes.has(b));
         }
-        let structure = self.structure();
+        let structure = self.touching();
         let refresh_welded =
             self.active.welded.as_ref().is_none_or(|(s, v)| *s != structure || v.len() != self.bodies.len());
         if refresh_welded {
