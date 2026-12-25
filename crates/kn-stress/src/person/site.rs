@@ -19,9 +19,8 @@ use kn_person::body::Segment;
 use kn_person::crowd::{AgentId, Crowd, LodPolicy, Transition};
 use kn_person::physio::thermal::{Surroundings, Wet};
 use kn_person::{PersonId, PersonWorld};
-use kn_physics::{BodyDesc, Material, Pose, Shape, World};
+use kn_physics::{BodyDesc, Material, Pose, Shape, World, through};
 use kn_units::Kelvin;
-use rayon::prelude::*;
 
 use self::heated::Heated;
 use super::athletes::Athletes;
@@ -345,11 +344,11 @@ impl Party {
         }
         // Everyone looks at the world side by side, then each sets their own drives, in order: the same as one after another,
         // since no one's drives are anything another looks at (decisions §1369, §1380).
-        let orders: Vec<Orders> = self.walkers.par_iter_mut().with_min_len(ASIDE).map(|(w, _)| w.look(world)).collect();
+        let orders: Vec<Orders> = through(&mut self.walkers, (ASIDE, &[]), |_, (w, _)| w.look(world));
         for ((w, _), orders) in self.walkers.iter_mut().zip(orders) {
             w.act(world, orders);
         }
-        let looks: Vec<Look> = self.riders.par_iter_mut().with_min_len(ASIDE).map(|(r, _)| r.look(world)).collect();
+        let looks: Vec<Look> = through(&mut self.riders, (ASIDE, &[]), |_, (r, _)| r.look(world));
         for ((r, _), look) in self.riders.iter_mut().zip(looks) {
             r.act(world, look);
         }

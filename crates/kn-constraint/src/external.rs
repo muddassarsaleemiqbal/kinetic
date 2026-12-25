@@ -55,6 +55,7 @@ mod spring;
 use crate::Scene;
 use crate::block::Terms;
 use crate::held::shoves;
+use crate::home::through;
 use crate::lone::STILL;
 use crate::part::Part;
 use crate::rows::{Kind, NO_FAST, Owner, Row, Side};
@@ -62,7 +63,6 @@ use crate::solve::MAX_PUSH;
 use crate::view::View;
 use kn_articulation::{ExternalKind, ExternalSide, JointPlace, JointPos, Parent};
 use kn_body::Pose;
-use rayon::prelude::*;
 pub(crate) use spring::{STIFF, is_past, is_stiff};
 use spring::{averaged, damped_at, moved_on, ringing, spring_force, steady};
 
@@ -278,11 +278,11 @@ impl Scene<'_> {
                         },
                     })
         };
-        let hold = |(ei, e): (usize, &mut kn_articulation::ExternalEntry)| {
+        let hold = |ei: usize, e: &mut kn_articulation::ExternalEntry| {
             e.carried = carries(e);
             may_hold(e).then_some(ei)
         };
-        self.externals.par_iter_mut().enumerate().with_min_len(ENTRIES).filter_map(hold).collect()
+        through(self.externals, (ENTRIES, &[]), hold).into_iter().flatten().collect()
     }
 
     /// Which trees do not hang from the world by a joint alone: they are free, or a contact, a rope or an external row bears on

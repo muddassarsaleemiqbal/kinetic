@@ -33,7 +33,7 @@ pub use kn_articulation::{
     Mounting, Snubber,
 };
 pub use kn_body::{Assembly, Film, MassProperties, Material, Pose, friction, profile};
-pub use kn_constraint::Settings;
+pub use kn_constraint::{Settings, through};
 pub use kn_contact::probe::Face;
 pub use kn_geom::{Part, Parts, Shape, Skin};
 pub use kn_rope::{Anchor, Drum, Grip, Place as RopePlace, Sense, Sheave, Spool as RopeSpool, TwoBlock};

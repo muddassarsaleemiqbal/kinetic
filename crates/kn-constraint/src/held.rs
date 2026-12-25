@@ -63,13 +63,12 @@
 //! a contact's hold still carried, a welded box sticking on a 20° slope, is held by its friction cancelling the free
 //! motion's drift in its biased pass instead, as the packed solver's does (`solve.rs`, `drift.rs`).
 
-use rayon::prelude::*;
-
 use kn_articulation::{Held, HeldRow, JointEntry, JointPlace, Tree};
 use kn_body::Place;
 use kn_math::DVec3;
 
 use crate::Scene;
+use crate::home::through;
 use crate::rows::Side;
 use crate::view::View;
 
@@ -88,7 +87,7 @@ impl Scene<'_> {
     /// forces held through this substep's free motion of `h`.
     pub(crate) fn hold_forces(&mut self, h: f64) {
         let grain = self.trees_a_task(LINKS);
-        self.trees.par_iter_mut().with_min_len(grain).for_each(|t| t.held.clear());
+        let _ = through(self.trees, (grain, &self.lone.general_trees), |_, t| t.held.clear());
         // (body, point in its frame, force, joint)
         let mut held = Vec::new();
         for &joint in &self.lone.roster.loops {
@@ -121,7 +120,7 @@ impl Scene<'_> {
         // A composite link's riders' applied forces, each at its own centre of mass with its moment (`Rider::torque`
         // in `kn-articulation`).
         let (general, ridden) = (&self.lone.is_general, !self.lone.roster.unridden);
-        self.trees.par_iter_mut().enumerate().with_min_len(grain).for_each(|(ti, t)| {
+        let _ = through(self.trees, (grain, &self.lone.general_trees), |ti, t| {
             let Tree { links, held, .. } = t;
             let links = if ridden && !t.asleep && general.get(ti) == Some(&true) { links.as_slice() } else { &[][..] };
             for (link, l) in links.iter().enumerate() {
@@ -151,7 +150,7 @@ impl Scene<'_> {
         if h <= 0.0 {
             return;
         }
-        let stop = |(joint, j): (usize, &mut JointEntry)| {
+        let stop = |joint: usize, j: &mut JointEntry| {
             let JointPlace::Tree { tree, link } = j.place else { return None };
             j.held = [Self::held_stop(j, 3, h), Self::held_stop(j, 4, h)];
             let [lower, upper] = j.held;
@@ -165,7 +164,7 @@ impl Scene<'_> {
             let stop = (lower == 0.0 || upper == 0.0) && !j.persist;
             Some((tree, link, DVec3::new(push, 0.0, 0.0), Some(joint), stop, None))
         };
-        let mut held: Vec<_> = self.joints.par_iter_mut().enumerate().with_min_len(ENTRIES).filter_map(stop).collect();
+        let mut held: Vec<_> = through(self.joints, (ENTRIES, &[]), stop).into_iter().flatten().collect();
         let mut shoves = Vec::new();
         for (ci, c) in self.couplings.iter().enumerate() {
             let place = |joint: usize| self.joints.get(joint).and_then(crate::rows::moving);

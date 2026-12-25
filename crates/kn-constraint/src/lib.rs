@@ -34,7 +34,7 @@ mod view;
 pub use block::Block;
 pub use dense::solve_symmetric;
 pub use held::persisted;
-pub use home::at_home;
+pub use home::{at_home, runs, split, through};
 pub use lone::{FastSet, Lone, STILL};
 pub use roster::Roster;
 pub use rows::{Owner, Row};

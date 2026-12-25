@@ -35100,6 +35100,27 @@ of that pass.
 noise. That is less than the timeline promised (the small parts were eight of 31 ms): a part shared by four still waits for its
 slowest, and the threads' own waking is not free. **The same results** to the bit in 36 scenes.
 
+## §1383 Every loop over trees gives a tree to the same thread (2026-12-25, speed, the people's scenes)
+
+`at_home` (§1378) keeps a piece with its thread as long as the pieces of two loops stand for the same things. The passes of a
+substep did, the smaller loops did not: a hundred people among the site's three hundred trees fell into other runs in the loop that
+holds external forces, in the one that puts down what a substep leaves, in the joints' loads and in the sleep update, and each such
+loop fetched the people's links from another core's cache.
+
+**`home::runs`** cuts a loop over all trees where an even share of the trees with joints ends, if there are enough of those, so a
+loop over all of them and a loop over the heavy ones break at the same trees; `through` and `split` do such a loop. The impulses that
+a substep's rows leave go to their joints in those runs too, each row told by the run its joint falls in. The rows of a joint's stops
+that push nothing and pushed nothing before are not put down at all: that was most of a standing person's rows. The joints' loads are
+shared by 64 of them where it was 256, which left a hundred people's joints to eight runs.
+
+**What it does**, medians of three rounds in turn on one cloud machine with four cores, after 60 frames, 16 frames, against 4fe33fe5:
+P3 8 % less, P5 6 %, P1 between 7 % more and 8 % less in two sets (its own noise tonight), P2, the town and the machine yard level.
+It is more with the muscles in the tree's own equations (§1370), where these loops are a larger share of a step. **The same results**
+to the bit in 36 scenes.
+
+**A trap, for whoever measures threads:** glibc's allocator made the passes 35 % slower on several threads through its locks. The
+shipped binary uses mimalloc (§1375); an example or test does not, unless it says so.
+
 ## 1455. The biased pass's sweeps get their own cap, left at the relaxing pass's 32 (`kn_constraint::Settings::bias_sweeps`; `lone/stages.rs`; scene G) (2026-12-25)
 
 **Context.** Four of every five solver sweeps a step belong to the BIASED pass: 10,296 a step against the relaxing

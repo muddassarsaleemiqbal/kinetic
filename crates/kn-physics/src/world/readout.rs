@@ -6,11 +6,11 @@
 //! Both are the solver's own forces: nothing is differentiated, so a teleport cannot show up as a load.
 
 use kn_math::DVec3;
-use rayon::prelude::*;
 
 use super::World;
 use kn_articulation::{JointEntry, JointKind, JointPlace, Tree};
 use kn_body::Pose;
+use kn_constraint::{at_home, through};
 use kn_structure::JointLoad;
 
 impl World {
@@ -56,13 +56,13 @@ impl World {
     /// Every joint's and coupling's load from the last substep.
     pub(crate) fn read_loads(&mut self, h: f64) {
         // Every awake tree that is not a lone body (which has no joint to load), each on its own: side by side.
-        general_awake(&mut self.trees, &self.lone.general_trees).into_par_iter().for_each(|t| t.transmitted_forces(h));
+        at_home(general_awake(&mut self.trees, &self.lone.general_trees), |t| t.transmitted_forces(h));
         for t in self.trees.iter_mut().filter(|t| t.rigid && !t.asleep && t.is_fixed_world()) {
             t.transmitted_forces(h);
         }
         // Each joint's load reads the trees and bodies alone, so update in place side by side with zero allocation.
         let (trees, bodies, statics, joints) = (&self.trees, &self.bodies, &self.statics, &mut self.joints);
-        joints.par_iter_mut().with_min_len(JOINTS_A_TASK).for_each(|j| match j.place {
+        let _ = through(joints, (JOINTS_A_TASK, &[]), |_, j| match j.place {
             JointPlace::Tree { tree, link } => {
                 if let Some(t) = trees.get(tree).filter(|t| !t.asleep) {
                     j.load = tree_joint_load(t, link, h);
@@ -138,7 +138,7 @@ pub(super) fn general_awake<'t>(trees: &'t mut [Tree], general: &[usize]) -> Vec
     out
 }
 /// Joints per task for in-place joint-load readout.
-const JOINTS_A_TASK: usize = 256;
+const JOINTS_A_TASK: usize = 64;
 
 impl World {
     /// Each tree, whether the general solver steps it (not a lone body, which the packed solver keeps).

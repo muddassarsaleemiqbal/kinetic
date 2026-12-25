@@ -7,6 +7,7 @@ use super::World;
 use super::machine::Taken;
 use kn_body::Place;
 use kn_body::profile::phase;
+use kn_constraint::at_home;
 use kn_math::DVec3;
 
 /// The most a joint may turn in one substep, in radians.
@@ -445,9 +446,8 @@ impl World {
         }
         // Each general tree's velocities from its own state alone: side by side.
         let statics = &self.statics;
-        super::readout::general_awake(&mut self.trees, &self.lone.general_trees)
-            .into_par_iter()
-            .for_each(|t| t.sync_velocities(statics));
+        let trees = super::readout::general_awake(&mut self.trees, &self.lone.general_trees);
+        at_home(trees, |t| t.sync_velocities(statics));
         // Loop welds' shares by their frames' stiffness (#144), before the members are judged.
         self.share_loops();
         let was = self.structure();

@@ -26,6 +26,7 @@ use rayon::prelude::*;
 use super::World;
 use kn_articulation::{sleep, speed};
 use kn_body::profile::phase;
+use kn_constraint::through;
 
 /// A tree still for this long (s) falls asleep.
 pub(super) const SLEEP_TIME: f64 = 0.5;
@@ -84,23 +85,17 @@ impl World {
         // stillness was read against the old one. All in one go through the trees, whose links it reads three times.
         let pre = core::mem::take(&mut self.lone.speeds);
         let (index, grain) = (&self.lone.index, self.trees_a_task(LINKS_A_TASK));
-        let seen: Vec<Seen> = self
-            .trees
-            .par_iter_mut()
-            .enumerate()
-            .with_min_len(grain)
-            .map(|(ti, t)| {
-                let (fast, stale) = match (index.get(ti), pre.get(ti)) {
-                    (Some(&i), Some(&known)) if i != kn_constraint::STILL => known,
-                    _ => speed(t),
-                };
-                let strays = fast == Some(false) && !kn_articulation::in_strict_range(t);
-                if !t.asleep {
-                    kn_articulation::renew(t, kn_units::Seconds::new(dt));
-                }
-                Seen { fast, stale, strays }
-            })
-            .collect();
+        let seen: Vec<Seen> = through(&mut self.trees, (grain, &self.lone.general_trees), |ti, t| {
+            let (fast, stale) = match (index.get(ti), pre.get(ti)) {
+                (Some(&i), Some(&known)) if i != kn_constraint::STILL => known,
+                _ => speed(t),
+            };
+            let strays = fast == Some(false) && !kn_articulation::in_strict_range(t);
+            if !t.asleep {
+                kn_articulation::renew(t, kn_units::Seconds::new(dt));
+            }
+            Seen { fast, stale, strays }
+        });
         self.lone.speeds = pre;
         // A driven tree is still only if its points stayed within the sleep range over its window, read against the
         // old one as its speed was: a drive can move it slower than the sleep speed for longer than the sleep time.

@@ -5,6 +5,7 @@
 //! as many runs as there are threads, and each thread takes its own run first, the same one in every loop whose pieces stand in
 //! the same order; then what others have left. The order the pieces are done in changes nothing they give.
 
+use core::ops::Range;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
@@ -84,9 +85,74 @@ pub fn at_home<T: Send, R: Send>(pieces: impl IntoIterator<Item = T>, work: impl
     pieces.into_iter().filter_map(done).collect()
 }
 
+/// The pieces a thread's own run of a loop falls in, for the others to take some of if it is late.
+const PIECES: usize = 4;
+
+/// The runs that a loop over `n` things is done in by [`at_home`], none of fewer than `least` unless there is one alone: as many to a
+/// thread as to any other, by the things that take the work, in `heavy` by their places in order, if there are enough of them (the
+/// trees with joints among a yard's crates), else by all. So a tree falls to the same thread in every loop over the trees, whether it
+/// goes over them all or over the heavy ones.
+#[must_use]
+pub fn runs(n: usize, least: usize, heavy: &[usize]) -> Vec<Range<usize>> {
+    let pieces = (PIECES * rayon::current_num_threads()).min(n / least.max(1)).max(1);
+    let cut = |k: usize| match heavy.get(k * heavy.len() / pieces) {
+        _ if k == 0 => 0,
+        _ if k == pieces => n,
+        Some(&at) if heavy.len() >= pieces => at.min(n),
+        _ => k * n / pieces,
+    };
+    (0..pieces).map(|k| cut(k)..cut(k + 1)).collect()
+}
+
+/// `items` in the `runs` of [`runs`].
+pub fn split<'t, T>(mut items: &'t mut [T], runs: &[Range<usize>]) -> Vec<&'t mut [T]> {
+    let mut out = Vec::with_capacity(runs.len());
+    for run in runs {
+        let (run, rest) = items.split_at_mut(run.len().min(items.len()));
+        out.push(run);
+        items = rest;
+    }
+    out
+}
+
+/// Does `work` on each of `items`, given its place too, in the runs of [`runs`], each thread its own first; what each gave, in order.
+pub fn through<T: Send, R: Send>(
+    items: &mut [T],
+    (least, heavy): (usize, &[usize]),
+    work: impl Fn(usize, &mut T) -> R + Sync + Send,
+) -> Vec<R> {
+    let runs = runs(items.len(), least, heavy);
+    let each = |(run, items): (&Range<usize>, &mut [T])| -> Vec<R> {
+        run.clone().zip(items).map(|(k, item)| work(k, item)).collect()
+    };
+    let mut done = at_home(runs.iter().zip(split(items, &runs)), each);
+    if done.len() == 1 { done.pop().unwrap_or_default() } else { done.into_iter().flatten().collect() }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::at_home;
+    use super::{at_home, runs, split, through};
+
+    /// The runs cover everything once, in order, and share the heavy ones evenly, wherever those stand.
+    #[test]
+    fn runs_share_the_heavy_ones() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+        let heavy: Vec<usize> = (0..60).map(|k| 500 + 3 * k).collect();
+        for (n, least, heavy) in [(1_000, 1, &heavy[..]), (1_000, 300, &[]), (7, 1, &[2, 4]), (5, 64, &[]), (0, 1, &[])]
+        {
+            let runs = pool.install(|| runs(n, least, heavy));
+            assert_eq!(runs.iter().cloned().flatten().collect::<Vec<_>>(), (0..n).collect::<Vec<_>>());
+            if heavy.len() > 12 {
+                let has: Vec<usize> = runs.iter().map(|r| heavy.iter().filter(|h| r.contains(h)).count()).collect();
+                assert_eq!(has, [5; 12]);
+            }
+            let mut all: Vec<usize> = (0..n).collect();
+            let sizes: Vec<usize> = split(&mut all, &runs).iter().map(|r| r.len()).collect();
+            assert_eq!(sizes, runs.iter().map(ExactSizeIterator::len).collect::<Vec<_>>());
+            let placed = pool.install(|| through(&mut all, (least, heavy), |k, x| k == core::mem::take(x)));
+            assert_eq!(placed, vec![true; n]);
+        }
+    }
 
     /// Every piece is done once and its result stands in its place, however many threads and pieces there are, and whether the
     /// pieces are borrowed to be changed or not.

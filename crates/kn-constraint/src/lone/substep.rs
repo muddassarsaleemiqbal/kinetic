@@ -10,6 +10,7 @@ use super::stages::{Blocks, Context, Stage, place_body};
 use super::state::{BodyMass, BodyState};
 use super::wide::LANES;
 use crate::Scene;
+use crate::home::split;
 use crate::part::{Islands, Part};
 use crate::rows::{CONTACT_DAMPING, contact_hertz};
 use crate::solve::Soft;
@@ -422,77 +423,77 @@ impl Scene<'_> {
         let all_kept = core::sync::atomic::AtomicBool::new(true);
         let stopped = core::sync::atomic::AtomicU64::new(0);
         speeds.resize(self.trees.len(), (None, false));
-        let grain = self.trees_a_task(BODY_CHUNK);
-        self.trees.par_iter_mut().zip(speeds.par_iter_mut()).enumerate().with_min_len(grain).for_each(
-            |(ti, (t, speed_out))| {
-                if t.asleep {
-                    *speed_out = (None, false);
-                    return;
-                }
-                if t.rigid && t.is_fixed_world() {
-                    finish_fixed_rigid(ti, t, g, &pushed);
-                }
-                for l in &mut t.links {
-                    l.force = kn_math::DVec3::ZERO;
-                    l.torque = kn_math::DVec3::ZERO;
-                }
-                let Some(i) = lone.index.get(ti).and_then(|&i| usize::try_from(i).ok()) else {
-                    *speed_out = (None, false);
-                    return;
-                };
-                let Some((s, m, _)) = lone.body(i) else {
-                    *speed_out = (None, false);
-                    return;
-                };
-                if s.stop_if_lost(m) || m.frozen() {
-                    // A body whose free motion could not be taken, or that the solve left not finite, stops where
-                    // its substep started, counted, as a general tree does (`substep.rs`, `keep_momenta`).
-                    stopped.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-                }
-                let motion = m.composite.then(|| m.link_motion((s.v.get(), s.w.get()), h));
-                s.finish(m, t);
-                if let (Some((vb, a)), Some(l)) = (motion, t.links.first_mut()) {
-                    // A composite's welds' readout reads its link as the general solver leaves it, and each rider's
-                    // contact impulses over the last substep: the packed constraints' (`rider_impulses`), added to
-                    // what the general solver's rows recorded (the plan zeroed them, `plan_lone`).
-                    (l.dyn_.vb, l.dyn_.a) = (vb, a);
-                    let first = pushed.partition_point(|&(tree, ..)| tree < ti);
-                    for &(_, rider, impulse) in pushed.get(first..).unwrap_or(&[]).iter().take_while(|p| p.0 == ti) {
-                        if let Some(ri) = rider
-                            && let Some(r) = l.riders.get_mut(ri)
-                        {
-                            r.impulse += impulse;
-                        }
+        let runs = crate::runs(self.trees.len(), self.trees_a_task(BODY_CHUNK), &lone.general_trees);
+        let pieces = runs.iter().zip(split(self.trees, &runs)).zip(split(&mut speeds, &runs));
+        let one = |(ti, (t, speed_out)): (usize, (&mut kn_articulation::Tree, &mut (Option<bool>, bool)))| {
+            if t.asleep {
+                *speed_out = (None, false);
+                return;
+            }
+            if t.rigid && t.is_fixed_world() {
+                finish_fixed_rigid(ti, t, g, &pushed);
+            }
+            for l in &mut t.links {
+                l.force = kn_math::DVec3::ZERO;
+                l.torque = kn_math::DVec3::ZERO;
+            }
+            let Some(i) = lone.index.get(ti).and_then(|&i| usize::try_from(i).ok()) else {
+                *speed_out = (None, false);
+                return;
+            };
+            let Some((s, m, _)) = lone.body(i) else {
+                *speed_out = (None, false);
+                return;
+            };
+            if s.stop_if_lost(m) || m.frozen() {
+                // A body whose free motion could not be taken, or that the solve left not finite, stops where
+                // its substep started, counted, as a general tree does (`substep.rs`, `keep_momenta`).
+                stopped.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            }
+            let motion = m.composite.then(|| m.link_motion((s.v.get(), s.w.get()), h));
+            s.finish(m, t);
+            if let (Some((vb, a)), Some(l)) = (motion, t.links.first_mut()) {
+                // A composite's welds' readout reads its link as the general solver leaves it, and each rider's
+                // contact impulses over the last substep: the packed constraints' (`rider_impulses`), added to
+                // what the general solver's rows recorded (the plan zeroed them, `plan_lone`).
+                (l.dyn_.vb, l.dyn_.a) = (vb, a);
+                let first = pushed.partition_point(|&(tree, ..)| tree < ti);
+                for &(_, rider, impulse) in pushed.get(first..).unwrap_or(&[]).iter().take_while(|p| p.0 == ti) {
+                    if let Some(ri) = rider
+                        && let Some(r) = l.riders.get_mut(ri)
+                    {
+                        r.impulse += impulse;
                     }
                 }
-                if m.frozen() {
-                    kn_articulation::sleep(t);
+            }
+            if m.frozen() {
+                kn_articulation::sleep(t);
+            }
+            if let Some(l) = t.links.first() {
+                // Each body's own bounds: a composite's riders', at their places in the link.
+                let (v, w) = (t.root_v, t.root_w);
+                let out = if l.riders.is_empty() {
+                    escaped(l.body, (l.pose, v, w))
+                } else {
+                    l.riders.iter().any(|r| {
+                        let pose = l.pose.compose(&r.offset);
+                        escaped(r.body, (pose, v + w.cross(pose.position - l.pose.position), w))
+                    })
+                };
+                if out {
+                    left.store(true, core::sync::atomic::Ordering::Relaxed);
                 }
-                if let Some(l) = t.links.first() {
-                    // Each body's own bounds: a composite's riders', at their places in the link.
-                    let (v, w) = (t.root_v, t.root_w);
-                    let out = if l.riders.is_empty() {
-                        escaped(l.body, (l.pose, v, w))
-                    } else {
-                        l.riders.iter().any(|r| {
-                            let pose = l.pose.compose(&r.offset);
-                            escaped(r.body, (pose, v + w.cross(pose.position - l.pose.position), w))
-                        })
-                    };
-                    if out {
-                        left.store(true, core::sync::atomic::Ordering::Relaxed);
-                    }
-                }
-                let kept = !m.frozen()
-                    && m.force == kn_math::DVec3::ZERO
-                    && m.torque == kn_math::DVec3::ZERO
-                    && m.levers == kn_math::DMat3::ZERO;
-                if !kept {
-                    all_kept.store(false, core::sync::atomic::Ordering::Relaxed);
-                }
-                *speed_out = if speeds_wanted { kn_articulation::speed(t) } else { (None, false) };
-            },
-        );
+            }
+            let kept = !m.frozen()
+                && m.force == kn_math::DVec3::ZERO
+                && m.torque == kn_math::DVec3::ZERO
+                && m.levers == kn_math::DMat3::ZERO;
+            if !kept {
+                all_kept.store(false, core::sync::atomic::Ordering::Relaxed);
+            }
+            *speed_out = if speeds_wanted { kn_articulation::speed(t) } else { (None, false) };
+        };
+        crate::at_home(pieces, |((run, trees), speeds)| run.clone().zip(trees.iter_mut().zip(speeds)).for_each(one));
         *self.faults += stopped.into_inner();
         let lone = &mut self.lone;
         lone.resident = all_kept.into_inner();

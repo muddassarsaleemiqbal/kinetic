@@ -8,12 +8,11 @@
 use kn_articulation::{ExternalEntry, ExternalKind};
 use kn_body::Sv;
 use kn_contact::ContactPoint;
-use rayon::prelude::*;
 
 use crate::Scene;
 use crate::external::{external_rate, is_stiff};
 use crate::held::persisted;
-use crate::home::islands_a_task;
+use crate::home::{at_home, islands_a_task, runs, split};
 use crate::part::Part;
 use crate::rows::{Kind, Owner, Row, Side};
 use crate::view::View;
@@ -27,11 +26,31 @@ pub(crate) struct Kept {
     /// Whether one of its external rows goes by a Coulomb law on another.
     coulomb: bool,
     /// Its external rows', each by its entry.
-    externals: Vec<(usize, KeptExternal)>,
+    externals: Placed<KeptExternal>,
     /// Its contact rows' impulses, each by its point: which of the point's rows, and the impulse.
-    contacts: Vec<(usize, (usize, f64))>,
-    /// Its other rows, by their places.
+    contacts: Placed<(usize, f64)>,
+    /// Its other rows, by their places, but for those that leave what was there.
     others: Vec<usize>,
+}
+
+/// What is to be put down at some places of a list, and the first and the last of those.
+#[derive(Debug)]
+struct Placed<K> {
+    all: Vec<(usize, K)>,
+    span: (usize, usize),
+}
+
+impl<K> Default for Placed<K> {
+    fn default() -> Self {
+        Self { all: Vec::new(), span: (usize::MAX, 0) }
+    }
+}
+
+impl<K> Placed<K> {
+    fn push(&mut self, at: usize, k: K) {
+        self.all.push((at, k));
+        self.span = (self.span.0.min(at), self.span.1.max(at));
+    }
 }
 
 /// Rows whose keepings are worth sharing out.
@@ -55,16 +74,27 @@ pub(crate) fn kept_of(view: &impl View, island: &[Row], moved: &[Option<f64>], h
     let mut kept = Kept { looped, coulomb, ..Kept::default() };
     for (k, row) in island.iter().enumerate() {
         match row.owner {
-            Owner::Contact { point, axis } => kept.contacts.push((point, (axis, row.lambda))),
+            Owner::Contact { point, axis } => kept.contacts.push(point, (axis, row.lambda)),
             Owner::External(ei) => {
                 if let Some(e) = kept_external(view, ei, row, h, looped) {
-                    kept.externals.push((ei, KeptExternal { moved: moved.get(k).copied().flatten(), ..e }));
+                    kept.externals.push(ei, KeptExternal { moved: moved.get(k).copied().flatten(), ..e });
                 }
             }
+            _ if is_idle(view, row, looped) => {}
             _ => kept.others.push(k),
         }
     }
     kept
+}
+
+/// Whether a joint stop's row pushes nothing and pushed nothing before, so that all that is kept of it stands
+/// ([`Scene::store_impulse`]): nearly every stop there is.
+fn is_idle(view: &impl View, row: &Row, looped: bool) -> bool {
+    let Owner::Limit { joint, upper } = row.owner else { return false };
+    let at = if upper { 4 } else { 3 };
+    let nought = |of: &[f64; 6]| of.get(at) == Some(&0.0);
+    row.lambda == 0.0
+        && view.joints().get(joint).is_some_and(|j| nought(&j.lambda) && nought(&j.before) && j.persist == looped)
 }
 
 /// What is kept of external row `row`, entry `ei`'s: its impulse, and its rate, `J v` at the velocities kept.
@@ -85,8 +115,11 @@ impl Scene<'_> {
     pub(crate) fn store_impulses(&mut self, rows: &[Vec<Row>]) {
         let h = View::substep(self);
         let scene = &*self;
-        let kept: Vec<Kept> =
-            rows.par_iter().with_min_len(islands_a_task(rows)).map(|island| kept_of(scene, island, &[], h)).collect();
+        let kept: Vec<Kept> = if islands_a_task(rows) > 1 {
+            rows.iter().map(|island| kept_of(scene, island, &[], h)).collect()
+        } else {
+            at_home(rows, |island| kept_of(scene, island, &[], h))
+        };
         self.put_down(rows, kept, h);
     }
 
@@ -96,7 +129,7 @@ impl Scene<'_> {
     pub(crate) fn put_down(&mut self, rows: &[Vec<Row>], kept: Vec<Kept>, h: f64) {
         let turns = kept.iter().any(|k| k.coulomb);
         if turns {
-            for (ei, e) in kept.iter().flat_map(|k| &k.externals) {
+            for (ei, e) in kept.iter().flat_map(|k| &k.externals.all) {
                 self.store_external(*ei, e, h);
             }
         } else {
@@ -242,19 +275,19 @@ fn store_contact(p: &mut ContactPoint, axis: usize, lambda: f64) {
 fn share_out<'k, T: Send, K: Sync + 'k>(
     items: &mut [T],
     kept: &'k [Kept],
-    of: impl Fn(&'k Kept) -> &'k [(usize, K)] + Sync,
+    of: impl Fn(&'k Kept) -> &'k Placed<K> + Sync,
     put: impl Fn(&mut T, &K) + Sync,
 ) {
-    let count: usize = kept.iter().map(|k| of(k).len()).sum();
+    let count: usize = kept.iter().map(|k| of(k).all.len()).sum();
     if count == 0 {
         return;
     }
-    let tasks = if count > ROWS { rayon::current_num_threads() } else { 1 };
-    let share = items.len().div_ceil(tasks).max(1);
-    items.par_chunks_mut(share).enumerate().for_each(|(c, items)| {
-        let first = c * share;
-        for (at, kept) in kept.iter().flat_map(&of) {
-            if let Some(item) = at.checked_sub(first).and_then(|at| items.get_mut(at)) {
+    let runs = runs(items.len(), if count > ROWS { 1 } else { items.len() }, &[]);
+    at_home(runs.iter().zip(split(items, &runs)), |(run, items)| {
+        for (at, kept) in
+            kept.iter().map(&of).filter(|k| k.span.0 < run.end && k.span.1 >= run.start).flat_map(|k| &k.all)
+        {
+            if let Some(item) = at.checked_sub(run.start).and_then(|at| items.get_mut(at)) {
                 put(item, kept);
             }
         }
