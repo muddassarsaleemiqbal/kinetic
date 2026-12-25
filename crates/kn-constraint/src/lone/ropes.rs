@@ -10,7 +10,7 @@ use kn_math::{DMat3, DVec3};
 use kn_rope::{Place, Rope, Span};
 
 use super::STILL;
-use super::state::{BodyMass, BodyState};
+use super::state::{BodyMass, BodyState, Swing};
 
 /// Tiny diagonal regularisation matching `block.rs::REGULARISE`.
 const REGULARISE: f64 = 1e-12;
@@ -39,7 +39,9 @@ pub(crate) struct LoneRope {
     pub(crate) u: DVec3,
     pub(crate) ra: DVec3,
     pub(crate) rb: DVec3,
-    pub(crate) c: f64,
+    /// The rate its spring and its damper ask of its slack's: `(β c + δ) / h`, `c` its slack at the substep's start and `δ`
+    /// how much of it the free motion gives beyond `h` times the ends' velocities.
+    pub(crate) asks: f64,
     pub(crate) k: f64,
     pub(crate) ia_cross: DVec3,
     pub(crate) ib_cross: DVec3,
@@ -84,7 +86,7 @@ impl LoneRope {
             u: DVec3::NEG_Y,
             ra: DVec3::ZERO,
             rb: DVec3::ZERO,
-            c: 0.0,
+            asks: 0.0,
             k: 0.0,
             ia_cross: DVec3::ZERO,
             ib_cross: DVec3::ZERO,
@@ -102,30 +104,25 @@ impl LoneRope {
         (mass, state): (&[BodyMass], &[BodyState]),
         (bodies, ropes): (&[BodyEntry], &[Rope<usize>]),
     ) {
-        let side_pose = |packed: u32, still: Pose, body_id: u32| -> (Pose, Pose, f64, DMat3) {
-            if packed == STILL {
-                return (still, still, 0.0, DMat3::ZERO);
-            }
-            let Some(m) = usize::try_from(packed).ok().and_then(|i| mass.get(i)) else {
-                return (still, still, 0.0, DMat3::ZERO);
-            };
+        let side_pose = |packed: u32, still: Pose, body_id: u32| -> (Pose, Pose, f64, DMat3, Swing) {
+            let moves = if packed == STILL { None } else { usize::try_from(packed).ok().and_then(|i| mass.get(i)) };
+            let Some(m) = moves else { return (still, still, 0.0, DMat3::ZERO, Swing::NONE) };
             let link = m.start();
             let body_pose = if m.composite {
                 usize::try_from(body_id).ok().and_then(|i| bodies.get(i)).map_or(link, |e| e.pose_in(link))
             } else {
                 link
             };
-            (link, body_pose, m.inv_mass(), m.inv_inertia())
+            (link, body_pose, m.inv_mass(), m.inv_inertia(), m.swing(h))
         };
 
         let ([still_a, still_b], [body_a, body_b], [local_a, local_b]) = (self.still, self.bodies, self.local);
-        let (link_a, pose_a, im_a, ii_a) = side_pose(self.a, still_a, body_a);
-        let (link_b, pose_b, im_b, ii_b) = side_pose(self.b, still_b, body_b);
+        let (link_a, pose_a, im_a, ii_a, swing_a) = side_pose(self.a, still_a, body_a);
+        let (link_b, pose_b, im_b, ii_b, swing_b) = side_pose(self.b, still_b, body_b);
         let pa = pose_a.transform_point(local_a);
         let pb = pose_b.transform_point(local_b);
         self.span = Span { a: pa, b: pb };
         self.u = self.span.direction();
-        self.c = self.free - self.span.length();
         self.ra = pa - link_a.position;
         self.rb = pb - link_b.position;
         self.im_a = im_a;
@@ -142,13 +139,18 @@ impl LoneRope {
                 self.lambda = if seg.lambda_step > 0.0 { seg.lambda * h / seg.lambda_step } else { 0.0 };
             }
         }
+        // The spring reads where the substep leaves the span and the damper how far that is from where it stood, the free
+        // motion's drift in both, as the general solver's row does (`Part::rope_target`).
+        let slack = self.free - self.span.length();
+        let drift = self.u.dot(swing_a.at(self.ra) - swing_b.at(self.rb));
+        self.asks = if h > 0.0 { (self.beta * slack + drift) / h } else { 0.0 };
         if self.lambda > 0.0 {
             self.push(state, self.lambda);
         }
     }
 
     /// One exact scalar active-set update matching `block.rs` `Kind::Rope`.
-    pub(crate) fn solve(&mut self, state: &[BodyState], h: f64) {
+    pub(crate) fn solve(&mut self, state: &[BodyState]) {
         let diag = self.k * (1.0 + REGULARISE) + self.gamma;
         if diag <= 1e-18 {
             return;
@@ -163,8 +165,7 @@ impl LoneRope {
                 .map_or(DVec3::ZERO, |s| s.v.get() + s.w.get().cross(arm))
         };
         let v = self.u.dot(vel(self.a, self.ra)) - self.u.dot(vel(self.b, self.rb));
-        let target = if h > 0.0 { self.beta * self.c / h } else { 0.0 };
-        let base = v + target - self.k * self.lambda;
+        let base = v + self.asks - self.k * self.lambda;
         let new = (-base / diag).max(0.0);
         let delta = new - self.lambda;
         if delta != 0.0 {

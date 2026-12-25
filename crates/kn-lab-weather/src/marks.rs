@@ -10,8 +10,8 @@ use kn_weather_lightning::{Target, TargetKind};
 use crate::map::{ground, place};
 use crate::sim::Lab;
 
-/// A bolt's life, frames in which the storm goes on: half a second.
-const BOLT_FRAMES: u32 = 30;
+/// A bolt's life by the storm's clock, s.
+const LASTS: f64 = 0.5;
 /// Bolts drawn at most at once.
 const BOLTS: usize = 200;
 
@@ -27,9 +27,9 @@ pub(crate) struct PowerLine;
 const SPAN: f64 = 30.0;
 const LINE_WIDTH: f32 = 0.09;
 
-/// A strike's bolt and the frames it has left.
+/// A strike's bolt, and when it goes by the storm's clock, s.
 #[derive(Component)]
-pub(crate) struct Bolt(u32);
+pub(crate) struct Bolt(f64);
 
 /// The marks' shapes and colours, and the build the posts were made for.
 #[derive(Default)]
@@ -38,8 +38,6 @@ pub(crate) struct Kit {
     line: Option<Handle<StandardMaterial>>,
     bolt: Option<(Handle<Mesh>, Handle<StandardMaterial>)>,
     build: Option<u32>,
-    /// The clock and the strikes' count the bolts were last drawn for, so a paused bench draws them once.
-    seen: Option<(f64, usize)>,
 }
 
 /// A shape and its glowing colour.
@@ -133,30 +131,28 @@ pub(crate) fn lines(
     }
 }
 
-/// A bolt for each strike of the last frame; each bolt gone after its half second, or when the bench is built again. While the
+/// A bolt for each strike since the last picture, however many beats it took; each bolt gone after its half second, or when the bench is built again. While the
 /// storm stands still they stand with it.
 pub(crate) fn flashes(
     mut commands: Commands,
-    lab: Res<Lab>,
+    mut lab: ResMut<Lab>,
     mut kit: Local<Kit>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut bolts: Query<(Entity, &mut Bolt)>,
+    bolts: Query<(Entity, &Bolt)>,
 ) {
     let mut live = 0;
     let anew = kit.build.replace(lab.build) != Some(lab.build);
-    let now = (lab.storm.now().value(), lab.storm.struck().len());
-    if kit.seen == Some(now) && !anew {
-        return;
-    }
-    kit.seen = Some(now);
-    for (entity, mut bolt) in &mut bolts {
-        bolt.0 = if anew { 0 } else { bolt.0.saturating_sub(1) };
-        if bolt.0 == 0 {
+    let now = lab.storm.now().value();
+    for (entity, bolt) in &bolts {
+        if anew || now >= bolt.0 {
             commands.entity(entity).despawn();
         } else {
             live += 1;
         }
+    }
+    if lab.fresh.is_empty() {
+        return;
     }
     let (mesh, material) = kit
         .bolt
@@ -164,14 +160,57 @@ pub(crate) fn flashes(
             shape(&mut meshes, &mut materials, Vec3::new(0.15, 4.0, 0.15), Color::srgb(1.0, 0.95, 0.3))
         })
         .clone();
-    for strike in lab.storm.struck().iter().take(BOLTS.saturating_sub(live)) {
+    let fresh = core::mem::take(&mut lab.fresh);
+    for strike in fresh.iter().take(BOLTS.saturating_sub(live)) {
         let p = strike.landed;
         let foot = place(&lab, p.east.value(), p.north.value(), p.height.value());
         commands.spawn((
-            Bolt(BOLT_FRAMES),
+            Bolt(now + LASTS),
             Mesh3d(mesh.clone()),
             MeshMaterial3d(material.clone()),
             Placed::at(foot + DVec3::Y * 2.0),
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::time::Real;
+    use kn_stress::weather::WeatherBench;
+
+    use super::*;
+    use crate::sim;
+
+    /// A strike is drawn though two beats go on before the next picture, stands as long as the storm does, and goes with its half second:
+    /// it does not come again after a skip.
+    #[test]
+    fn a_strike_is_seen_once() {
+        let mut lab = Lab::new();
+        lab.ask(WeatherBench::Lightning);
+        let mut world = World::new();
+        world.insert_resource(lab);
+        world.insert_resource(Time::<Real>::default());
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        let [build, land, beat, draw] = [
+            world.register_system(sim::rebuild),
+            world.register_system(sim::strike),
+            world.register_system(sim::step),
+            world.register_system(flashes),
+        ];
+        let mut bolts = world.query::<&Bolt>();
+        world.run_system(build).unwrap();
+        world.run_system(draw).unwrap();
+        assert_eq!(bolts.iter(&world).count(), 0);
+        world.resource_mut::<Lab>().call();
+        for system in [land, beat, beat, draw, draw] {
+            world.run_system(system).unwrap();
+        }
+        assert_eq!(bolts.iter(&world).count(), 1);
+        world.resource_mut::<Lab>().skip(3_600.0);
+        for _ in 0..2 {
+            world.run_system(draw).unwrap();
+            assert_eq!(bolts.iter(&world).count(), 0);
+        }
     }
 }

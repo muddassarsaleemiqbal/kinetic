@@ -33,3 +33,10 @@ pub use substep::Lone;
 
 /// No packed body: a still or static side, or a tree the packed solver does not take.
 pub const STILL: u32 = u32::MAX;
+
+/// Whether packed body `i` is held by anything, so that its spin is to be kept from reading more than it holds
+/// (`BodyMass::integrate`): a packed constraint (its `first`), or a rope or a general row ([`Lone::tethered`]). One in flight
+/// turns by Euler's equations, whatever else its world has in it.
+fn is_held(i: usize, first: &[u32], tethered: &[bool]) -> bool {
+    first.get(i).is_some_and(|&slot| slot != STILL) || tethered.get(i).copied().unwrap_or(false)
+}

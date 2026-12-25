@@ -78,7 +78,9 @@ impl World {
                 let root = trees.get(tree).filter(|_| k > 0)?.links.first()?;
                 let p = pressed.get(root.body).copied().unwrap_or_default();
                 let p = p.after(u32::try_from(k).unwrap_or(u32::MAX), window);
-                let applied = split_for(root.force.length() / (root.mass * G0), most);
+                // What is put on a composite's bodies is kept on them (`kn-articulation`, `Rider`).
+                let force = root.riders.iter().fold(root.force, |sum, r| sum + r.force);
+                let applied = split_for(force.length() / (root.mass * G0), most);
                 Some((root.body, p, usize::try_from(p.split).unwrap_or(1).max(applied).clamp(1, most)))
             })
             .collect();

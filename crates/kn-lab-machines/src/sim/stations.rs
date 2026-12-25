@@ -31,7 +31,6 @@ use kn_stress::machines::truck::TruckRig;
 use kn_stress::machines::wagon::Pair;
 use kn_stress::machines::water::WaterMain;
 use kn_stress::machines::workshop::Workshop;
-
 use kn_units::Seconds;
 
 use super::air::act_air;
@@ -40,6 +39,7 @@ use super::express::act_express;
 use super::helped::act_helped;
 use super::hoist::act_hoist;
 use super::hydraulics::{act_backhoe, act_splitter, act_tail_lift, tail_lift};
+use super::motors::{act_main, act_motor, act_saw, act_workshop};
 use super::mowing::act_mowing;
 use super::night::act_night;
 use super::offroad::act_offroad;
@@ -56,7 +56,7 @@ use super::{Act, Lab, Rig, STEPS};
 /// Bench 1's stations: the cold start, the engine on its mounts, the engine with its circuits and their troubles, the mower, the gas turbine, a petrol
 /// engine on a dynamometer.
 pub(crate) const ENGINE_STATIONS: usize = 6;
-/// How many times faster than time the last two of them can run: its troubles take minutes.
+/// How many times faster than time the engine with its troubles and the mower can run: they take minutes.
 pub(crate) const HURRY: u32 = 8;
 /// The mounts it can stand on, by the frequency they heave it at, Hz: soft hydraulic mounts, a vehicle's rubber, a
 /// tractor's stiff blocks, and next to bolted down.
@@ -76,9 +76,9 @@ const HOISTED: f64 = 2_500.0;
 /// Bench 3's stations: the four starts, the workshop's single-phase motor, the e-axle, the hoist, the chainsaw,
 /// then the water main.
 pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 5;
-/// Bench 2's stations: the pair of sets, the site with standby power.
+/// Bench 2's stations: the pair of sets, the site with standby power, the switchyard, the searchlight and the express.
 const POWER_STATIONS: usize = 5;
-/// Bench 4's stations: the powershift dyno, the split-μ axle, the PTO, the truck.
+/// Bench 4's stations, from the powershift dyno to the tractor's stepless box.
 pub(crate) const DRIVE_STATIONS: usize = 17;
 /// Bench 5's stations: the cell lab, the crank rig, the wagons.
 pub(crate) const STORAGE_STATIONS: usize = 3;
@@ -158,52 +158,6 @@ fn next_rate(load: Load, up: bool) -> Load {
         (Some(k), false) => Some(k - 1),
     };
     to.and_then(|k| RATES.get(k)).map_or(Load::Rest, |a| Load::Draw(*a))
-}
-
-/// Does what a key asks of the motor-start bench.
-fn act_motor(act: Act, m: &mut MotorStart, note: &mut String) {
-    let word = match act {
-        Act::Start => {
-            if m.started() {
-                m.stop();
-            } else {
-                m.start();
-            }
-            return;
-        }
-        Act::Jam => {
-            m.jam();
-            return;
-        }
-        Act::Soak => match m.compensate() {
-            Some(true) => "the drive makes up the motor's slip",
-            Some(false) => "the drive leaves the motor its slip",
-            None => "only a drive can make up a motor's slip",
-        },
-        Act::Open => match m.clog() {
-            Some(true) => "its heat sink and its contacts are full of dust",
-            Some(false) => "it is blown out",
-            None => "only the soft starter and the drive have a heat sink",
-        },
-        Act::Weaken => {
-            m.block_relay();
-            "its overload protection is gone"
-        }
-        Act::Unplug => match m.earth() {
-            Some(true) => "its supply's star point is earthed, as nearly every works' is",
-            Some(false) => "its supply's star point hangs free, as a ship's or a theatre's does",
-            None => "a drive's output has no star point to earth",
-        },
-        Act::Fill => match m.chafe() {
-            Some(1) => "one phase of its cable touches its frame",
-            Some(2) => "a second phase touches its frame",
-            Some(_) => "a new cable",
-            None => "only without a drive",
-        },
-        Act::LosePhase if !m.lose_phase() => "the drive's rectifier runs on two phases: nothing to show",
-        _ => return,
-    };
-    word.clone_into(note);
 }
 
 impl Lab {
@@ -722,17 +676,8 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
             Rig::Axle(a) => a.step(),
             Rig::Workshop(w) => w.step(),
             Rig::Saw(s) => s.step(),
-            // Its reaches set its own step, far shorter than a frame's, so it takes as many as the frame holds.
-            Rig::Main(m) => {
-                let mut left = 1.0 / 60.0;
-                for _ in 0..64u8 {
-                    m.step();
-                    left -= m.dt();
-                    if left <= 0.0 {
-                        break;
-                    }
-                }
-            }
+            // Its reaches set its own step, some 9 ms, so it takes one when that much time has gone.
+            Rig::Main(m) => m.run(cells::DT),
             Rig::Hoist(h) => h.step(),
             Rig::Cells(c) => c.step(dt),
             Rig::Crank(r) => r.step(dt),
@@ -762,50 +707,6 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
         }
     }
     true
-}
-
-/// Does what a key asks of the workshop motor.
-fn act_workshop(act: Act, w: &mut Workshop) {
-    match act {
-        Act::Start => w.key(),
-        Act::Jam => w.jam(),
-        Act::LosePhase => w.dry(),
-        Act::Weaken => w.spoil_switch(),
-        Act::Charge => w.fit_run(),
-        Act::Unplug => w.protect(),
-        Act::Colder | Act::Warmer => w.push(act == Act::Warmer),
-        Act::Fill => w.plug(),
-        Act::Reset => w.reset_drum(),
-        Act::LoadDown | Act::LoadUp => w.draw(act == Act::LoadUp),
-        Act::Nail => w.stick(),
-        Act::Gates => w.coke(),
-        _ => {}
-    }
-}
-
-/// Does what a key asks of the water main.
-fn act_main(act: Act, main: &mut WaterMain) {
-    match act {
-        Act::Start => main.slam(),
-        Act::Jam => main.ease(),
-        Act::Weaken => main.air_vessel(),
-        Act::Unplug => main.again(),
-        _ => {}
-    }
-}
-
-/// Does what a key asks of the chainsaw.
-fn act_saw(act: Act, saw: &mut Chainsaw) {
-    match act {
-        Act::Start => saw.throttle(if saw.reading().throttle > 0.5 { 0.0 } else { 1.0 }),
-        Act::Jam => saw.cut(0.25, 150.0),
-        Act::LosePhase => saw.pinch(),
-        Act::Weaken => saw.kickback(),
-        Act::Unplug => saw.brake(!saw.reading().braked),
-        Act::Nail => saw.age_seal(),
-        Act::Reset => saw.mend(),
-        _ => {}
-    }
 }
 
 /// Does `act` to the mower and says what there is to say of it.

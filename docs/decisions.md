@@ -36012,3 +36012,13 @@ gearbox's synchroniser; `atan2` at the helipad.
 impulses, far from where a square overflows. `kn-guard` now reads every module of every crate but the labs and `kn-shell`, which only draw, leaves out what is under `#[cfg(test)]`, and fails on any such call.
 
 **Not covered.** `powi` is multiplication, but Rust does not promise its rounding from one release to the next. The toolchain is pinned, so it stays.
+
+## 1513. A large block's factorisation is kept with the small ones', and a block that kept none says so (`kn-constraint` `block/kept.rs`, `block/sparse.rs`, `block/reduce.rs`; §1341; `docs/roadmap/phase-1-gate.md` W3) (2026-12-25)
+
+**Context.** A block keeps the factorisations of the sets it stood on, and between two of its solves its answer to a neighbour's change is foretold from the latest (`solve/near`). Blocks past the dense size solve by their entries, and those factors lived only as long as one solve. So the
+latest *kept* set of a large block was the last small one it had met, from whatever pass, or none: what was foretold came from rows that no longer carried the load, and was thrown away by the next sweep's check or cost it a sweep. Nothing came out wrong, for a sweep's answer is always the block's own.
+
+**Decision.** Factors by entries are kept like the dense, in the same lists, four sets of each of three matrices. The list knows whether its first is the set last solved; where that one was not kept, nothing is foretold. A set met again is solved from its kept factors to the last bit as from new ones, so no answer changes by this
+alone; only what is foretold does.
+
+**Not chosen.** To keep the last large set apart, as before, and have it answer too: two places to ask, and it was made anew in each pass, where the biased and the relaxing pass each come back to their own matrix every substep.

@@ -14,6 +14,7 @@ impl Plugin for PersonLabPlugin {
             .insert_resource(sim::LabRes(sim::Lab::new()))
             .init_resource::<Roll<look::Thing>>()
             .init_resource::<look::Marks>()
+            .init_resource::<view::Own>()
             .add_systems(Startup, (camera::spawn, panel::spawn, kn_shell::daylight::day))
             .add_systems(FixedUpdate, (sim::step, look::show, look::prints, look::mark, view::first_person).chain())
             .add_systems(

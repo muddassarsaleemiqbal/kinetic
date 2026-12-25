@@ -150,6 +150,14 @@ fn bench_four_pulls_on_concrete_and_loam_and_ploughs() {
         lab.frame();
         assert!(lab.rig.views().iter().all(|v| v.soil.is_some()) && lab.rig.round().len() == 4 && !lab.rebuild);
         assert!(lab.act(Act::Deflate) && !lab.act(Act::Deflate) && lab.act(Act::Inflate));
+        if work == Work::Loam {
+            // There are no shares and no accumulators on the test track, and the keys do not wait for the plough's.
+            assert!(!lab.act(Act::Puncture) && !lab.act(Act::Wear));
+        }
+        if work == Work::Plough {
+            let Rig::Farm(farm) = &lab.rig else { panic!("no farm") };
+            assert!(farm.lines(&lab.yard).iter().any(|(l, _)| l.contains("shares worn 0.0 mm")));
+        }
         if work == Work::Stony {
             // What holds the plough's legs builds it anew; a leak and worn shares do not.
             assert!(lab.act(Act::Ground) && !lab.act(Act::Puncture) && !lab.act(Act::Wear));

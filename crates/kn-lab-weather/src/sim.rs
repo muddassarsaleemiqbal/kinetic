@@ -57,6 +57,8 @@ pub(crate) struct Lab {
     pub(crate) last: Option<LightningStrikeEvent>,
     /// The weather's clock when it landed, s.
     pub(crate) landed: f64,
+    /// The strikes landed since the bolts were last drawn: a picture may come after several beats.
+    pub(crate) fresh: Vec<LightningStrikeEvent>,
     /// Bench 1's forecast, once issued.
     pub(crate) forecast: Option<Forecast>,
     /// Bench 4's cold-start stand, and whether its engines have been told to start.
@@ -102,6 +104,7 @@ impl Lab {
             hashes: None,
             last: None,
             landed: 0.0,
+            fresh: Vec::new(),
             forecast: None,
             stand: None,
             cranked: false,
@@ -144,11 +147,24 @@ impl Lab {
     }
 
     /// Skips the weather `by` seconds ahead, timing it.
-    fn skip(&mut self, by: f64) {
+    pub(crate) fn skip(&mut self, by: f64) {
         let started = Instant::now();
         self.storm.skip_by(Seconds::new(by));
         self.skipped = Some((by, started.elapsed().as_secs_f64()));
         self.soak();
+    }
+}
+
+#[cfg(test)]
+impl Lab {
+    /// Asks for `bench` in clear weather, as its key and `C` do.
+    pub(crate) fn ask(&mut self, bench: WeatherBench) {
+        (self.bench, self.scenario, self.rebuild) = (bench, Scenario::Clear, true);
+    }
+
+    /// Asks for a live strike, as `L` does.
+    pub(crate) const fn call(&mut self) {
+        self.asked = self.asked.saturating_add(1);
     }
 }
 
@@ -319,6 +335,7 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>) {
     lab.skipped = None;
     lab.hashes = None;
     lab.last = None;
+    lab.fresh.clear();
     lab.rebuild = false;
     lab.asked = 0;
     lab.live = 0;
@@ -333,6 +350,11 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>) {
     lab.guarded = true;
     lab.wired = false;
     lab.soak();
+}
+
+/// Whether a bench was built since this was last asked: what stands on it is drawn at once, with the clock held too.
+pub(crate) fn fresh(lab: Res<Lab>, mut last: Local<Option<u32>>) -> bool {
+    last.replace(lab.build) != Some(lab.build)
 }
 
 /// The target live strike `n` aims at: every fifth a crane or one of a site's vehicles, the rest spans spread over the feeders
@@ -363,6 +385,7 @@ pub(crate) fn strike(mut lab: ResMut<Lab>) {
         if let Some(strike) = lab.storm.strike_live(aimed(lab.storm.targets(), n)) {
             lab.last = Some(strike);
             lab.landed = lab.storm.now().value();
+            lab.fresh.push(strike);
         }
     }
 }
@@ -401,6 +424,7 @@ pub(crate) fn step(mut lab: ResMut<Lab>, time: Res<Time<Real>>) {
     }
     let total = start.elapsed().as_secs_f64() * 1e3;
     lab.frames.push(Frame { total, split, real: time.delta_secs_f64() * 1e3 });
+    lab.fresh.extend_from_slice(lab.storm.struck());
     if let Some(strike) = lab.storm.struck().last().copied() {
         lab.last = Some(strike);
         lab.landed = lab.storm.now().value();

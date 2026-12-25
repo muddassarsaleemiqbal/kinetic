@@ -24,7 +24,7 @@ impl Plugin for DamageLabPlugin {
                     camera::fly,
                     sim::keys,
                     sim::rebuild,
-                    (look::frame, look::show, works::show).chain().run_if(sim::fresh),
+                    (look::frame, look::show, works::show, meadow::smoke).chain().run_if(sim::fresh),
                     panel::refresh,
                     lens::point,
                 )

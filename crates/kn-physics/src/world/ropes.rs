@@ -242,6 +242,8 @@ fn valid(desc: &RopeDesc) -> bool {
         && desc.end.1.is_finite()
         && positive(desc.diameter.value())
         && positive(desc.stiffness.value())
+        && desc.mass.value().is_finite()
+        && desc.mass.value() >= 0.0
         && desc.retardation.value().is_finite()
         && desc.retardation.value() >= 0.0
         && desc.tension.value().is_finite()

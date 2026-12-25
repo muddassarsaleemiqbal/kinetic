@@ -12,7 +12,7 @@ use crate::rig::Rig;
 use crate::sim::Lab;
 
 /// Lines the panel holds.
-const LINES: usize = 10;
+const LINES: usize = 14;
 pub(crate) const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
 pub(crate) const RED: Color = Color::srgb(1.0, 0.4, 0.35);
 pub(crate) const PLAIN: Color = Color::srgb(0.95, 0.95, 0.9);
@@ -148,5 +148,30 @@ pub(crate) fn refresh(
         let (text, c) = out.get(line.0).cloned().unwrap_or_default();
         span.0 = kn_shell::text::ascii(&text);
         colour.0 = c;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kn_stress::air_water::AirWaterKind;
+
+    use super::{LINES, RED};
+    use crate::readouts;
+    use crate::rig::{Rig, STATIONS};
+
+    /// Every bench's lines fit the panel with the keys under them, the helicopter's too, which has the most, and one more
+    /// once its blades have struck something: in ice, over snow and over water its last ones and the keys were cut off.
+    #[test]
+    fn every_benchs_lines_fit_the_panel() {
+        for (bench, stations) in (1..=5).zip(STATIONS) {
+            for station in 0..stations {
+                let mut rig = Rig::build((bench, station), 25.0, (AirWaterKind::Aircraft, 1));
+                rig.frame();
+                let lines = readouts::lines(&rig, 25.0);
+                let struck = usize::from(matches!(rig, Rig::Helipad(_)));
+                assert!(lines.len() + struck + 1 <= LINES, "bench {bench}, station {station}: {} lines", lines.len());
+                assert_ne!(lines[0].1, RED);
+            }
+        }
     }
 }

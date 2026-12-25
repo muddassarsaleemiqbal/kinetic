@@ -30,7 +30,11 @@
 //! - **Bench 6, the monster preview** (`6`): `Tab` the next scene, C2 (the dozer pushing and the excavator digging, on
 //!   their own tracks), C3 (the freight train through its yard ladder and onto its grade) and C4 (the tractors
 //!   ploughing); `[` and `]` its size, 1 to 8 times, or 4 to 40 wagons; `H` runs its determinism check, its hash after
-//!   half a second on one thread and on the pool's (the frame waits for it). C1 joins when it is built.
+//!   half a second on one thread and on the pool's (the frame waits for it). C1, the hundred pickups, is timed by `kn-stress` alone.
+//! - **Bench 7, the corner** (`7`): a pickup's front wheel on its own links, on a rig. `T` the next push on it, `Tab` its bushes, `[` `]` its
+//!   tie rod's end lower or higher, `G` its upper arm tilted or level, `L` its ball joints dry.
+//! - **Bench 8, the tipper** (`8`): parked across a slope with 10 t on, its body going up. `[` `]` the slope, `Tab` clay that sticks or
+//!   sand that runs.
 //! - **Bench 9, the haul road** (`9`): a laden articulated hauler down a hill of one in ten. `G` its retarder on or off, `[` `]` the speed its
 //!   driver holds, `P` its parking brake, `H` its engine's key, `Tab` its axles' oil cold or as warm as a day's work has it, `=` and `-` its
 //!   body up and down (the same key again holds it), `L` the next load, `T` its steering pump's coupling sheared or mended. On its brakes alone

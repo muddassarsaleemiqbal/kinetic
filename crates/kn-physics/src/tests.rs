@@ -46,6 +46,7 @@ mod fuzzed;
 mod landing;
 mod launch;
 mod layers;
+mod let_go;
 mod light_root;
 mod limits;
 mod lined;
@@ -86,6 +87,7 @@ mod stops;
 mod swap;
 mod swing;
 mod together;
+mod weighed;
 mod welds;
 mod yielding;
 

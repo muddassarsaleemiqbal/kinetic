@@ -77,6 +77,9 @@ pub struct Lone {
     pub(crate) first: Vec<u32>,
     pub(crate) last: Vec<u32>,
     pub(crate) loose: Vec<u32>,
+    /// Whether each packed body is held by something that is none of the packed constraints: a rope, or a row of the general
+    /// solver's.
+    pub(crate) tethered: Vec<bool>,
     /// The packed bodies' trees at the last step's end, and whether `mass` and `state` still hold those trees
     /// exactly as `lone_gather` would read them: nothing has touched a tree since (every change through the
     /// world's interface, a tree falling asleep, clears it), no body was frozen and none had a force on it.
@@ -111,6 +114,18 @@ impl Clone for Lone {
 }
 
 impl Lone {
+    /// Marks the packed bodies a rope or a general row holds, by the ropes and the rows just packed.
+    pub(crate) fn tether(&mut self) {
+        self.tethered.clear();
+        self.tethered.resize(self.trees.len(), false);
+        let roped = self.ropes.iter().flat_map(|r| [r.a, r.b]).filter_map(|i| usize::try_from(i).ok());
+        for i in self.shared.iter().copied().chain(roped) {
+            if let Some(slot) = self.tethered.get_mut(i) {
+                *slot = true;
+            }
+        }
+    }
+
     /// The work the last step had on jointed trees outside the island with the most of it, in contact rows: what other
     /// threads can take from the one with that island. None before the first step, and after a restore.
     #[must_use]
@@ -223,7 +238,9 @@ impl Scene<'_> {
     pub(crate) fn lone_free(&mut self, h: f64) {
         let g = self.settings.gravity;
         let lone = &mut self.lone;
-        lone.mass.par_iter().zip(&lone.state).with_min_len(BODY_CHUNK).for_each(|(m, s)| m.integrate(s, g, h, true));
+        let (first, tethered) = (&lone.first, &lone.tethered);
+        let bodies = lone.mass.par_iter().zip(&lone.state).enumerate().with_min_len(BODY_CHUNK);
+        bodies.for_each(|(i, (m, s))| m.integrate(s, g, h, super::is_held(i, first, tethered)));
         for &i in &self.lone.shared {
             let Some((s, m, t)) = self.lone.body(i) else { continue };
             if let Some(t) = self.trees.get_mut(t) {
@@ -291,6 +308,7 @@ impl Scene<'_> {
             first: &lone.first,
             last: &lone.last,
             loose: &lone.loose,
+            tethered: &lone.tethered,
             h,
             soft,
             sweeps: self.settings.contact_sweeps,

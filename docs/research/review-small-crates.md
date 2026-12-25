@@ -1,4 +1,4 @@
-# A fresh review of fifty-three small crates, kn-implicit and kn-terrain-world (quality gate row W3)
+# A fresh review of seventy-five crates (quality gate row W3)
 
 Static review at 12e2142b by a session that wrote none of them (session 5), reading the code against the sources it cites and working the
 limits by hand. Locations are under each crate's `src/`.
@@ -372,3 +372,43 @@ Checked and right: the belts' webbing and their anchors' lines; capture points a
 circle's turn and its lies; wells, sumps and Darcy's line; the cutter and its picks; a till's stones and their sizes' share (Turcotte). Suspension rows' tangents and what a leaf has crept; a spring's rainflow and the turn that breaks next; the axle box's horn and faces; the levelling valve's row beside its network; the rack, the torsion bar and its stops; Karwatzki and the
 lever's change-over; the magnet's curve and Shigley's shoes; a draft gear's four branches, what it takes up in the step it leaves its slack in, and the buffers; the rails' rows, their seats, crossings, joints, flats, wear, gauge, welds and points; the crawler's stations, Janosi's bristle as a series row, the chain on its wheels, its shoes' quarters and the
 two tiers' change; the guides' climb, their stones and mud; a tyre's rows, its bore torque and its camber's; its cams over kerbs, the lanes it rests on, its rut and its climb out of it, its walls and the far tier.
+
+## The ninth round: kn-libm, kn-physics, kn-constraint, kn-guard, kn-look-check and the twelve labs
+
+Read at 242411d3 by the same session: of kn-physics and kn-constraint what others wrote, the rest whole. Twenty-nine faults, all mended: one in kn-libm, ten in kn-physics, three in kn-constraint, one in kn-look-check and fourteen, all small, in the labs. The engine's have tests but for the turn set
+by hand; of kn-physics' twelve, ten were seen to fail on the code as it was, and kn-constraint's three.
+
+In kn-libm: **steep powers were less exact than the rest** (`power.rs`, §1465): an exponent multiplies what the logarithm is out by.
+
+In kn-physics:
+
+- **A sleeper whose support was taken by hand hung in the air** (`world/let_go.rs`). A fixed slab moved away, or two bodies told not to touch, as a pair, by group or by layer, took the contact with them, and nothing awake was left to wake what had rested on it. Both wake now, and so does what a fixed body is put into.
+- **`World::mass` told a thousandth of a body cut to another shape** (`world/edit.rs`): only the part that is kept at its origin.
+- **A blow on one of several welded bodies met the wrong mass** (`world/impact.rs`). Its arm was taken from the struck body's middle and not from that of all of them: a bar of two cubes answered 1.9 times too heavy.
+- **Cargo's hold was reckoned with the machine's mass** (`world/topology.rs`, `loaded.rs`): a tall crate stayed stuck to its bed a third of a second after it should have tipped.
+- **What was put on a load that rides on a body did not count** where a hard-pressed step is split (`world/loaded.rs`).
+- **A row on three shafts tied two of them** (`world/islands.rs`), so that a differential's third could sleep while the others turned.
+- **A part put back had lost the water it moves and its drag** (`world/swap.rs`).
+- **The machine solver kept a machine that it has no rows for** (`world/machine.rs`): water put on a part, a joint locked or made to yield, does not change how a world is joined, so it was not looked at; and it never came back afterwards. A ball in a bearing that rubs is refused too.
+- **A rope with no mass, or with none that is a number, was let in** (`world/ropes.rs`), and **a body set down by hand with a turn not of unit length kept it** (`world/topology.rs`).
+
+In kn-constraint:
+
+- **A damped rope between two bodies' middles held up part of its load with its damper** (`lone/ropes.rs`). The way its ends go of themselves within the substep was in the general solver's row and not in the packed one: it stretched two thirds short of `m g L / (E A)`.
+- **A body in flight turned otherwise when something else was in its world** (`lone/stages.rs`, `lone/substep.rs`). With a pendulum far off, or a weight on a rope, a thrown plank's spin was held fixed in space through each substep, as is right only for one that is held. It turns the same to the bit now.
+- **A large block was judged by a set it no longer stood on** (`block/kept.rs`, §1513).
+
+In kn-look-check: **a broken mesh made before anything wore it was never found** (`plugin.rs`). Meshes were looked at in the picture they were made in and by what was drawn then.
+
+In the labs: panels one to three lines short of their own keys (damage's crane and worn yard, air and water's); a run told as clean over its first frames only (stress); smoke that stayed over the next bench while the clock was held, and a rag that gave the smoke's puffs another shape (damage); a lightning bolt drawn again after every skip, and benches not
+drawn until the clock ran (weather); a table's leg bent by each corner's share of a load that stood square on it (physics); a camera's speed read at 60 pictures a second whatever they came at (levels of detail); a free camera that kept the eyes' view (person); the drawbar's keys waiting to wear the plough's shares, a kerb stone called an island, and a test of the articulated truck that
+the flicker test took for another (traction); and a water main that ran four and a half times as fast as time (machines).
+
+Notes, left as they are:
+
+1. Damage's and weather's own keys are among those that fly the camera.
+2. The plough's draft control, set on, stays set in the stony field and before the harrow, where its key does something else.
+3. A saved state leaves out how a body was pressed at the last step, which the next step's split is chosen by.
+
+Checked and right: exp, ln and pow against correctly rounded ones over a hundred million arguments; the articulated trees' passes, the general and the packed rows, the slip's Newton and the blocks' reductions, elimination orders and leaning answers; the held bodies' cache and what wakes it; the sensors, casts, forces and their frames; the guard's own rules on
+themselves; every number the labs' panels read out against the readings they come from, their units, and what each key says it does.

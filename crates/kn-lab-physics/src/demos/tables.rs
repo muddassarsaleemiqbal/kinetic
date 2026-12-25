@@ -57,13 +57,18 @@ fn table(lab: &mut Lab, feet: Pose) {
     lab.readouts.tables.push(Table { body, parts: own });
 }
 
-/// The stress what touches a leg gives its top end, Pa: `at` and `force` in the leg's axes, its middle the origin.
-fn stress(at: DVec3, force: DVec3) -> f64 {
-    let arm = at - DVec3::Y * (LEG.y / 2.0);
-    let moment = arm.cross(force);
+/// The stress in `leg`'s top end, Pa, its table standing at `pose`: from the moment about that end, and the force along the
+/// leg, that all of the `loads` that touch it come to. Loads against one another bend it by what is left of them.
+fn stress(leg: &Part, pose: &Pose, loads: &[BodyLoad]) -> f64 {
+    let on = loads.iter().filter_map(|l| {
+        let at = leg.into_part(pose.inverse().transform_point(l.at));
+        let near = (at.abs() - LEG / 2.0).max_element() < 0.005;
+        let force = (pose.rotation * leg.turn).conjugate() * l.force;
+        near.then(|| ((at - DVec3::Y * (LEG.y / 2.0)).cross(force), force.y))
+    });
+    let (moment, along) = on.fold((DVec3::ZERO, 0.0), |(m, f), (dm, df)| (m + dm, f + df));
     let side = LEG.x;
-    let bending = (moment.x.abs() + moment.z.abs()) * 6.0 / (side * side * side);
-    bending + force.y.abs() / (side * side)
+    (moment.x.abs() + moment.z.abs()) * 6.0 / (side * side * side) + along.abs() / (side * side)
 }
 
 /// Breaks off each leg pressed past the wood's strength over the last step: called after each world step.
@@ -73,14 +78,7 @@ pub(crate) fn snap(lab: &mut Lab) {
     for t in &mut tables {
         let Some(pose) = lab.world.pose(t.body) else { continue };
         lab.world.body_loads(t.body, &mut loads);
-        let past = |leg: &Part| {
-            let on = loads.iter().filter_map(|l| {
-                let at = leg.into_part(pose.inverse().transform_point(l.at));
-                let near = (at.abs() - LEG / 2.0).max_element() < 0.005;
-                near.then(|| stress(at, (pose.rotation * leg.turn).conjugate() * l.force))
-            });
-            on.sum::<f64>() > Material::WOOD.ultimate_strength.value()
-        };
+        let past = |leg: &Part| stress(leg, &pose, &loads) > Material::WOOD.ultimate_strength.value();
         let (top, legs) = t.parts.split_at(1.min(t.parts.len()));
         let (gone, left): (Vec<Part>, Vec<Part>) = legs.iter().partition(|l| past(l));
         if gone.is_empty() {
@@ -110,6 +108,22 @@ mod tests {
             lab.world.step();
             snap(lab);
         }
+    }
+
+    /// A foot's four corners carry a load between them: along the leg, with nothing left to bend it. A push at the foot's
+    /// middle bends it by its lever.
+    #[test]
+    fn a_load_square_on_a_foot_does_not_bend_its_leg() {
+        let leg = parts()[1];
+        let foot = |x: f64, z: f64| leg.at + DVec3::new(x * LEG.x, -LEG.y, z * LEG.z) / 2.0;
+        let load = |at: DVec3, force: DVec3| BodyLoad { at, force, moment: DVec3::ZERO };
+        let square =
+            [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)].map(|(x, z)| load(foot(x, z), DVec3::Y * 250.0));
+        let along = 1000.0 / (LEG.x * LEG.z);
+        assert!((stress(&leg, &Pose::IDENTITY, &square) / along - 1.0).abs() < 1e-9);
+        let push = [load(foot(0.0, 0.0), DVec3::X * 100.0)];
+        let bent = 100.0 * LEG.y * 6.0 / (LEG.x * LEG.x * LEG.x);
+        assert!((stress(&leg, &Pose::IDENTITY, &push) / bent - 1.0).abs() < 1e-9);
     }
 
     /// The tables stand as they are built, whole; a steel ball thrown at a leg breaks it off and goes on, and the drawn

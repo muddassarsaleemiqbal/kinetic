@@ -6,7 +6,8 @@ use kn_units::{Kilograms, Meters};
 use super::joint_here;
 use crate::World;
 use crate::{
-    BodyDesc, BodyId, JointId, JointKind, Material, Payload, Placed, Pose, Settings, Shape, StandIn, SwapError,
+    BodyDamping, BodyDesc, BodyId, JointId, JointKind, Material, Payload, Placed, Pose, Settings, Shape, StandIn,
+    SwapError,
 };
 
 const ARM: DVec3 = DVec3::new(0.8, 0.06, 0.06);
@@ -155,4 +156,46 @@ fn parts_swapped_out_and_back_keep_the_machines_momentum() {
     }
     near(momentum(&w, &sizes, &[(frame, cargo)]), whole, "a quarter of a second");
     assert_eq!(w.faults(), 0);
+}
+
+/// An arm the water drags on is taken out and put back: it is slowed again as it was before, `v = v₀ e^(−c t / m)`. Back,
+/// it had lost its drag, which only being set again gave it.
+#[test]
+fn a_part_put_back_has_its_drag_again() {
+    let (mut w, frame, arms, drums, hubs) = rig();
+    let c = 100.0;
+    let drag = BodyDamping { linear: DMat3::IDENTITY * c, ..BodyDamping::NONE };
+    assert!(w.set_body_damping(arms[0], drag));
+    let place = |w: &World, body: BodyId| {
+        let (pose, (velocity, spin)) = (w.pose(body).unwrap(), w.velocity(body).unwrap());
+        Placed { body, pose, velocity, spin }
+    };
+    let placed: Vec<Placed> = arms.iter().map(|&a| place(&w, a)).collect();
+    let slide = JointKind::Slider { limits: None };
+    let slides: Vec<StandIn> = drums
+        .iter()
+        .map(|&d| StandIn {
+            parent: frame,
+            child: d,
+            desc: joint_here(&w, slide, frame, d, w.pose(d).unwrap().position, DVec3::Y),
+        })
+        .collect();
+    let (out, _) = w.swap_out(&arms, &[], &slides).unwrap();
+    w.swap_back(out, &placed).unwrap();
+    let joints: Vec<JointId> = w.joints().filter(|j| !hubs.contains(j)).collect();
+    for j in joints.into_iter().chain(hubs) {
+        assert!(w.break_joint_now(j));
+    }
+    // Nothing but the water touches it.
+    for other in [frame, arms[1]].into_iter().chain(drums) {
+        w.ignore_contacts(arms[0], other);
+    }
+    let was = w.velocity(arms[0]).unwrap().0;
+    for _ in 0..24 {
+        w.step();
+    }
+    let kept = w.velocity(arms[0]).unwrap().0.length() / was.length();
+    let mass = Material::STEEL.density.value() * ARM.x * ARM.y * ARM.z;
+    let law = (-c * 0.1 / mass).exp();
+    assert!((kept / law - 1.0).abs() < 0.01, "it kept {kept} of its speed for {law}");
 }

@@ -287,7 +287,7 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
         Test::Loose => nuts(&r.nuts.unwrap_or_default()),
         Test::Tow { .. } => pulled(&r.pulled.unwrap_or_default()),
         Test::Rusty => springs(&r.springs.unwrap_or_default()),
-        Test::Kerb { .. } => bent(&r.bent.unwrap_or_default()),
+        Test::Kerb { struck, .. } => bent(&r.bent.unwrap_or_default(), struck),
         Test::Flat { .. } => flat(&r.flat.unwrap_or_default()),
         Test::Launch { .. } => start(&r.start.unwrap_or_default()),
         Test::Fold(_) => folding(&r.pulled.unwrap_or_default(), r.speed),
@@ -419,9 +419,13 @@ fn flat(f: &Flat) -> (String, Tone) {
 }
 
 /// What the kerb has done to the steering.
-fn bent(b: &Bent) -> (String, Tone) {
+fn bent(b: &Bent, struck: Struck) -> (String, Tone) {
     if b.blow <= 0.0 {
-        return ("a traffic island ahead, its nose between the wheels".to_owned(), Tone::Plain);
+        let ahead = match struck {
+            Struck::Island => "a traffic island ahead, its nose between the wheels",
+            Struck::Stone => "a kerb stone ahead, across the left wheels' way",
+        };
+        return (ahead.to_owned(), Tone::Plain);
     }
     let blow = format!("the kerb struck with {:.0} kN", b.blow / 1e3);
     let [near, back] = b.leans.map(|a| a.abs().to_degrees());

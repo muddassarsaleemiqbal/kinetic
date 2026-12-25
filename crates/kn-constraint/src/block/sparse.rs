@@ -8,14 +8,14 @@
 //! chapter 7).
 
 use std::borrow::Cow;
-use std::cell::{OnceCell, RefCell};
+use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use rayon::prelude::*;
 
 use super::groups::{Pieces, Plan};
-use super::kept::Kept;
+use super::kept::{self, Kept};
 use super::lean::Lean;
 use crate::dense::{DEPENDENT, SOFT_ROUNDING};
 
@@ -35,9 +35,6 @@ pub(super) struct Matrix<'a> {
     rows: Listed<'a>,
     /// The piece each of its rows belongs to, where they are known (`groups.rs`).
     pieces: &'a [usize],
-    /// The last free rows it was factorised over, with their references, and what came of it: the same rows are solved again for
-    /// other bounds, round after round (`series.rs`, `coulomb.rs`).
-    last: RefCell<Option<Last>>,
     /// Set where it is a reduction's that leans ([`Matrix::leaning`]).
     lean: Option<Lean<'a>>,
 }
@@ -156,18 +153,21 @@ impl Rows<'_> {
     }
 }
 
-/// See [`Matrix::last`].
-struct Last {
-    free: Vec<usize>,
-    reference: Vec<f64>,
-    /// None where a row depends on the others.
-    factors: Option<Large>,
-}
-
 /// A large matrix's factors: tree by tree, or all its rows as one.
-enum Large {
+#[derive(Debug)]
+pub(crate) enum Large {
     Pieces(Pieces),
     Whole(Factors),
+}
+
+impl Large {
+    /// Solves for `rhs`, in place.
+    pub(super) fn solve(&self, rhs: &mut [f64]) {
+        match self {
+            Self::Pieces(f) => f.solve(rhs),
+            Self::Whole(f) => f.solve(rhs),
+        }
+    }
 }
 
 /// The entries of `row` that are not zero, looked for eight at a time: a large block's row is mostly noughts.
@@ -197,7 +197,6 @@ impl<'a> Matrix<'a> {
             dense: OnceCell::from(Cow::Borrowed(m)),
             rows: Listed::new(Cow::Owned(rows)),
             pieces: &[],
-            last: RefCell::new(None),
             lean: None,
         }
     }
@@ -209,7 +208,7 @@ impl<'a> Matrix<'a> {
             return Self::of(a, n);
         }
         let dense = if a.is_empty() { OnceCell::new() } else { OnceCell::from(Cow::Borrowed(a)) };
-        Self { n, dense, rows: Listed::new(Cow::Borrowed(entries)), pieces: &[], last: RefCell::new(None), lean: None }
+        Self { n, dense, rows: Listed::new(Cow::Borrowed(entries)), pieces: &[], lean: None }
     }
 
     /// Of `a`, read as [`Matrix::read`] does, with `more` added at each of its places (row, column, value).
@@ -225,18 +224,11 @@ impl<'a> Matrix<'a> {
                     *slot += v;
                 }
             }
-            return Self {
-                n,
-                dense: OnceCell::from(Cow::Owned(m)),
-                rows: Listed::default(),
-                pieces: &[],
-                last: RefCell::new(None),
-                lean: None,
-            };
+            return Self { n, dense: OnceCell::from(Cow::Owned(m)), rows: Listed::default(), pieces: &[], lean: None };
         }
         let mut rows = Self::read(a, entries, n).rows;
         rows.add(more);
-        Self { n, dense: OnceCell::new(), rows, pieces: &[], last: RefCell::new(None), lean: None }
+        Self { n, dense: OnceCell::new(), rows, pieces: &[], lean: None }
     }
 
     /// With the piece each of its rows belongs to (`groups.rs`).
@@ -341,17 +333,13 @@ impl<'a> Matrix<'a> {
     /// entry is not finite.
     pub(super) fn solve_among(&self, free: &[usize], rhs: &mut [f64], (reference, kept): (&[f64], &mut Kept)) -> bool {
         if self.large() {
-            let mut last = self.last.borrow_mut();
-            let same = last.as_ref().is_some_and(|l| l.free == free && l.reference == reference);
-            if !same {
-                let factors = self.factors(free, reference);
-                *last = Some(Last { free: free.to_vec(), reference: reference.to_vec(), factors });
+            // The same rows are solved again for other bounds, round after round (`series.rs`, `coulomb.rs`), and turn after turn.
+            if kept.again(free, rhs) {
+                return true;
             }
-            if let Some(factors) = last.as_ref().and_then(|l| l.factors.as_ref()) {
-                match factors {
-                    Large::Pieces(f) => f.solve(rhs),
-                    Large::Whole(f) => f.solve(rhs),
-                }
+            if let Some(factors) = self.factors(free, reference) {
+                factors.solve(rhs);
+                kept.keep(free, kept::Factors::Large(factors));
                 return true;
             }
         }
@@ -472,6 +460,7 @@ fn tiny(own: &[f64], reference: &[f64]) -> f64 {
 type Eliminated = (usize, f64, Entries);
 
 /// A large matrix's `L D Lᵀ`: the rows in the order they were eliminated, each with its pivot and its column of `L`.
+#[derive(Debug)]
 pub(super) struct Factors {
     done: Vec<Eliminated>,
 }

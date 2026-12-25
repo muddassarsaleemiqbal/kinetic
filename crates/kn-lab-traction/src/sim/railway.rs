@@ -1,4 +1,4 @@
-//! Bench 5's ten stations: what a key does to each, its frame, and what it shows.
+//! Bench 5's eleven stations: what a key does to each, its frame, and what it shows.
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, Pose, World};

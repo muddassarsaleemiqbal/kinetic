@@ -75,3 +75,41 @@ fn a_free_discs_spin_comes_round_at_eulers_rate_and_keeps_its_momentum() {
     assert!((rate - exact).abs() < 5e-4 * exact.abs(), "came round at {rate} rad/s, not {exact}");
     assert!(strayed < 1e-5, "its angular momentum strayed by {strayed} of itself");
 }
+
+/// A plank thrown end over end turns the same, to the bit, whatever else its world has in it: a pendulum far off, which the
+/// general solver steps, or a weight on a rope. With either there it turned as if something held it, its spin kept fixed in
+/// space through each step, and in a second it lay a tenth of a radian and more from where it lay by itself.
+#[test]
+fn a_thrown_plank_turns_the_same_whatever_else_there_is() {
+    let away = DVec3::new(50.0, 0.0, 0.0);
+    let thrown = |beside: &dyn Fn(&mut World)| {
+        let mut w = World::default();
+        beside(&mut w);
+        let mut desc =
+            BodyDesc::dynamic(Shape::cuboid(DVec3::new(2.0, 0.2, 0.04)), Material::STEEL, Pose::at(DVec3::ZERO));
+        desc.angular_velocity = DVec3::new(9.0, 6.0, 4.0);
+        let plank = w.add_body(&desc).unwrap();
+        for _ in 0..240 {
+            w.step();
+        }
+        w.pose(plank).unwrap().rotation
+    };
+    let ball = |w: &mut World, at: DVec3| {
+        let shape = Shape::Sphere { radius: kn_units::Meters::new(0.1) };
+        w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(at))).unwrap()
+    };
+    let alone = thrown(&|_| {});
+    let pendulum = thrown(&|w| {
+        let post = super::rope_limits::fixed(w, away);
+        let bob = ball(w, away + DVec3::X);
+        w.add_joint(post, bob, &crate::JointDesc::new(crate::JointKind::Ball, DVec3::ZERO, -DVec3::X, DVec3::X))
+            .unwrap();
+    });
+    let hung = thrown(&|w| {
+        let post = super::rope_limits::fixed(w, away);
+        let bob = ball(w, away - DVec3::Y);
+        w.add_rope(&super::rope_damping::straight(post, bob, 0.0)).unwrap();
+    });
+    assert_eq!(alone, pendulum, "beside a pendulum");
+    assert_eq!(alone, hung, "beside a weight on a rope");
+}

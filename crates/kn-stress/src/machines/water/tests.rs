@@ -39,3 +39,20 @@ fn the_air_vessel_holds_the_main_when_the_valve_is_slammed() {
     assert!(!r.line.burst, "with the vessel it still burst at {:.1} bar", 1e-5 * r.line.highest);
     assert!(r.line.vessel < 0.05, "the vessel's gas was not squeezed: {:.4} m³", r.line.vessel);
 }
+
+/// Asked for time in pieces shorter than its own step, it goes on by all of it and no more.
+#[test]
+fn it_keeps_the_time_it_is_asked_for() {
+    let Some(mut pieces) = WaterMain::new() else { panic!("no main") };
+    let Some(mut steps) = WaterMain::new() else { panic!("no main") };
+    pieces.ease();
+    steps.ease();
+    let (piece, count) = (1.0 / 240.0, 360_u32);
+    for _ in 0..count {
+        pieces.run(piece);
+    }
+    run(&mut steps, piece * f64::from(count) - steps.dt());
+    let [a, b] = [&pieces, &steps].map(|m| m.reading().line);
+    assert!((0.45..0.55).contains(&a.open), "half its three seconds on, its valve stands {:.2} open", a.open);
+    assert!((a.open - b.open).abs() < 0.01, "{} {}", a.open, b.open);
+}

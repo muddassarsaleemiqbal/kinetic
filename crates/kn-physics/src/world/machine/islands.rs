@@ -224,7 +224,9 @@ impl World {
             }
         }
         for (j, e) in self.joints.iter().enumerate().filter(|(_, j)| holds(j.place)) {
-            if joint(&e.desc, [(0, Pose::IDENTITY); 2], None).is_none() {
+            // A ball in a bearing rubs once it carries something, and the solver's balls hold no friction.
+            let rubs = e.desc.kind == kn_articulation::JointKind::Ball && self.bearings.contains_key(&j);
+            if rubs || joint(&e.desc, [(0, Pose::IDENTITY); 2], None).is_none() {
                 refuse(on(j), MachineRefusal::Joint);
             }
         }

@@ -74,7 +74,7 @@ impl World {
 
     /// The box round body `i` where it stands: its shape's own half extents turned into the world, grown by the
     /// margin its collider carries, so that nothing it could touch lies outside the box.
-    fn round(&self, i: usize) -> Option<[DVec3; 2]> {
+    pub(super) fn round(&self, i: usize) -> Option<[DVec3; 2]> {
         let body = self.bodies.get(i)?;
         if body.place == Place::Removed {
             return None;

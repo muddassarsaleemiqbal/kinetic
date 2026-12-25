@@ -6,8 +6,8 @@ use kn_math::DVec3;
 use kn_units::{KilogramMetersSquared, Kilograms, NewtonMeters};
 
 use crate::{
-    BodyDesc, BodyId, JointDesc, JointFriction, JointId, MassProperties, Material, Pose, RowSide, Settings, Shape,
-    World,
+    AddedInertia, BodyDesc, BodyId, JointDesc, JointFriction, JointId, MachineRefusal, MassProperties, Material,
+    PlainBearing, Pose, RowSide, Settings, Shape, World,
 };
 
 const LONG: f64 = 2.0;
@@ -519,4 +519,40 @@ fn what_a_wind_slows_is_slowed_alike() {
         });
         assert!((one - two).abs() < 0.005, "{one} against {two} rad");
     }
+}
+
+/// Water put on a part between two steps, or a plain bearing on a ball, takes the machine off its solver for as long as it
+/// lasts: neither changes how the world is joined, and the solver went on without the one and never came back after the
+/// other.
+#[test]
+fn it_leaves_what_it_has_no_rows_for_and_comes_back() {
+    let mut world = World::new(Settings::default());
+    let beam = Shape::Box { half_extents: DVec3::splat(0.1) };
+    let beam = world.add_body(&BodyDesc::fixed(beam, Material::STEEL, straight(DVec3::ZERO))).unwrap();
+    let bar = part(&mut world, straight(DVec3::new(0.3, -1.0, 0.0)), DVec3::splat(0.1), BAR);
+    let ball = JointDesc::new(JointKind::Ball, DVec3::ZERO, DVec3::new(-0.3, 1.0, 0.0), DVec3::Z);
+    let ball = world.add_joint(beam, bar, &ball).unwrap();
+    world.set_machine_solver(true);
+    let went = |world: &mut World, why: Option<MachineRefusal>| {
+        let mut own = world.clone();
+        own.set_machine_solver(false);
+        for _ in 0..60 {
+            world.step();
+            own.step();
+            assert_eq!(world.machine_refusal(), why);
+        }
+        let apart = world.velocity(bar).unwrap().0 - own.velocity(bar).unwrap().0;
+        assert!(why.is_none() || apart.length() < 1e-12, "{} m/s apart", apart.length());
+    };
+    went(&mut world, None);
+    let water = kn_math::DMat3::IDENTITY * 80.0;
+    assert!(world.set_added_inertia(bar, AddedInertia { mass: water, ..AddedInertia::NONE }));
+    went(&mut world, Some(MachineRefusal::Fluid));
+    assert!(world.set_added_inertia(bar, AddedInertia::NONE));
+    went(&mut world, None);
+    let bearing = PlainBearing { radius: kn_units::Meters::new(0.02), friction: 0.1 };
+    assert!(world.set_joint_bearing(ball, Some(bearing)));
+    went(&mut world, Some(MachineRefusal::Joint));
+    assert!(world.set_joint_bearing(ball, None));
+    went(&mut world, None);
 }

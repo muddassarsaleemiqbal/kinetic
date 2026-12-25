@@ -162,7 +162,7 @@ impl Yard {
                 self.asks = Some(Asks::Seize);
                 return false;
             }
-            Act::Puncture | Act::Wear => {
+            Act::Puncture | Act::Wear if matches!(self.work, Work::Plough | Work::Stony) => {
                 self.asks = Some(if act == Act::Wear { Asks::Wear(Meters::new(WORN)) } else { Asks::Leak(LEAKED) });
                 return false;
             }

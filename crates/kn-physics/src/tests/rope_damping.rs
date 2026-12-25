@@ -102,6 +102,41 @@ fn a_damped_rope_holding_a_load_at_rest_stretches_by_its_weight() {
     assert_eq!(w.faults(), 0);
 }
 
+/// A rope straight from the middle of one body to the middle of another, damped as the one above.
+pub(super) fn straight(from: crate::BodyId, to: crate::BodyId, tension: f64) -> RopeDesc {
+    RopeDesc {
+        start: (from, Anchor::Point(DVec3::ZERO)),
+        sheaves: Vec::new(),
+        end: (to, DVec3::ZERO),
+        diameter: Meters::new(0.04),
+        mass: kn_units::KilogramsPerMeter::new(0.0),
+        stiffness: Newtons::new(EA),
+        retardation: Seconds::new(0.05),
+        tension: Newtons::new(tension),
+    }
+}
+
+/// The same load on a rope with no wheel, 4 m from a fixed point straight to it, by itself in its world: the packed solver
+/// takes it all, and its rope stretches by the same `m g L₀ / (E A)`. Read without the free motion's drift, as the general
+/// solver's was not, the damper took `c g h / 2` of the weight and the rope stretched two thirds short of it. Tolerance
+/// 0.5 %.
+#[test]
+fn a_damped_rope_straight_to_its_load_stretches_by_its_weight() {
+    let mut w = World::default();
+    let g = w.settings().g().value();
+    let (kg, length) = (5000.0, 4.0);
+    let anchor = fixed(&mut w, DVec3::new(0.0, 8.0, 0.0));
+    let load = block(&mut w, DVec3::new(0.0, 8.0 - length, 0.0), kg);
+    let rope = w.add_rope(&straight(anchor, load, kg * g)).unwrap();
+    for _ in 0..180 {
+        sixtieth(&mut w);
+    }
+    let free = w.rope_free_length(rope, 0).unwrap().value();
+    let (stretch, expected) = (w.rope_span_length(rope, 0).unwrap().value() - free, kg * g * free / EA);
+    assert!((stretch / expected - 1.0).abs() < 5e-3, "the rope stretched {stretch} m against {expected} m");
+    assert_eq!(w.faults(), 0);
+}
+
 /// A heavily damped rope's block held against its head, saved and restored, goes on as the world it was saved from, to
 /// the bit (decisions §124): the block's contacts solved in its rope's block and the damper's rate read from the
 /// substep's start are rebuilt each substep from the saved state, with nothing of their own to save.

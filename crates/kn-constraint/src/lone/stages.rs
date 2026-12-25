@@ -79,6 +79,8 @@ pub(crate) struct Context<'a> {
     pub(crate) first: &'a [u32],
     pub(crate) last: &'a [u32],
     pub(crate) loose: &'a [u32],
+    /// Whether each is held by something else ([`super::Lone::tethered`]).
+    pub(crate) tethered: &'a [bool],
     /// The substep, gravity, and the contacts' softness.
     pub(crate) h: f64,
     pub(crate) g: kn_math::DVec3,
@@ -187,7 +189,7 @@ impl<'a> Blocks<'a> {
             Stage::RopeSolve => {
                 let mut guard = self.lone_ropes.lock().unwrap_or_else(PoisonError::into_inner);
                 for r in guard.iter_mut() {
-                    r.solve(cx.state, cx.h);
+                    r.solve(cx.state);
                 }
                 return;
             }
@@ -292,9 +294,9 @@ fn bodies(stage: Stage, block: usize, cx: &Context<'_>) {
     let start = block * BODY_BLOCK;
     let end = (start + BODY_BLOCK).min(cx.state.len());
     let (Some(state), Some(mass)) = (cx.state.get(start..end), cx.mass.get(start..end)) else { return };
-    for (s, m) in state.iter().zip(mass) {
+    for (i, (s, m)) in (start..).zip(state.iter().zip(mass)) {
         if stage == Stage::Free {
-            m.integrate(s, cx.g, cx.h, true);
+            m.integrate(s, cx.g, cx.h, super::is_held(i, cx.first, cx.tethered));
         } else {
             place_body(s, m, cx.h);
         }

@@ -24,6 +24,7 @@ const PIECES: usize = 4;
 pub(super) const SHARED: usize = usize::MAX;
 
 /// One piece's rows, eliminated.
+#[derive(Debug)]
 struct Piece {
     /// Its own rows by their places among the free ones, then the shared rows they meet by theirs among the shared.
     own: Vec<usize>,
@@ -35,6 +36,7 @@ struct Piece {
 }
 
 /// A row of a piece: its place in `Piece::own`, its diagonal, what it is measured against, and its pivot.
+#[derive(Debug)]
 struct Pivot {
     row: usize,
     own: f64,
@@ -43,6 +45,7 @@ struct Pivot {
 }
 
 /// A large matrix's `L D Lᵀ`, piece by piece, and that of what is left over the shared rows.
+#[derive(Debug)]
 pub(super) struct Pieces {
     pieces: Vec<Piece>,
     shared: Vec<usize>,

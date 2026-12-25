@@ -14,6 +14,7 @@ use crate::palette::{self, Tone};
 use crate::sim::{Lab, Rig};
 
 mod air;
+mod electric;
 mod elevator;
 mod express;
 mod helped;
@@ -372,12 +373,12 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Turbine(s) => turbine::turbine_lines(s),
         Rig::Petrol(s) => petrol::petrol_lines(s),
         Rig::Farm(f) => farm_lines(f, lab.sharing),
-        Rig::Motor(m) => stations::motor_lines(m),
-        Rig::Workshop(w) => stations::workshop_lines(w),
+        Rig::Motor(m) => electric::motor_lines(m),
+        Rig::Workshop(w) => electric::workshop_lines(w),
         Rig::Saw(s) => stations::saw_lines(s),
         Rig::Main(m) => stations::main_lines(m),
         Rig::Hoist(h) => hoist::lines(h),
-        Rig::Axle(a) => stations::axle_lines(a),
+        Rig::Axle(a) => electric::axle_lines(a),
         Rig::Tractor(t) => tractor_lines(t, lab.dyno_load),
         Rig::Split(a) => stations::split_lines(a, lab.diff),
         Rig::Pto(p) => stations::pto_lines(p),
@@ -399,8 +400,8 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Helped(h) => helped::helped_lines(h),
         Rig::Stepless(s) => stepless::stepless_lines(s),
         Rig::Scooter(s) => scooter::scooter_lines(s),
-        Rig::Cells(c) => stations::cell_lines(c, lab.warp()),
-        Rig::Crank(c) => stations::crank_lines(c, lab.warp()),
+        Rig::Cells(c) => electric::cell_lines(c, lab.warp()),
+        Rig::Crank(c) => electric::crank_lines(c, lab.warp()),
         Rig::Wagons(p) => stations::wagon_lines(p),
         Rig::Scene(s) => scene_lines(lab, s),
         Rig::Broken => vec![("the bench could not be built".to_owned(), Tone::Bad)],

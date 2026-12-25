@@ -73,6 +73,6 @@ impl Joined {
 
     /// The rows' change of impulses where their velocities change by `by`, as long as the same stay free.
     pub(crate) fn answer_to(&self, by: &[f64]) -> Vec<f64> {
-        super::answer(&self.free, &self.factor, by)
+        super::answer(&self.free, |rhs| self.factor.solve(rhs), by)
     }
 }

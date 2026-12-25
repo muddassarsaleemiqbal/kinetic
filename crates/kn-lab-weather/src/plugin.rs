@@ -56,6 +56,22 @@ impl Plugin for WeatherLabPlugin {
                     camera::fly,
                     sim::keys,
                     sim::rebuild,
+                    (
+                        lanes::wheels,
+                        stand::show,
+                        plough::show,
+                        avalanche::show,
+                        bridge::show,
+                        snowed::show,
+                        woods::show,
+                        tarped::show,
+                        bursts::show,
+                        wire::show,
+                        reached::show,
+                        fitted::show,
+                    )
+                        .chain()
+                        .run_if(sim::fresh),
                     sim::aim,
                     sim::strike,
                     map::draw,

@@ -160,7 +160,13 @@ impl World {
             let b = self.at(p.body);
             match swapped.parts.iter().find(|part| part.0 == b) {
                 Some(&(_, mass, inertia)) => {
-                    let tree = self.put_tree(Tree::single(b, p.pose, mass, inertia, p.spin, p.velocity));
+                    let mut own = Tree::single(b, p.pose, mass, inertia, p.spin, p.velocity);
+                    // The water it moves and its drag, which stayed its own while it was out.
+                    if let Some(l) = own.links.first_mut() {
+                        l.added = self.added.get(&b).copied().unwrap_or(l.added);
+                        l.damping = self.damping.get(&b).copied().unwrap_or(l.damping);
+                    }
+                    let tree = self.put_tree(own);
                     self.reindex(tree);
                     bodies.push(b);
                 }
@@ -209,7 +215,7 @@ impl World {
     /// one that moves less of itself in its stand-in's way than it did in its parts'.
     fn stands_for(&self, b: usize, load: &Payload) -> bool {
         let mass = load.mass.value();
-        let lightened = self.body_export(b).mass + mass;
+        let lightened = self.link_mass(b).unwrap_or(0.0) + mass;
         load.is_valid()
             || (load.centre == DVec3::ZERO
                 && load.inertia == DMat3::ZERO

@@ -10,13 +10,14 @@ use std::sync::OnceLock;
 use super::super::dense::Factor;
 use super::Stood;
 use super::lean::{Lean, Way};
+use super::sparse::Large;
 
 /// The most sets kept for one matrix: a pass goes between two or three.
 const SETS: usize = 4;
 /// The most matrices kept: the biased and the relaxing pass have each its own, by the rows' softness.
 const MATRICES: usize = 3;
-/// The rows up to which a factorisation is kept: past them a block has solves of its own. One that drops rows is kept
-/// whatever its size, for the ways its answers lean (`lean.rs`).
+/// The rows up to which a dense factorisation is kept: past them a block has solves of its own (`sparse.rs`), whose factors
+/// are kept whatever their size. A dense one that drops rows is kept so too, for the ways its answers lean (`lean.rs`).
 const MOST: usize = 256;
 
 /// The factorisations of one matrix, by the rows free in it, the latest first.
@@ -31,15 +32,36 @@ struct Matrix {
 #[derive(Debug)]
 struct Set {
     free: Vec<usize>,
-    factor: Factor,
+    factors: Factors,
     /// What a reduction's answers are leaned by, found when first asked for ([`Lean::ways`]).
     ways: OnceLock<Vec<Way>>,
+}
+
+/// A set's factorisation, however it was made.
+#[derive(Debug)]
+pub(crate) enum Factors {
+    Dense(Factor),
+    /// By its entries (`sparse.rs`).
+    Large(Large),
+}
+
+impl Factors {
+    /// Solves for `rhs`, in place.
+    pub(crate) fn solve(&self, rhs: &mut [f64]) {
+        match self {
+            Self::Dense(f) => f.solve(rhs),
+            Self::Large(f) => f.solve(rhs),
+        }
+    }
 }
 
 /// A block's factorisations, its latest matrix first, and where its rows stood when it last settled.
 #[derive(Debug, Default)]
 pub struct Kept {
     matrices: Vec<Matrix>,
+    /// Whether the last solve's set is the first of the first matrix's. One that was not kept leaves the sets of the solves
+    /// before it there, which say nothing of where the block stands now.
+    current: bool,
     /// Each row's place in the last answer that settled.
     stood: Vec<Stood>,
 }
@@ -63,10 +85,33 @@ fn first<T>(list: &mut [T], same: impl Fn(&T) -> bool) -> bool {
 impl Kept {
     /// The solves from here on are of the block's matrix with `key`: all that tells it from the block's others.
     pub(super) fn take_up(&mut self, key: Vec<f64>) {
+        self.current = false;
         if !first(&mut self.matrices, |m| m.key == key) {
             self.matrices.truncate(MATRICES - 1);
             self.matrices.insert(0, Matrix { key, sets: Vec::new() });
         }
+    }
+
+    /// Solves the rows `free` of the matrix taken up for `rhs` in place, if their factorisation is kept: to the last bit as one
+    /// made anew would.
+    pub(super) fn again(&mut self, free: &[usize], rhs: &mut [f64]) -> bool {
+        let sets = self.matrices.first_mut().map(|m| m.sets.as_mut_slice());
+        self.current = sets.is_some_and(|sets| first(sets, |s| s.free == free));
+        if let Some((_, factors)) = self.latest() {
+            factors.solve(rhs);
+        }
+        self.current
+    }
+
+    /// Keeps the factorisation `factors` of the rows `free` of the matrix taken up, just solved with.
+    pub(super) fn keep(&mut self, free: &[usize], factors: Factors) {
+        if self.matrices.is_empty() {
+            self.matrices.push(Matrix::default());
+        }
+        let Some(Matrix { sets, .. }) = self.matrices.first_mut() else { return };
+        sets.truncate(SETS - 1);
+        sets.insert(0, Set { free: free.to_vec(), factors, ways: OnceLock::new() });
+        self.current = true;
     }
 
     /// Solves the rows `free` of the `n × n` matrix `m`, the one taken up, for `rhs` in place, as `solve_symmetric` solves
@@ -77,14 +122,7 @@ impl Kept {
         (free, reference): (&[usize], &[f64]),
         rhs: &mut [f64],
     ) -> bool {
-        if self.matrices.is_empty() {
-            self.matrices.push(Matrix::default());
-        }
-        let Some(Matrix { sets, .. }) = self.matrices.first_mut() else { return false };
-        if first(sets, |s| s.free == free) {
-            if let Some(set) = sets.first() {
-                set.factor.solve(rhs);
-            }
+        if self.again(free, rhs) {
             return true;
         }
         let f = free.len();
@@ -96,8 +134,7 @@ impl Kept {
         let Some(factor) = Factor::factorise(sub, reference, f) else { return false };
         factor.solve(rhs);
         if f <= MOST || factor.drops() {
-            sets.truncate(SETS - 1);
-            sets.insert(0, Set { free: free.to_vec(), factor, ways: OnceLock::new() });
+            self.keep(free, Factors::Dense(factor));
         }
         true
     }
@@ -120,14 +157,17 @@ impl Kept {
     }
 
     /// The rows that were free when the block was last solved, and their factorisation, if that is kept.
-    pub(super) fn latest(&self) -> Option<(&[usize], &Factor)> {
-        self.matrices.first()?.sets.first().map(|s| (s.free.as_slice(), &s.factor))
+    pub(super) fn latest(&self) -> Option<(&[usize], &Factors)> {
+        let set = self.matrices.first().filter(|_| self.current)?.sets.first()?;
+        Some((set.free.as_slice(), &set.factors))
     }
 
     /// Leans the answer `x` of a reduction's rows, `free` just solved for, to its block's least (`lean.rs`).
     pub(super) fn lean(&self, free: &[usize], lean: &Lean<'_>, x: &mut [f64]) {
         let Some(set) = self.matrices.first().and_then(|m| m.sets.first()).filter(|s| s.free == free) else { return };
-        let ways = set.ways.get_or_init(|| lean.ways(free, set.factor.null_vectors()));
+        // One made by its entries has no row that depends on the others.
+        let Factors::Dense(factor) = &set.factors else { return };
+        let ways = set.ways.get_or_init(|| lean.ways(free, factor.null_vectors()));
         lean.apply(free, ways, x);
     }
 }
@@ -135,7 +175,7 @@ impl Kept {
 #[cfg(test)]
 mod tests {
     use super::super::super::dense::{at, solve_symmetric};
-    use super::super::{Terms, active_set};
+    use super::super::{Terms, active_set, sparse};
     use super::Kept;
 
     /// A set solved from the kept factorisation answers to the last bit as one factorised anew, by its own matrix, and
@@ -169,6 +209,41 @@ mod tests {
             }
         }
         assert_eq!(kept.matrices.iter().map(|m| m.sets.len()).collect::<Vec<_>>(), [2, 2]);
+    }
+
+    /// The latest set is the one last solved, however it was: of a large block by its entries, which come back kept, or dense
+    /// and too many to keep, when it is not known. It named the last dense set, whatever had been solved since.
+    #[test]
+    fn the_latest_set_is_the_one_last_solved() {
+        let n = 300;
+        let entry = |i: usize, j: usize| if i == j { 4.0 } else { f64::from(u8::from(i.abs_diff(j) == 1)) };
+        let m: Vec<f64> = (0..n * n).map(|k| entry(k / n, k % n)).collect();
+        let large = sparse::Matrix::of(&m, n);
+        let mut kept = Kept::default();
+        kept.take_up(vec![1.0]);
+        let free = |f: usize| (0..f).collect::<Vec<usize>>();
+        let latest = |kept: &Kept| kept.latest().map(|(free, _)| free.len());
+        let few = |kept: &mut Kept, f: usize| {
+            let mut x = vec![1.0; f];
+            assert!(kept.solve((&m, n), (&free(f), &vec![4.0; f]), &mut x));
+            x
+        };
+        few(&mut kept, 5);
+        assert_eq!(latest(&kept), Some(5));
+        let by_entries = |kept: &mut Kept, f: usize| {
+            let mut x = vec![1.0; f];
+            assert!(large.solve_among(&free(f), &mut x, (&vec![4.0; f], kept)));
+            x
+        };
+        let once = by_entries(&mut kept, 200);
+        assert_eq!(latest(&kept), Some(200));
+        few(&mut kept, 5);
+        assert_eq!(by_entries(&mut kept, 200), once);
+        assert_eq!((latest(&kept), kept.matrices[0].sets.len()), (Some(200), 2));
+        few(&mut kept, 290);
+        assert_eq!(latest(&kept), None);
+        kept.take_up(vec![2.0]);
+        assert_eq!(latest(&kept), None);
     }
 
     /// Rows that slipped at half their most start the next solve at the whole of it, and it settles on its first set: by

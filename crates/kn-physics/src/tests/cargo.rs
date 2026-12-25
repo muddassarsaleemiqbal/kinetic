@@ -122,3 +122,41 @@ fn a_box_across_two_rails_stands_on_both() {
     println!("{} merges, {fastest:.1e} m/s at most", w.cargo_counts().merges);
     assert!(w.cargo_counts().merges == 0 && fastest < 1e-3);
 }
+
+/// A tall crate, 0.1 m along the bed and 0.6 m high, merged on a bed 34 times its weight that is pushed ever harder, tips
+/// once the bed gains `g · 0.05 / 0.3` = 1.63 m/s² ([`first_slip`]'s bed): its weld lets go within 0.1 s of that. What a
+/// weld may take past its patch's hold goes by what it carries; the whole machine's mass was taken for the crate's, and it
+/// stood stuck to the bed for a third of a second.
+#[test]
+fn a_tall_crate_is_let_go_as_it_tips() {
+    let mut w = World::default();
+    let g_body = ground(&mut w);
+    let plate = Shape::cuboid(DVec3::new(2.0, 0.1, 1.0));
+    let p = w.add_body(&BodyDesc::dynamic(plate, Material::WOOD, Pose::at(DVec3::new(0.0, 1.0, 0.0)))).unwrap();
+    let slide = joint_here(&w, JointKind::Slider { limits: None }, g_body, p, DVec3::new(0.0, 1.0, 0.0), DVec3::X);
+    w.add_joint(g_body, p, &slide).unwrap();
+    let bob = Shape::cuboid(DVec3::splat(0.1));
+    let b = w.add_body(&BodyDesc::dynamic(bob, Material::WOOD, Pose::at(DVec3::new(0.0, 0.6, -0.55)))).unwrap();
+    let pin = joint_here(&w, JointKind::Hinge { limits: None }, p, b, DVec3::new(0.0, 0.95, -0.55), DVec3::X);
+    w.add_joint(p, b, &pin).unwrap();
+    let crate_ = Shape::cuboid(DVec3::new(0.1, 0.6, 0.1));
+    w.add_body(&BodyDesc::dynamic(crate_, Material::WOOD, Pose::at(DVec3::new(0.0, 1.351, 0.0)))).unwrap();
+    w.set_cargo(Some(Cargo::default()));
+    let (total, step) = (450.0 * (0.2 + 0.006 + 0.001), w.settings().step.value());
+    let tips = w.settings().gravity.length() * 0.05 / 0.3;
+    let mut let_go = None;
+    for n in 0..720_u32 {
+        let since = f64::from(n) * step - 1.0;
+        let push = 400.0 * since.max(0.0);
+        w.apply_force(p, DVec3::X * push, w.pose(p).unwrap().position);
+        w.step();
+        if since > 0.0 && w.cargo_counts().splits > 0 {
+            let_go = Some((since, push / total));
+            break;
+        }
+        assert!(since < 0.0 || w.cargo_counts().merged == 1, "it never merged");
+    }
+    let (at, gains) = let_go.expect("it was never let go");
+    let begins = tips * total / 400.0;
+    assert!((0.0..0.1).contains(&(at - begins)), "let go {at} s after the push began, at {gains} m/s², for {begins} s");
+}

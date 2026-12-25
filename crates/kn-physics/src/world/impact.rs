@@ -154,7 +154,7 @@ impl World {
     pub fn struck_mass(&self, body: super::BodyId, at: DVec3, along: DVec3) -> Option<kn_units::Kilograms> {
         let bi = self.at(body);
         let Place::Link { tree, link } = self.bodies.get(bi)?.place else { return None };
-        let side = self.side_on(bi, self.trees.get(tree)?, link, at)?;
+        let side = self.side_on(self.trees.get(tree)?, link, at)?;
         Some(kn_units::Kilograms::new(1.0 / side.inv_mass_along(along)))
     }
 
@@ -162,20 +162,16 @@ impl World {
     fn side(&self, body: usize, at: DVec3) -> Option<Side> {
         let Place::Link { tree, link } = self.bodies.get(body)?.place else { return None };
         let t = self.trees.get(tree).filter(|t| !t.asleep)?;
-        self.side_on(body, t, link, at)
+        self.side_on(t, link, at)
     }
 
     /// Body `body`'s side, on link `link` of `t`, awake or not.
-    fn side_on(&self, body: usize, t: &kn_articulation::Tree, link: usize, at: DVec3) -> Option<Side> {
+    fn side_on(&self, t: &kn_articulation::Tree, link: usize, at: DVec3) -> Option<Side> {
         let l = t.links.get(link).filter(|l| l.mass > 0.0)?;
         let inv = |i: f64| if i > 0.0 { 1.0 / i } else { 0.0 };
         let rot = kn_math::DMat3::from_quat(l.pose.rotation);
         let local = kn_math::DMat3::from_diagonal(DVec3::new(inv(l.inertia.x), inv(l.inertia.y), inv(l.inertia.z)));
-        Some(Side {
-            r: at - self.pose_of(body).position,
-            inv_mass: 1.0 / l.mass,
-            inv_inertia: rot * local * rot.transpose(),
-        })
+        Some(Side { r: at - l.pose.position, inv_mass: 1.0 / l.mass, inv_inertia: rot * local * rot.transpose() })
     }
 }
 

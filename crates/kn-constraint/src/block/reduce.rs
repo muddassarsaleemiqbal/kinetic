@@ -170,12 +170,13 @@ impl Reduced {
     }
 
     /// The block's change of impulses where its rows' velocities change by `by`: what stops the equality rows and those of the
-    /// others that were free when it was last solved.
-    pub(super) fn answer_to(&self, a: &[f64], by: &[f64], kept: &Kept) -> Vec<f64> {
+    /// others that were free when it was last solved; none where those are not known.
+    pub(super) fn answer_to(&self, a: &[f64], by: &[f64], kept: &Kept) -> Option<Vec<f64>> {
         let minus: Vec<f64> = by.iter().map(|b| -b).collect();
         let (y, reduced) = self.eliminate(a, by.len(), &minus);
         let mut xi = vec![0.0; self.ineq.len()];
-        if let Some((free, factor)) = kept.latest() {
+        if !self.ineq.is_empty() {
+            let (free, factor) = kept.latest()?;
             let mut part: Vec<f64> = free.iter().map(|&i| reduced.get(i).copied().unwrap_or(0.0)).collect();
             factor.solve(&mut part);
             for (&i, v) in free.iter().zip(part) {
@@ -187,7 +188,7 @@ impl Reduced {
         }
         let mut x = vec![0.0; by.len()];
         self.assemble(&y, &xi, &mut x);
-        x
+        Some(x)
     }
 
     /// The projection's displacements for the block's active rows: `A y = r` over every equality row and the other

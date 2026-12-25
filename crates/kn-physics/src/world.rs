@@ -35,6 +35,7 @@ mod islands;
 mod kicks;
 mod launch;
 mod layers;
+mod let_go;
 mod loaded;
 mod lock;
 mod loops;

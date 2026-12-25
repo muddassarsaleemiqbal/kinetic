@@ -48,13 +48,17 @@ impl World {
         if self.layers.len() <= bi {
             self.layers.resize(bi + 1, ContactLayers::DEFAULT);
         }
-        if let Some(l) = self.layers.get_mut(bi) {
-            *l = layers;
+        let was = self.layers.get_mut(bi).map_or(layers, |l| core::mem::replace(l, layers));
+        if was == layers {
+            return;
         }
         self.edits += 1;
-        let all = &self.layers;
+        // It may touch what it did not, or no longer what it rested on.
+        self.wake_tree_of(bi);
+        let all = core::mem::take(&mut self.layers);
         let of = |x: usize| all.get(x).copied().unwrap_or_default();
-        self.contacts.retain(|a, b| of(a).allow(of(b)));
+        self.drop_contacts(|a, b| of(a).allow(of(b)));
+        self.layers = all;
     }
 
     /// A body's contact layers.

@@ -98,3 +98,25 @@ fn a_mesh_nothing_placed_a_broken_one_and_two_in_one_plane_are_found() {
         "{fighting:?}"
     );
 }
+
+/// A broken mesh that is made with the lab and worn by something pictures later is found when it is.
+#[test]
+fn a_broken_mesh_kept_for_later_is_found_when_it_is_drawn() {
+    /// What something will wear, and the pictures until it does.
+    #[derive(Resource)]
+    struct Kept(Option<(Mesh3d, MeshMaterial3d<StandardMaterial>, InheritedVisibility)>, u32);
+    let wears = |mut commands: Commands, mut kept: ResMut<Kept>| {
+        kept.1 = kept.1.saturating_sub(1);
+        if kept.1 == 0
+            && let Some(slab) = kept.0.take()
+        {
+            commands.spawn((slab, Placed::at(DVec3::ZERO)));
+        }
+    };
+    let broken = found("kept", |world| {
+        let slab = slab(world, Vec3::new(1.0, 0.0, 1.0));
+        world.insert_resource(Kept(Some(slab), 3));
+        world.resource_mut::<Schedules>().add_systems(Update, wears);
+    });
+    assert_eq!(broken.iter().filter(|(check, _)| check == "CK-3").count(), 1, "{broken:?}");
+}

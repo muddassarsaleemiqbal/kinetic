@@ -243,6 +243,18 @@ mod tests {
         }
     }
 
+    /// A rag put in the blower is one more piece, and the others keep their shapes.
+    #[test]
+    fn a_rag_in_the_blower_changes_no_other_piece() {
+        let mut bay = Workshop::new(Stand::Loom);
+        bay.frame();
+        let before = stand(&bay, 1.0);
+        bay.jam();
+        let after = stand(&bay, 1.0);
+        assert_eq!(after.len(), before.len() + 1);
+        assert!(before.iter().zip(&after).all(|(a, b)| a.shape == b.shape));
+    }
+
     /// The roller shutter's barrel and its motor turn as the door runs, and stand still once it is down.
     #[test]
     fn the_shutters_barrel_turns_while_the_door_runs() {

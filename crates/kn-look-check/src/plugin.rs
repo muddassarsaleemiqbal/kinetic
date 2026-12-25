@@ -30,25 +30,24 @@ impl Plugin for LookCheckPlugin {
     }
 }
 
-/// Every drawn mesh that was made or changed since the last picture is whole. (Bevy keeps empty ones of its own that
-/// nothing draws.)
+/// Every mesh is whole when it is first drawn, and again when it is changed. One made long before something wears it is
+/// looked at when it does. (Bevy keeps empty ones of its own that nothing draws.)
 fn whole(
     mut book: ResMut<Book>,
     mut changed: MessageReader<AssetEvent<Mesh>>,
+    mut looked: Local<HashSet<AssetId<Mesh>>>,
     meshes: Res<Assets<Mesh>>,
     drawn: Query<&Mesh3d>,
 ) {
-    let new = changed.read().filter_map(|event| match event {
-        AssetEvent::Added { id } | AssetEvent::Modified { id } => Some(*id),
-        _ => None,
-    });
-    let new: HashSet<_> = new.collect();
-    if new.is_empty() {
-        return;
+    for event in changed.read() {
+        if let AssetEvent::Added { id } | AssetEvent::Modified { id } | AssetEvent::Removed { id } = event {
+            looked.remove(id);
+        }
     }
-    let worn: HashSet<_> = drawn.iter().map(|m| m.0.id()).filter(|id| new.contains(id)).collect();
-    for id in &worn {
-        if let Some(what) = meshes.get(*id).and_then(mesh::wrong) {
+    for id in drawn.iter().map(|m| m.0.id()) {
+        // One still being read is looked at once it is there.
+        let Some(mesh) = meshes.get(id).filter(|_| looked.insert(id)) else { continue };
+        if let Some(what) = mesh::wrong(mesh) {
             book.fault("CK-3", format!("{id} {what}"));
         }
     }

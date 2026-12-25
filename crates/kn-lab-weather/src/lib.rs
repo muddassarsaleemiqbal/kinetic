@@ -9,7 +9,7 @@
 //! - **Keys:** `C` steps benches 1 to 5 through clear weather, a storm front, a blizzard, freezing rain and a
 //!   thunderstorm (the design's `W` flies the camera); `Tab` steps bench 6 through W1–W5 and `[` and `]` halve and
 //!   double its scale (1 to 8 times, W1 and W5 to 2, as they carry T5); `T` skips an hour and `Shift+T` a day; `Space`
-//!   pauses, and on W4 skips its day; `L` sends a live strike down on the town (benches 5 and 6);
+//!   holds the clock; `L` sends a live strike down on the town (benches 5 and 6);
 //!   `K` cranks bench 4's cold-soaked diesels; `H` runs bench 6 on
 //!   one thread and on ten and compares their hashes; `V` colours the map by pressure, by temperature under the cloud,
 //!   by the ground's water, ice and snow, or by the rain and the storms; `R` builds the bench again. The camera flies
@@ -23,7 +23,7 @@
 //!   the sun and the light, the ground's water, ice and snow, the boom tip's and the mast's wind against the crane's
 //!   limit, what lightning did to the town and the thunder's delay. What a bench is still to carry is named there.
 //! - **Drawing:** the map's 500 m cells as a relief a thousandth of its size (a lab unit is a kilometre), its height
-//!   four times over, each cell coloured by the overlay and made again each second; the cranes' gauges as red posts;
+//!   twelve times over, each cell coloured by the overlay and made again each second; the cranes' gauges as red posts;
 //!   and each strike as a yellow bolt for half a second. South of the map's centre, larger than life, stand bench 2's
 //!   yard, each roof, road and deck coloured by its temperature and frost, bench 3's braking lanes, snowplough, frosty bridges, avalanche and snowed-up pickups, bench 4's wood, and bench 5's masts,
 //!   each read by pointing at it.

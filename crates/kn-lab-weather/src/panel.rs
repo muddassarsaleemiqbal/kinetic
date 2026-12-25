@@ -131,19 +131,8 @@ fn letters(out: &[(String, Color)]) -> FontSize {
     })
 }
 
-/// Rewrites the panel from the last frames; F3 shows and hides it.
-pub(crate) fn refresh(
-    keys: Res<ButtonInput<KeyCode>>,
-    lab: Res<Lab>,
-    look: Res<MapLook>,
-    mut panel: Query<&mut Visibility, With<Panel>>,
-    mut lines: Query<(&PanelLine, &mut TextSpan, &mut TextColor, &mut TextFont)>,
-) {
-    if keys.just_pressed(KeyCode::F3) {
-        for mut v in &mut panel {
-            *v = if *v == Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden };
-        }
-    }
+/// The panel's lines, its map `coloured` by that.
+fn lines(lab: &Lab, coloured: &str) -> Vec<(String, Color)> {
     let frames = &lab.frames;
     let total = avg_worst(frames.iter().map(|f| f.total));
     let weather = avg_worst(frames.iter().map(|f| f.split.weather));
@@ -151,8 +140,8 @@ pub(crate) fn refresh(
     let (physics, terrain, grid) = (side(|f| f.split.physics), side(|f| f.split.terrain), side(|f| f.split.grid));
     let offshore = side(|f| f.split.offshore);
     let mut out: Vec<(String, Color)> = vec![
-        (format!("{}\n", title(&lab)), PLAIN),
-        (format!("{}, coloured by {}\n", readings::clock(&lab.storm), look.overlay.name()), PLAIN),
+        (format!("{}\n", title(lab)), PLAIN),
+        (format!("{}, coloured by {}\n", readings::clock(&lab.storm), coloured), PLAIN),
     ];
     if frames.is_empty() {
         let why = if lab.monster().is_some_and(|(kind, _)| kind == WeatherKind::Skip) {
@@ -172,22 +161,61 @@ pub(crate) fn refresh(
         ));
         out.push((format!("{}\n", readings::pace(side(|f| f.real))), PLAIN));
     }
-    out.extend(budget_lines(&lab, weather));
+    out.extend(budget_lines(lab, weather));
     if let Some((by, took)) = lab.skipped {
         out.push((format!("skipped {:.0} h in {took:.1} s\n", by / 3_600.0), PLAIN));
     }
     out.push((format!("{}\n", readings::centre(&lab.storm)), PLAIN));
-    for line in readings::bench(&lab) {
+    for line in readings::bench(lab) {
         out.push((format!("{line}\n"), PLAIN));
     }
     out.push((format!("1-6 bench  {}T skip  Space hold  V colours  R rebuild  F3", own_keys(lab.bench)), PLAIN));
+    out
+}
+
+/// Rewrites the panel from the last frames; F3 shows and hides it.
+pub(crate) fn refresh(
+    keys: Res<ButtonInput<KeyCode>>,
+    lab: Res<Lab>,
+    look: Res<MapLook>,
+    mut panel: Query<&mut Visibility, With<Panel>>,
+    mut spans: Query<(&PanelLine, &mut TextSpan, &mut TextColor, &mut TextFont)>,
+) {
+    if keys.just_pressed(KeyCode::F3) {
+        for mut v in &mut panel {
+            *v = if *v == Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden };
+        }
+    }
+    let out = lines(&lab, look.overlay.name());
     let size = letters(&out);
-    for (line, mut span, mut colour, mut font) in &mut lines {
+    for (line, mut span, mut colour, mut font) in &mut spans {
         if font.font_size != size {
             font.font_size = size;
         }
         let (text, c) = out.get(line.0).cloned().unwrap_or_default();
         span.0 = kn_shell::text::ascii(&text);
         colour.0 = c;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sim;
+
+    /// Every bench's lines fit the panel, its keys the last.
+    #[test]
+    fn every_benchs_lines_fit() {
+        let mut world = World::new();
+        world.insert_resource(Lab::new());
+        let build = world.register_system(sim::rebuild);
+        for n in 1..=6 {
+            world.resource_mut::<Lab>().ask(WeatherBench::numbered(n).unwrap());
+            world.run_system(build).unwrap();
+            let out = lines(world.resource(), "pressure");
+            // Two more once frames are timed, and one after a skip.
+            assert!(out.len() + 3 <= LINES, "bench {n}: {} lines", out.len());
+            assert!(out.last().unwrap().0.contains("F3"));
+        }
     }
 }

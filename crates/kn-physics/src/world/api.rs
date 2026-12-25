@@ -253,7 +253,7 @@ impl World {
         let pair = (ai.min(bi), ai.max(bi));
         if let Err(at) = self.ignored.binary_search(&pair) {
             self.ignored.insert(at, pair);
-            self.contacts.retain(|a, b| (a, b) != pair);
+            self.drop_contacts(|a, b| (a, b) != pair);
             self.edits += 1;
         }
     }
@@ -265,6 +265,9 @@ impl World {
         if let Ok(at) = self.ignored.binary_search(&(ai.min(bi), ai.max(bi))) {
             self.ignored.remove(at);
             self.edits += 1;
+            // They may stand in each other as they sleep.
+            self.wake_tree_of(ai);
+            self.wake_tree_of(bi);
         }
     }
 
@@ -279,14 +282,17 @@ impl World {
         if self.groups.len() <= bi {
             self.groups.resize(bi + 1, 0);
         }
-        if let Some(g) = self.groups.get_mut(bi) {
-            *g = group;
-        }
+        let was = self.groups.get_mut(bi).map_or(group, |g| core::mem::replace(g, group));
         self.edits += 1;
+        if group != was {
+            // It may touch what it did not, or no longer what it rested on.
+            self.wake_tree_of(bi);
+        }
         if group != 0 {
-            let groups = &self.groups;
+            let groups = core::mem::take(&mut self.groups);
             let same = |a: usize, b: usize| groups.get(a).zip(groups.get(b)).is_some_and(|(x, y)| x == y);
-            self.contacts.retain(|a, b| !same(a, b) || !(a == bi || b == bi));
+            self.drop_contacts(|a, b| !same(a, b) || !(a == bi || b == bi));
+            self.groups = groups;
         }
     }
 

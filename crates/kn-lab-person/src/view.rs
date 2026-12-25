@@ -65,12 +65,27 @@ pub(crate) fn turned(lab: Res<LabRes>, camera: Query<&Flyer>) -> bool {
     camera.iter().any(|f| f.through.is_some() != lab.0.first_person)
 }
 
-/// Writes the first person's view to the camera, over the flying camera's.
-pub(crate) fn first_person(time: Res<Time>, mut lab: ResMut<LabRes>, mut camera: Query<(&mut Flyer, &mut Projection)>) {
+/// The flying camera's own projection, while the first person's stands in its place.
+#[derive(Resource, Default)]
+pub(crate) struct Own(Option<Projection>);
+
+/// Writes the first person's view to the camera, over the flying camera's, and gives that its own back after.
+pub(crate) fn first_person(
+    time: Res<Time>,
+    mut own: ResMut<Own>,
+    mut lab: ResMut<LabRes>,
+    mut camera: Query<(&mut Flyer, &mut Projection)>,
+) {
     let v = view(&mut lab.0, time.delta_secs_f64());
     let Ok((mut flyer, mut projection)) = camera.single_mut() else { return };
     flyer.through = v.as_ref().map(|v| (v.eye, v.rotation()));
-    let Some(v) = v else { return };
+    let Some(v) = v else {
+        if let Some(own) = own.0.take() {
+            *projection = own;
+        }
+        return;
+    };
+    own.0.get_or_insert_with(|| projection.clone());
     if let Projection::Perspective(p) = projection.as_mut() {
         // Bevy's field of view is vertical; the view's is horizontal, at the window's aspect.
         let aspect = f64::from(p.aspect_ratio.max(0.1));
@@ -82,7 +97,34 @@ pub(crate) fn first_person(time: Res<Time>, mut lab: ResMut<LabRes>, mut camera:
 
 #[cfg(test)]
 mod tests {
-    use crate::sim::{Act, Lab};
+    use bevy::prelude::*;
+    use kn_shell::camera::Flyer;
+
+    use crate::sim::{Act, Lab, LabRes};
+
+    /// The flying camera sees as wide after the first person's eyes as before them: it kept their view's width.
+    #[test]
+    fn the_flying_camera_gets_its_own_view_back() {
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<super::Own>();
+        world.insert_resource(LabRes(Lab::new()));
+        let camera = world.spawn((Flyer::default(), Projection::default())).id();
+        let mut look = IntoSystem::into_system(super::first_person);
+        look.initialize(&mut world);
+        let wide = |world: &World| match world.get::<Projection>(camera) {
+            Some(Projection::Perspective(p)) => (p.fov, p.near),
+            _ => (0.0, 0.0),
+        };
+        let own = wide(&world);
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            world.resource_mut::<LabRes>().0.act(Act::View);
+            look.run((), &mut world).unwrap();
+            seen.push(wide(&world));
+        }
+        assert!(seen[0] != own && seen[1] == own, "{own:?}, {seen:?}");
+    }
 
     /// Through the eyes of bench 1's standing worker: the eye about 1.65 m up over their feet, looking along +x.
     #[test]

@@ -268,6 +268,7 @@ impl Scene<'_> {
         self.plan_joined(&mut lone);
         lone.shared.sort_unstable();
         lone.shared.dedup();
+        lone.tether();
         kn_body::profile::phase("plan.colour", || lone.colour(&heads, self.contacts.point_count()));
         lone.heads = heads;
         lone.planned = true;

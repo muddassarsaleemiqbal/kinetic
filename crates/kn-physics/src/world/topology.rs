@@ -59,11 +59,10 @@ pub(super) fn meet(parent: &Pose, child: &Pose, desc: &JointDesc) -> bool {
 }
 
 impl World {
-    /// A moving body's mass, kg (none for a static or removed body).
+    /// A moving body's own mass, kg, welded to others or not (none for a static or removed body).
     pub(crate) fn link_mass(&self, body: usize) -> Option<f64> {
-        let Some(Place::Link { tree, link }) = self.bodies.get(body).map(|b| b.place) else { return None };
-        let off = self.shifted.get(&body).map_or(0.0, |l| l.mass);
-        self.trees.get(tree)?.links.get(link).map(|l| l.mass + off)
+        let own = self.body_export(body);
+        (!own.fixed).then(|| own.mass + self.shifted.get(&body).map_or(0.0, |l| l.mass))
     }
 
     pub(crate) fn join(&mut self, parent: usize, child: usize, desc: &JointDesc) -> Result<usize, JointError> {
@@ -448,6 +447,7 @@ impl World {
         {
             return Err(TeleportError::NotFinite);
         }
+        let pose = Pose::new(pose.position, pose.rotation.normalize());
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
         self.edits += 1;
@@ -459,6 +459,7 @@ impl World {
                 if let Some(p) = self.statics.get_mut(s) {
                     *p = pose;
                 }
+                self.wake_beside(bi);
                 vec![bi]
             }
             Place::Link { tree, link } => {
@@ -530,7 +531,7 @@ impl World {
 
     /// Clears every history involving these bodies.
     fn forget(&mut self, bodies: &[usize]) {
-        self.contacts.retain(|a, b| !bodies.contains(&a) && !bodies.contains(&b));
+        self.drop_contacts(|a, b| !bodies.contains(&a) && !bodies.contains(&b));
         let mut touched = Vec::new();
         for (ji, j) in self.joints.iter_mut().enumerate() {
             if bodies.contains(&j.parent) || bodies.contains(&j.child) {

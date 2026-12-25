@@ -104,9 +104,6 @@ pub(super) fn show(out: &mut Works, bay: &Workshop, spin: Spin) {
     }
     out.put(Shape::cuboid(DVec3::new(0.12, 0.42, 0.12)), IRON, Placed::at(at(1.36, 0.94, -0.06)));
     out.rope(&[at(0.95, 0.77, 0.1), at(1.2, 0.8, 0.1), at(1.28, 1.16, 0.0)], 0.03);
-    if r.jammed {
-        out.put(Shape::cuboid(DVec3::new(0.16, 0.3, 0.06)), BOARD, Placed::at(hub + DVec3::new(0.2, 0.16, 0.13)));
-    }
     // Its smoke, thicker as it gets hotter, and its fire.
     let smoke = if r.smokes[0] { ((r.wire.0 - 200.0) / 400.0).clamp(0.1, 1.0) } else { 0.0 };
     let rises = 0.3 * (r.time * 0.6).rem_euclid(1.0);
@@ -126,5 +123,9 @@ pub(super) fn show(out: &mut Works, bay: &Workshop, spin: Spin) {
             let flame = Shape::cuboid(DVec3::new(0.07, 0.2, 0.05));
             out.put(flame, FLAME, Placed::at(place).scaled([1.0, f32_of(tall / 0.2), 1.0].into()));
         }
+    }
+    // The rag last: a piece keeps the shape it was first drawn with, so what comes and goes stands behind the others.
+    if r.jammed {
+        out.put(Shape::cuboid(DVec3::new(0.16, 0.3, 0.06)), BOARD, Placed::at(hub + DVec3::new(0.2, 0.16, 0.13)));
     }
 }

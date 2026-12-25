@@ -52,6 +52,7 @@ mod express;
 mod helped;
 mod hoist;
 mod hydraulics;
+mod motors;
 mod mowing;
 mod night;
 mod offroad;
@@ -288,9 +289,9 @@ pub(crate) struct Lab {
 /// The starts a press wears bench 1's starter's brushes by.
 const BRUSHES: f64 = 10_000.0;
 
-/// The charges bench 1 steps round.
-/// How long its glow plugs burn on after it runs, s, where they do.
+/// How long bench 1's glow plugs burn on after it runs, s, where they do.
 const AFTER_GLOW: f64 = 60.0;
+/// The charges bench 1 steps round.
 const CHARGES: [f64; 4] = [1.0, 0.75, 0.5, 0.3];
 
 /// The charges the gas turbine's battery steps round: full, nearly empty, and too little to start it on.

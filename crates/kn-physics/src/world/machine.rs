@@ -72,9 +72,8 @@ pub(crate) struct Machine {
     /// The working copy, and the structure and the sleep it was made of; `None` where there is none or the world is
     /// not one it takes.
     built: Option<Built>,
-    kept: Option<MachineRefusal>,
     /// What the world was when it was last looked at, its external rows aside, with its trees' sleep; and what its rows were.
-    of: Option<((u64, u64, usize), Vec<bool>)>,
+    of: Option<((u64, u64, u64), Vec<bool>)>,
     #[serde(default)]
     rows: u64,
     /// Whether it took the last step, all of it, and what kept some machine from it.
@@ -284,16 +283,26 @@ impl World {
         self.take_back(built, h)
     }
 
+    /// A number for what may keep the solver from a machine and is no edit of the world's structure: which bodies something slows or
+    /// loads, and which joints are locked, yield, have a ball's stops or rub by their load.
+    fn kept_from(&self) -> u64 {
+        let on = |sum: u64, key: usize| {
+            let key = u64::try_from(key).unwrap_or(u64::MAX);
+            (sum ^ key.wrapping_add(1)).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29)
+        };
+        let part = |sum: u64, keys: &mut dyn Iterator<Item = usize>| on(keys.fold(sum, on), usize::MAX - 1);
+        let sum = part(0, &mut self.added.keys().copied());
+        let sum = part(sum, &mut self.damping.keys().copied());
+        let sum = part(sum, &mut self.locks.keys().copied());
+        let sum = part(sum, &mut self.yielding.keys().copied());
+        let sum = part(sum, &mut self.ball_stops.keys().copied());
+        part(sum, &mut self.bearings.keys().copied())
+    }
+
     /// Makes the working copy anew if the world has changed since it was made, and says what keeps the solver from any machine of it.
     fn look_over(&self, machine: &mut Machine) {
-        // Which bodies something slows or loads is no edit of the world's structure, and may keep the solver from them.
-        let wet = self
-            .added
-            .keys()
-            .chain(self.damping.keys())
-            .fold(0, |sum: usize, b| sum.wrapping_mul(31).wrapping_add(b + 1));
         let rows = self.active.tie_edits;
-        let of = (self.structure() - rows, self.moves, wet);
+        let of = (self.structure() - rows, self.moves, self.kept_from());
         let alike = machine.of.as_ref().is_some_and(|(was, _)| *was == of);
         let slept = machine.of.as_ref().map(|(_, asleep)| asleep.iter().copied());
         let same = alike

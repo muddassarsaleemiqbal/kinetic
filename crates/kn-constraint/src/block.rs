@@ -7,7 +7,7 @@
 //! section 16.5) settles which limits push and which friction rows slip, each step a dense `L D Lᵀ` solve (Golub & Van
 //! Loan, *Matrix Computations*, 4th ed., algorithm 4.1.2).
 
-use super::dense::{Factor, SOFT, at};
+use super::dense::{SOFT, at};
 use super::rows::{Kind, Owner, Row, Slid, row_trees};
 use crate::part::Part;
 use kn_articulation::ExternalKind;
@@ -115,7 +115,9 @@ impl Block {
         let free = self.kept.latest().map(|(free, _)| free);
         match self.solved_reduced() {
             Some(reduced) => {
-                let others = free.unwrap_or(&[]).iter().filter_map(|&k| reduced.ineq.get(k));
+                // Where all its rows are equalities nothing else is solved.
+                let free = if reduced.ineq.is_empty() { &[][..] } else { free? };
+                let others = free.iter().filter_map(|&k| reduced.ineq.get(k));
                 Some(reduced.eq.iter().chain(others).copied().collect())
             }
             None => free.map(<[usize]>::to_vec),
@@ -126,10 +128,10 @@ impl Block {
     /// so; none where that is not known.
     pub(crate) fn answer_to(&self, by: &[f64]) -> Option<Vec<f64>> {
         if let Some(reduced) = self.solved_reduced() {
-            return Some(reduced.answer_to(&self.a, by, &self.kept));
+            return reduced.answer_to(&self.a, by, &self.kept);
         }
         let (free, factor) = self.kept.latest()?;
-        Some(answer(free, factor, by))
+        Some(answer(free, |rhs| factor.solve(rhs), by))
     }
 
     /// Its rows and those that only joined it ([`Block::idle`]).
@@ -156,11 +158,11 @@ impl Block {
     }
 }
 
-/// What stops a change `by` of the velocities of the rows `free` of a set, `factor` their matrix: a change of impulse for each
+/// What stops a change `by` of the velocities of the rows `free` of a set, `solve` solving their matrix in place: a change of impulse for each
 /// row of the set, none for those not free.
-fn answer(free: &[usize], factor: &Factor, by: &[f64]) -> Vec<f64> {
+fn answer(free: &[usize], solve: impl Fn(&mut [f64]), by: &[f64]) -> Vec<f64> {
     let mut part: Vec<f64> = free.iter().map(|&i| -by.get(i).copied().unwrap_or(0.0)).collect();
-    factor.solve(&mut part);
+    solve(&mut part);
     let mut x = vec![0.0; by.len()];
     for (&i, v) in free.iter().zip(part) {
         if let Some(slot) = x.get_mut(i) {

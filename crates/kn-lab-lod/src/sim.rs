@@ -151,7 +151,13 @@ const KEYS: [(KeyCode, LodBench); 7] = [
 
 /// The keys: a bench by its number, its scale, who the player is, a line brought down, a hash check, the bench
 /// built again.
-pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>, camera: Query<&Flyer>) {
+pub(crate) fn keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    time: Res<Time<Real>>,
+    mut last: Local<Option<(f64, f64)>>,
+    mut lab: ResMut<Lab>,
+    camera: Query<&Flyer>,
+) {
     for (key, bench) in KEYS {
         if keys.just_pressed(key) {
             lab.show(bench);
@@ -209,13 +215,18 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>, camera
                 let next = GALES.iter().copied().find(|g| *g > town.wind().0).unwrap_or(0.0);
                 town.blow((next, 0.0));
             }
-            let was = town.player().map_or(at, |p| p.place);
-            let velocity = (60.0 * (at.0 - was.0), 60.0 * (at.1 - was.1));
+            let velocity = speed(*last, at, time.delta_secs_f64());
             // They see all round: the camera's own way is not asked for.
             town.stand(stands.map(|place| Player { place, way: (0.0, 1.0), velocity, eye: eye.y / SCALE }));
         }
         _ => {}
     }
+    *last = Some(at);
+}
+
+/// The camera's velocity over the ground where it was at `last` a picture of `dt` seconds ago and is `at` now, m/s.
+fn speed(last: Option<(f64, f64)>, at: (f64, f64), dt: f64) -> (f64, f64) {
+    last.filter(|_| dt > 0.0).map_or((0.0, 0.0), |was| ((at.0 - was.0) / dt, (at.1 - was.1) / dt))
 }
 
 /// Whether the bench is to be built again.
@@ -293,5 +304,21 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
     lab.frames.push(frame);
     if lab.frames.len() > WINDOW {
         lab.frames.remove(0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::speed;
+
+    /// The camera goes as fast at any picture rate, and stands where it is first seen: it was taken to have come from the
+    /// town's own player in one sixtieth of a second.
+    #[test]
+    fn the_camera_goes_as_fast_whatever_the_picture_rate() {
+        for rate in [30.0, 60.0, 120.0] {
+            let (east, north) = speed(Some((10.0, 5.0)), (10.0 + 30.0 / rate, 5.0 - 15.0 / rate), 1.0 / rate);
+            assert!((east - 30.0).abs() < 1e-9 && (north + 15.0).abs() < 1e-9, "{east} {north}");
+        }
+        assert_eq!(speed(None, (4000.0, 0.0), 1.0 / 60.0), (0.0, 0.0));
     }
 }

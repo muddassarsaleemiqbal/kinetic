@@ -5,10 +5,10 @@ use bevy::prelude::*;
 use bevy::text::FontSize;
 use kn_stress::bench::{Measure, verdict};
 
-use crate::sim::Lab;
+use crate::sim::{Frame, Lab};
 
 /// Lines the panel holds.
-const LINES: usize = 10;
+const LINES: usize = 11;
 const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
 const RED: Color = Color::srgb(1.0, 0.4, 0.35);
 const PLAIN: Color = Color::srgb(0.95, 0.95, 0.9);
@@ -58,6 +58,20 @@ fn avg_worst(xs: impl Iterator<Item = f64> + Clone) -> [f64; 2] {
     [sum / f64::from(u32::try_from(n).unwrap_or(u32::MAX)), xs.fold(0.0, kn_math::det::max)]
 }
 
+/// What the budget is held against: the last `frames`' times, and what has gone wrong since the scene was built.
+fn measured(frames: &[Frame], scale: u32, faults: [u64; 4]) -> Measure {
+    let hitches = frames.iter().filter(|f| f.event).map(|f| f.total);
+    Measure {
+        scale,
+        faults,
+        frame_ms: avg_worst(frames.iter().map(|f| f.total)),
+        network_step_ms: avg_worst(frames.iter().map(|f| f.network_step)),
+        world_step_ms: avg_worst(frames.iter().map(|f| f.world_step)),
+        hitch_ms: hitches.reduce(kn_math::det::max),
+        ..Measure::default()
+    }
+}
+
 /// Rewrites the panel from the last frames; F3 shows and hides it.
 pub(crate) fn refresh(
     keys: Res<ButtonInput<KeyCode>>,
@@ -74,14 +88,7 @@ pub(crate) fn refresh(
     let info = lab.scene.info();
     let metrics = lab.scene.metrics();
     let [nodes, elements] = metrics.network_size;
-    let hitches: Vec<f64> = frames.iter().filter(|f| f.event).map(|f| f.total).collect();
-    let m = Measure {
-        frame_ms: avg_worst(frames.iter().map(|f| f.total)),
-        network_step_ms: avg_worst(frames.iter().map(|f| f.network_step)),
-        world_step_ms: avg_worst(frames.iter().map(|f| f.world_step)),
-        hitch_ms: (!hitches.is_empty()).then(|| hitches.iter().copied().fold(0.0, kn_math::det::max)),
-        ..Measure::default()
-    };
+    let m = measured(frames, lab.scale, metrics.faults);
     let split = [0, 1, 2, 3].map(|k| avg_worst(frames.iter().map(|f| f.split.get(k).copied().unwrap_or(0.0)))[0]);
     let mut out: Vec<(String, Color)> = vec![(
         format!(
@@ -108,10 +115,37 @@ pub(crate) fn refresh(
     let [faults, fails, unconverged, _] = metrics.faults;
     out.push((format!("faults {faults}, solves failed {fails}, unconverged {unconverged}\n"), PLAIN));
     out.push((format!("{}\n", lab.scene.status()), PLAIN));
-    out.push(("1-9 scene  [ ] scale  R rebuild  F3 panel".to_owned(), PLAIN));
+    out.push(("1-9, 0 and - scene  [ ] scale  R rebuild  F3 panel".to_owned(), PLAIN));
     for (line, mut span, mut colour) in &mut lines {
         let (text, c) = out.get(line.0).cloned().unwrap_or_default();
         span.0 = kn_shell::text::ascii(&text);
         colour.0 = c;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kn_stress::Kind;
+    use kn_stress::bench::verdict;
+
+    use super::{LINES, measured};
+    use crate::sim::Frame;
+
+    /// The panel's lines besides its budget's: the scene, its solvers, its faults, its status and the keys.
+    const OTHERS: usize = 5;
+
+    /// A scene that faulted is red, whatever its times; the panel read no fault of any. Every scene's lines fit, those of
+    /// one at a hundred times the first game's size too.
+    #[test]
+    fn a_fault_is_red_and_every_budget_fits() {
+        let frames = [Frame { event: true, ..Frame::default() }; 3];
+        for kind in Kind::ALL {
+            for scale in [1, 2, 4, 6, 8, 16] {
+                let clean = verdict(kind, &measured(&frames, scale, [0, 0, 0, 7]));
+                assert!(clean.len() + OTHERS <= LINES, "{} x{scale}: {} lines", kind.name(), clean.len());
+                assert!(clean.iter().all(|l| l.pass));
+                assert!(verdict(kind, &measured(&frames, scale, [1, 0, 0, 0])).iter().any(|l| !l.pass));
+            }
+        }
     }
 }

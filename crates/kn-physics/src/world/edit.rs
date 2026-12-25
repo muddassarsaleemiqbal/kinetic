@@ -35,13 +35,24 @@ pub struct LoadCount {
 }
 
 impl World {
-    /// A moving body's own mass, and its principal inertia along its local axes: `None` for a fixed or removed body.
+    /// A moving body's own mass, and its principal inertia along its local axes: `None` for a fixed or removed body. For
+    /// one cut to another shape ([`World::reshape`]), all of its mass, and its moments about its centre of mass along
+    /// those axes.
     #[must_use]
     pub fn mass(&self, body: BodyId) -> Option<MassProperties> {
-        let own = self.body_export(self.at(body));
+        let bi = self.at(body);
+        let own = self.body_export(bi);
+        let (mut mass, mut inertia) = (own.mass, own.inertia);
+        if let Some(rest) = self.shifted.get(&bi) {
+            let whole = mass + rest.mass;
+            // Two masses about their common centre, `m₁ m₂ / (m₁ + m₂)` at the distance between them.
+            let apart = kn_body::steiner(rest.centre) * (mass * rest.mass / whole) + rest.inertia;
+            mass = whole;
+            inertia += DVec3::new(apart.x_axis.x, apart.y_axis.y, apart.z_axis.z);
+        }
         (!own.fixed).then(|| MassProperties {
-            mass: kn_units::Kilograms::new(own.mass),
-            inertia: own.inertia.to_array().map(kn_units::KilogramMetersSquared::new),
+            mass: kn_units::Kilograms::new(mass),
+            inertia: inertia.to_array().map(kn_units::KilogramMetersSquared::new),
             volume: own.shape.volume(),
         })
     }

@@ -37,6 +37,8 @@ pub struct WaterMain {
     vessel: bool,
     running: f64,
     reading: MainReading,
+    /// The time it has been asked to go on and has not yet, s: less than a step.
+    owed: f64,
 }
 
 impl WaterMain {
@@ -55,7 +57,7 @@ impl WaterMain {
         let running = line.reading().pressure;
         let reading =
             MainReading { line: line.reading(), rating: PipeSpec::MAIN.rating.value(), running, vessel, shut: None };
-        Some(Self { line, vessel, running, reading })
+        Some(Self { line, vessel, running, reading, owed: 0.0 })
     }
 
     /// The step its reaches set, s.
@@ -93,6 +95,15 @@ impl WaterMain {
     pub fn again(&mut self) {
         if let Some(fresh) = Self::built(self.vessel) {
             *self = fresh;
+        }
+    }
+
+    /// Goes on by `seconds`, in as many of its own steps as they hold; what is left over waits for the next call.
+    pub fn run(&mut self, seconds: f64) {
+        self.owed += seconds;
+        while self.owed >= self.dt() {
+            self.owed -= self.dt();
+            self.step();
         }
     }
 
