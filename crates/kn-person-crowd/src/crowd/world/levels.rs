@@ -3,6 +3,7 @@
 use kn_math::{DVec3, det};
 use kn_person_motion::gait::Ground;
 
+use super::room::embodied;
 use super::{Crowd, RATE};
 use crate::crowd::agent::{AgentId, Handoff, Transition};
 use crate::lod::Lod;
@@ -43,6 +44,7 @@ impl Crowd {
         self.pick_full();
         for k in 0..self.pending.len() {
             if let Some((i, to, before, _)) = self.pending.get(k).copied() {
+                let to = self.given_room(i, to, before);
                 self.cross(i, to, before, t, ground, changes);
             }
         }
@@ -66,6 +68,20 @@ impl Crowd {
             if let Some(entry) = self.pending.get_mut(*k) {
                 entry.1 = if rank < p.full_count { Lod::Full } else { Lod::Reduced };
             }
+        }
+    }
+
+    /// Level `to` for person `i`, whose state is `before`, or, where it has a body they have no room for yet, the one
+    /// below it that they can have: whoever steps aside, they or the other, they ask again at the next tick.
+    fn given_room(&self, i: usize, to: Lod, before: Handoff) -> Lod {
+        let from = self.agents.get(i).map_or(Lod::Statistical, |a| a.lod);
+        let more = embodied(to) && !embodied(from) || to == Lod::Full && from == Lod::Reduced;
+        if !more || self.has_room(i, before.position) {
+            to
+        } else if embodied(from) {
+            from
+        } else {
+            Lod::Kinematic
         }
     }
 

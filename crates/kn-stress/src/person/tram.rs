@@ -128,16 +128,18 @@ impl Tram {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
     use crate::person::PersonKind;
 
     /// The tram goes down its street through the site's walkways: a hundred workers and the townspeople beyond keep out
     /// of its way, those in whole bodies and those that are points. No one is ever inside its outline, and some did
-    /// wait: they stood within two metres of its lane while it went by.
+    /// wait: they came no nearer to its lane while it went by beside them, and crossed it once it had.
     #[test]
     fn a_crowd_lets_a_tram_through() {
         let mut site = PersonKind::Crowd.build(1).unwrap();
         let ground = |_: f64, _: f64| 0.0;
-        let (mut nearest, mut waited) = (f64::MAX, 0_usize);
+        let (mut nearest, mut held, mut crossed) = (f64::MAX, BTreeMap::new(), BTreeSet::new());
         for step in 0..240 * 45_u32 {
             site.step(&mut crate::person::site::SiteSplit::default());
             if !step.is_multiple_of(60) {
@@ -155,10 +157,16 @@ mod tests {
                 let (x, z) = ((off.x.abs() - tram.half[0]).max(0.0), (off.z.abs() - tram.half[1]).max(0.0));
                 let d = x.hypot(z);
                 nearest = nearest.min(d);
-                waited += usize::from(x == 0.0 && z < 2.0 && s.velocity.length() < 0.4);
+                let side = off.z.signum();
+                if x == 0.0 && z < 2.0 && s.velocity.z * side > -0.1 {
+                    held.entry(i).or_insert(side);
+                }
+                if off.z.abs() > tram.half[1] && held.get(&i).is_some_and(|from| *from == -side) {
+                    crossed.insert(i);
+                }
             }
         }
-        println!("nearest {nearest:.2} m, waited {waited}");
-        assert!(nearest > 0.05 && waited > 0, "{nearest} m, {waited}");
+        println!("nearest {nearest:.2} m, held {held:?}, of whom crossed {crossed:?}");
+        assert!(nearest > 0.05 && !crossed.is_empty(), "{nearest} m, held {held:?}, crossed {crossed:?}");
     }
 }

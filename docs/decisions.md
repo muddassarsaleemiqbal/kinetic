@@ -34866,3 +34866,39 @@ S15, S16 and S18 again. Every number stays as it was, bit for bit.
   ground, which only fill growing denser needs, and one that pushes nothing out ends there.
 - A block that slides is looked for soil only in the cells that stand steeper than any soil lies, and gathers from a neighbour only where one of its trickles
   comes over.
+}
+
+}
+
+## §1379 Nobody in a crowd stands where someone else does, and a body is given only where there is room (2026-12-25, a fault, scene P3)
+
+**The fault.** In the crowd scene's first six seconds 39 pairs of near people came within 0.45 m of one another,
+middle to middle, 27 of them in the very frame the later one's body was put in, some with their pelvises 1 to 6 cm
+apart. The contacts then threw them apart with up to 1,390 N·s in a step, where a person's weight is 3. Those piles,
+two to five people with 200 to 660 contact rows, were 97 % of the scene's sweeps. Three causes: people who wait at the
+end of one street wait on nearly one spot, and the social force is soft and nothing at all for two on one spot; a body
+was put in without a look at who stands there; and a full body walked on along the heading it came in on, round
+nobody.
+
+**The rule.**
+
+1. *Walkers keep a body's breadth.* After the social force's step the kinematic walkers nearer than 0.5 m to anyone
+   (the depth of the *Highway Capacity Manual*'s standing body) are moved apart, three rounds a tick, each half the
+   way or all of it from one who has a body, no faster than 1 m/s, so nobody jumps. Every round reads one snapshot, so
+   the threads don't show.
+2. *A body only where there is room.* Someone who should get a body, or a fuller one, while a person with a body
+   stands within 0.49 m stays a level below and asks again at the next tick.
+3. *One steering law.* The bodies go where the crowd's own walkers would: along their route and schedule, round the
+   others, out of the vehicles' way. A full body turns to go there, at most a quarter turn in two seconds (an
+   estimate). Before, it walked straight on, and gave way to vehicles alone.
+
+**What it does**, 900 frames of P3 against main 4a7d7295: pairs ever under 0.45 m 59 to 15 (those left brush past at
+0.37 m or more, where the simplified bodies touch at 0.40); pairs under 0.2 m at frame 59, 8 to none; full bodies on
+the ground at once, at most 10 to 4 of 25 in the half-second readings. A frame of P3 takes, medians of three in turn,
+100.5 to 23.9 ms after 60 frames and 83.1 to 26.5 after 120: the piles were the cost. P3's hash changes, by design.
+The crowd's own share stays at 0.8 ms: after the first round only those near to someone are looked at again, and the
+grid finds the three cells of a column in one search instead of three. In `kn-stress` a tram still passes them all, no
+nearer than 0.52 m; its test now asks that someone is held at the lane's edge and crosses once it has gone by, where
+it asked for one who stands still: they walk round the site's rings now and stroll along the lane while they wait.
+
+**Not done.** Full bodies turn and stop, and don't sidestep yet.

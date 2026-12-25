@@ -9,7 +9,7 @@ mod agent;
 mod world;
 
 pub use agent::{AgentId, Handoff, Transition};
-pub use world::Crowd;
+pub use world::{BREADTH, Crowd, RATE};
 
 #[cfg(test)]
 mod tests;

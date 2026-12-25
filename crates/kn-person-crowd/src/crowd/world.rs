@@ -12,6 +12,9 @@ use crate::social_force::{Params, drive, repulsion};
 use crate::vehicles::{Vehicle, give_way};
 
 mod levels;
+mod room;
+
+pub use room::BREADTH;
 
 /// The kinematic tier's rate, Hz: every eighth 240 Hz step (`person-body-balance.md` §5).
 pub const RATE: u32 = 30;
@@ -98,18 +101,21 @@ impl Crowd {
         &self.vehicles
     }
 
-    /// The velocity at which someone whose body is stepped elsewhere goes now, who stands at `at` and means to walk at
-    /// `means`: they give way to the vehicles. One who means to stand and whose schedule has them walking has been held
-    /// up, and sets off `facing` at its pace.
+    /// The velocity at which someone whose body is stepped elsewhere goes now, by where it was reported last: the one
+    /// a kinematic walker there would come to, along their route, round the others and giving way to the vehicles.
+    /// None for no such person.
     #[must_use]
-    pub fn steers(&self, id: AgentId, at: DVec3, means: DVec3, facing: DVec3) -> DVec3 {
-        let pace = |a: &Agent| self.routes.get(a.plan.route).map_or(0.0, |r| a.plan.at(r, self.time()).1.length());
-        let means = if self.vehicles.is_empty() || means.length() > 0.1 {
-            means
-        } else {
-            facing * self.agent(id).map_or(0.0, pace)
-        };
-        give_way(at, means, FASTEST * means.length(), &self.vehicles).0
+    pub fn steers(&self, id: AgentId, ground: &(impl Ground + Sync)) -> Option<DVec3> {
+        let me = usize::try_from(id.0).ok()?;
+        let a = self.agents.get(me)?;
+        let (go, push) = self.about().means(a, me, ground, self.time());
+        Some((go + push * self.params.relaxation).clamp_length_max(FASTEST * a.plan.schedule.speed))
+    }
+
+    /// What a walker's step reads of the others.
+    fn about(&self) -> About<'_> {
+        let Self { agents, routes, grid, params, vehicles, .. } = self;
+        About { agents, routes, grid, params, vehicles }
     }
 
     /// The crowd's time, s.
@@ -199,16 +205,17 @@ impl Crowd {
         self.live.extend(self.agents.iter().enumerate().filter(|(_, a)| a.lod != Lod::Statistical).map(|(i, _)| i));
         let agents = &self.agents;
         self.grid.rebuild(self.live.iter().filter_map(|i| agents.get(*i).map(|a| (*i, a.state.position))));
-        let (routes, params, grid) = (&self.routes, &self.params, &self.grid);
-        let vehicles = &self.vehicles;
+        let mut next = core::mem::take(&mut self.next);
+        let about = self.about();
         self.live
             .par_iter()
             .map(|i| match agents.get(*i) {
-                Some(a) if a.lod == Lod::Kinematic => walk(a, *i, agents, routes, grid, params, vehicles, ground, t, h),
+                Some(a) if a.lod == Lod::Kinematic => about.walk(a, *i, ground, t, h),
                 Some(a) => a.state,
                 None => Handoff::default(),
             })
-            .collect_into_vec(&mut self.next);
+            .collect_into_vec(&mut next);
+        self.next = next;
         for (i, s) in self.live.iter().zip(&self.next) {
             if let Some(a) = self.agents.get_mut(*i)
                 && a.lod == Lod::Kinematic
@@ -216,59 +223,71 @@ impl Crowd {
                 a.state = *s;
             }
         }
+        self.make_room();
+        for i in &self.live {
+            if let Some(a) = self.agents.get_mut(*i).filter(|a| a.lod == Lod::Kinematic) {
+                a.state.position.y = ground.height(a.state.position.x, a.state.position.z);
+            }
+        }
     }
 }
 
-/// One kinematic walker's next state: the drive towards their schedule (slowed by the slope's Tobler factor, with
-/// a catch-up towards the scheduled point), the pushes of everyone within reach in the grid's order, a semi-implicit
-/// step capped at 1.3 times the schedule's speed, and the ground's height.
-#[expect(clippy::too_many_arguments, reason = "the step's read-only inputs, passed down from the tick")]
-fn walk(
-    a: &Agent,
-    me: usize,
-    agents: &[Agent],
-    routes: &[Route],
-    grid: &Grid,
-    params: &Params,
-    vehicles: &[Vehicle],
-    ground: &(impl Ground + Sync),
-    t: f64,
-    h: f64,
-) -> Handoff {
-    let s = a.state;
-    let fastest = FASTEST * a.plan.schedule.speed;
-    let (aim, aim_v) = routes.get(a.plan.route).map_or((s.position, DVec3::ZERO), |r| a.plan.at(r, t));
-    let along = if aim_v.length() > 1e-9 { aim_v.normalize() } else { DVec3::ZERO };
-    let rise = ground.height(s.position.x + along.x * SLOPE_SPAN, s.position.z + along.z * SLOPE_SPAN)
-        - ground.height(s.position.x - along.x * SLOPE_SPAN, s.position.z - along.z * SLOPE_SPAN);
-    let slope = if along == DVec3::ZERO { 0.0 } else { rise / (2.0 * SLOPE_SPAN) };
-    let gap = DVec3::new(aim.x - s.position.x, 0.0, aim.z - s.position.z);
-    let mut desired = aim_v * tobler(slope) + gap * CATCH_UP;
-    let len = desired.length();
-    if len > fastest {
-        desired *= fastest / len;
-    }
-    let facing = DVec3::new(det::cos(s.heading), 0.0, det::sin(s.heading));
-    let (go, push) = give_way(s.position, desired, fastest, vehicles);
-    let mut accel = drive(go, s.velocity, params) + push;
-    grid.near(s.position, |j| {
-        if j != me
-            && let Some(b) = agents.get(j)
-        {
-            accel += repulsion(s.position - b.state.position, b.state.velocity, facing, params);
+/// What a walker's step reads of the others.
+struct About<'c> {
+    agents: &'c [Agent],
+    routes: &'c [Route],
+    grid: &'c Grid,
+    params: &'c Params,
+    vehicles: &'c [Vehicle],
+}
+
+impl About<'_> {
+    /// Where person `a`, the `me`th, means to go at time `t` and the pushes on them, m/s²: the drive towards their
+    /// schedule (slowed by the slope's Tobler factor, with a catch-up towards the scheduled point), out of the
+    /// vehicles' way, and the pushes of everyone within reach in the grid's order.
+    fn means(&self, a: &Agent, me: usize, ground: &(impl Ground + Sync), t: f64) -> (DVec3, DVec3) {
+        let s = a.state;
+        let fastest = FASTEST * a.plan.schedule.speed;
+        let (aim, aim_v) = self.routes.get(a.plan.route).map_or((s.position, DVec3::ZERO), |r| a.plan.at(r, t));
+        let along = if aim_v.length() > 1e-9 { aim_v.normalize() } else { DVec3::ZERO };
+        let rise = ground.height(s.position.x + along.x * SLOPE_SPAN, s.position.z + along.z * SLOPE_SPAN)
+            - ground.height(s.position.x - along.x * SLOPE_SPAN, s.position.z - along.z * SLOPE_SPAN);
+        let slope = if along == DVec3::ZERO { 0.0 } else { rise / (2.0 * SLOPE_SPAN) };
+        let gap = DVec3::new(aim.x - s.position.x, 0.0, aim.z - s.position.z);
+        let mut desired = aim_v * tobler(slope) + gap * CATCH_UP;
+        let len = desired.length();
+        if len > fastest {
+            desired *= fastest / len;
         }
-    });
-    let mut velocity = s.velocity + DVec3::new(accel.x, 0.0, accel.z) * h;
-    let speed = velocity.length();
-    if speed > fastest {
-        velocity *= fastest / speed;
+        let facing = DVec3::new(det::cos(s.heading), 0.0, det::sin(s.heading));
+        let (go, mut push) = give_way(s.position, desired, fastest, self.vehicles);
+        self.grid.near(s.position, |j| {
+            if let Some(b) = self.agents.get(j).filter(|_| j != me) {
+                push += repulsion(s.position - b.state.position, b.state.velocity, facing, self.params);
+            }
+        });
+        (go, DVec3::new(push.x, 0.0, push.z))
     }
-    let mut position = s.position + velocity * h;
-    position.y = ground.height(position.x, position.z);
-    Handoff {
-        position,
-        velocity,
-        heading: heading(velocity, s.heading),
-        phase: advance(s.phase, velocity, a.plan.stature, h),
+
+    /// One kinematic walker's next state: a semi-implicit step of `h` capped at 1.3 times the schedule's speed, and the
+    /// ground's height.
+    fn walk(&self, a: &Agent, me: usize, ground: &(impl Ground + Sync), t: f64, h: f64) -> Handoff {
+        let s = a.state;
+        let fastest = FASTEST * a.plan.schedule.speed;
+        let (go, push) = self.means(a, me, ground, t);
+        let accel = drive(go, s.velocity, self.params) + push;
+        let mut velocity = s.velocity + DVec3::new(accel.x, 0.0, accel.z) * h;
+        let speed = velocity.length();
+        if speed > fastest {
+            velocity *= fastest / speed;
+        }
+        let mut position = s.position + velocity * h;
+        position.y = ground.height(position.x, position.z);
+        Handoff {
+            position,
+            velocity,
+            heading: heading(velocity, s.heading),
+            phase: advance(s.phase, velocity, a.plan.stature, h),
+        }
     }
 }

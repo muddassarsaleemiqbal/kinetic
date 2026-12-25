@@ -23,7 +23,7 @@ pub mod routes;
 pub mod social_force;
 pub mod vehicles;
 
-pub use crowd::{AgentId, Crowd, Handoff, Transition};
+pub use crowd::{AgentId, BREADTH, Crowd, Handoff, RATE, Transition};
 pub use lod::{Lod, LodPolicy};
 pub use routes::{Plan, Route, Schedule};
 pub use vehicles::Vehicle;

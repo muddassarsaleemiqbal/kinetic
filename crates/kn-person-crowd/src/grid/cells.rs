@@ -42,11 +42,10 @@ impl Grid {
     pub fn near(&self, p: DVec3, mut visit: impl FnMut(usize)) {
         let (cx, cz) = self.cell(p);
         for x in cx - 1..=cx + 1 {
-            for z in cz - 1..=cz + 1 {
-                let start = self.entries.partition_point(|e| (e.0, e.1) < (x, z));
-                for e in self.entries.iter().skip(start).take_while(|e| e.0 == x && e.1 == z) {
-                    visit(e.2);
-                }
+            // The three cells of one `x` lie one after the other.
+            let start = self.entries.partition_point(|e| (e.0, e.1) < (x, cz - 1));
+            for e in self.entries.iter().skip(start).take_while(|e| e.0 == x && e.1 <= cz + 1) {
+                visit(e.2);
             }
         }
     }

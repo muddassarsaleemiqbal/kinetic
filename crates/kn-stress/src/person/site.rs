@@ -664,8 +664,8 @@ impl Party {
             self.near.report(world, &level, crowd);
             if !self.trams.is_empty() {
                 crowd.set_vehicles(self.trams.iter().filter_map(|t| t.seen(world)));
-                self.near.steer(crowd, &level);
             }
+            self.near.steer(crowd, &level);
         }
         self.changes.clear();
         let observer = self.observer.at(crate::time_of(self.steps, crate::DT_COUPLED));

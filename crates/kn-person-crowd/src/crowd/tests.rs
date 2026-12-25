@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use kn_math::{DVec3, det};
 
-use super::{Crowd, Handoff, Transition};
+use super::{BREADTH, Crowd, Handoff, Transition};
 use crate::lod::{Lod, LodPolicy};
 use crate::routes::{Route, scatter};
 
@@ -169,4 +169,56 @@ fn a_lone_walker_keeps_to_schedule() {
     );
     assert_eq!(c.lod(super::AgentId(0)), Some(Lod::Kinematic));
     assert!((s.position - aim).length() < 1.0 && (s.velocity.length() - v.length()).abs() < 0.05);
+}
+
+/// Twelve people whose schedules have them all wait on one spot at a street's end stand apart there all the same, and
+/// those who take a body do so with room about them, though the stand-in for the bodies never moves aside.
+#[test]
+fn nobody_stands_in_anybody_else() {
+    let flat = |_: f64, _: f64| 0.0;
+    let street = Route::new(&[DVec3::new(60.0, 0.0, 0.0), DVec3::ZERO]).unwrap_or_else(|| unreachable!());
+    let mut plans = scatter(5, 12, core::slice::from_ref(&street));
+    for p in &mut plans {
+        p.schedule.offset = 80.0;
+        p.schedule.away = 1_000.0;
+        p.side = 0.0;
+    }
+    let mut c = Crowd::new(vec![street], &plans, LodPolicy::DESIGN);
+    let at = |c: &Crowd| -> Vec<_> {
+        let people = (0..12).map(super::AgentId);
+        people.filter_map(|id| Some((id, c.lod(id)?, c.state(id, &flat)?.position))).collect()
+    };
+    let mut bodies = 0;
+    for tick in 0..300 {
+        let mut changes = Vec::new();
+        c.tick(DVec3::new(2.0, 0.0, 2.0), &flat, &mut changes);
+        let all = at(&c);
+        for t in changes.iter().filter(|t| matches!(t.to, Lod::Full | Lod::Reduced)) {
+            bodies += 1;
+            for (id, lod, p) in &all {
+                let apart = (*p - t.after.position).length();
+                assert!(
+                    *id == t.id || matches!(lod, Lod::Kinematic | Lod::Statistical) || apart > BREADTH - 0.011,
+                    "tick {tick}: {:?} takes a body {apart} m from {id:?}",
+                    t.id
+                );
+            }
+        }
+    }
+    let all = at(&c);
+    let embodied = |lod: Lod| matches!(lod, Lod::Full | Lod::Reduced);
+    let nearest = |which: &dyn Fn(Lod, Lod) -> bool| {
+        let pairs = all.iter().flat_map(|a| all.iter().filter(move |b| b.0 > a.0).map(move |b| (a, b)));
+        pairs.filter(|(a, b)| which(a.1, b.1)).map(|(a, b)| (a.2 - b.2).length()).fold(f64::INFINITY, f64::min)
+    };
+    let (between, others) =
+        (nearest(&|a, b| embodied(a) && embodied(b)), nearest(&|a, b| !embodied(a) || !embodied(b)));
+    let farthest = all.iter().map(|a| a.2.length()).fold(0.0, f64::max);
+    eprintln!(
+        "{bodies} bodies; nearest {between:.3} m, one without {others:.3}, farthest {farthest:.2} from the spot; {:?}",
+        c.counts()
+    );
+    // One left among eleven who never step aside, as these stand-ins do not, has no room, and so no body: but is on
+    // nobody's spot.
+    assert!(bodies >= 11 && between > BREADTH - 0.011 && others > 0.5 * BREADTH && farthest < 2.5);
 }

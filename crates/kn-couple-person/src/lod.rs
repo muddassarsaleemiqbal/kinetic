@@ -7,17 +7,20 @@
 //! - **Into a body.** The body is put where the hand-off says: the reduced body's centre of mass over its ground
 //!   point; the full body spawned standing in quiet stance facing the heading and moved whole so its centre of mass
 //!   stands over the ground point, then set moving at the hand-off's velocity, its joints at rest relative to one
-//!   another. A full body walks on along the heading it came in on at the hand-off's speed (at most 1.3 m/s, the
-//!   walk's measured range, `docs/decisions.md` §428); a reduced one walks at the hand-off's velocity.
+//!   another. It walks on at the hand-off's velocity until [`Near::steer`] says where to: along their route, round
+//!   the others and out of the vehicles' way, as the crowd's own walkers go. A full body turns to go there, at most
+//!   1.3 m/s, the walk's measured range (`docs/decisions.md` §428).
 //! - **The phase.** Neither body reads a gait phase from its feet yet: the seam carries the phase on at the walk's
 //!   cadence (two steps a cycle) from the one it came in with, so it is continuous across every crossing.
 //! - **Out of a body.** The body's last report is the crowd's state; the body is taken out of the world.
 //!
 //! People are kept in id order and stepped in it.
 
+use core::f64::consts::{PI, TAU};
+
 use kn_math::{DQuat, DVec3, det};
 use kn_person_body::{Build, Layout, Segment};
-use kn_person_crowd::{AgentId, Crowd, Handoff, Lod, Transition};
+use kn_person_crowd::{AgentId, Crowd, Handoff, Lod, RATE, Transition};
 use kn_person_motion::Cadence;
 use kn_person_motion::gait::Ground;
 use kn_physics::{Pose, World};
@@ -32,6 +35,9 @@ mod tests;
 
 /// The fastest a full body is asked to walk, m/s (the walk's measured range, `docs/decisions.md` §428).
 const FASTEST: f64 = 1.3;
+/// The fastest a near person turns their heading, rad/s: a quarter turn in two seconds, two walking steps or three
+/// (an estimate).
+const TURNS: f64 = core::f64::consts::FRAC_PI_4;
 /// Below this a body stands, m/s.
 const STANDING: f64 = 0.1;
 
@@ -53,10 +59,7 @@ pub struct Embodied {
     pub body: Body,
     /// The heading they walk along, rad about +y from +x.
     heading: f64,
-    /// The velocity they walk at, horizontal.
-    velocity: DVec3,
-    /// The velocity they go at now: that, or less or another way for a vehicle.
-    #[serde(default)]
+    /// The velocity they go at now, horizontal: their hand-off's, then what [`Near::steer`] says.
     goes: DVec3,
     /// The gait's phase, carried at the cadence.
     phase: f64,
@@ -130,15 +133,7 @@ impl Embodied {
             Lod::Full => Body::Full(Box::new(spawn_full(world, build, h, flat, ground, group)?)),
             _ => return Err(SpawnError::Body),
         };
-        Ok(Self {
-            id,
-            body,
-            heading: h.heading,
-            velocity: flat,
-            goes: flat,
-            phase: h.phase,
-            stature: build.stature().value(),
-        })
+        Ok(Self { id, body, heading: h.heading, goes: flat, phase: h.phase, stature: build.stature().value() })
     }
 
     /// The level of its body.
@@ -150,15 +145,23 @@ impl Embodied {
         }
     }
 
+    /// Turns the heading towards the way they go, by `most` rad at the most.
+    fn turn(&mut self, most: f64) {
+        if self.goes.length() > STANDING {
+            let to = det::atan2(self.goes.z, self.goes.x);
+            let off = (to - self.heading + PI).rem_euclid(TAU) - PI;
+            self.heading = (self.heading + off.clamp(-most, most) + PI).rem_euclid(TAU) - PI;
+        }
+    }
+
     /// Sets the body's drives and forces for the next step of `world`, and carries the phase on a step.
     pub fn control(&mut self, world: &mut World, ground: &impl Ground) {
         let dt = world.settings().step.value();
-        // A full body goes on the way it faces or stands: it does not sidestep a vehicle.
-        let on = match self.body {
+        // A full body goes on the way it faces or stands: it turns, and does not sidestep.
+        let speed = match self.body {
             Body::Reduced(_) => self.goes.length(),
             Body::Full(_) => self.goes.dot(facing(self.heading)).max(0.0),
         };
-        let speed = if self.goes == self.velocity { self.velocity.length() } else { on };
         match &mut self.body {
             Body::Reduced(r) => r.walk(world, self.goes),
             Body::Full(p) => {
@@ -314,11 +317,13 @@ impl Near {
         }
     }
 
-    /// Has every near body give way to the vehicles that `crowd` knows of, by where it was reported last.
-    pub fn steer(&mut self, crowd: &Crowd, ground: &impl Ground) {
+    /// Has every near body go along its route, round the others and out of the vehicles' way, as `crowd` has its own
+    /// walkers do, by where it was reported last: once a tick of the crowd's.
+    pub fn steer(&mut self, crowd: &Crowd, ground: &(impl Ground + Sync)) {
         for e in &mut self.people {
-            if let Some(h) = crowd.state(e.id, ground) {
-                e.goes = crowd.steers(e.id, h.position, e.velocity, facing(e.heading));
+            if let Some(goes) = crowd.steers(e.id, ground) {
+                e.goes = goes;
+                e.turn(TURNS / f64::from(RATE));
             }
         }
     }
