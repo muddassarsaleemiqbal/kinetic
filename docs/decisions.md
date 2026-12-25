@@ -38371,3 +38371,17 @@ and at 240 Hz that is 7 % too high. A second-order hand-over would mend both.
 **Left.** The slip control sees a wheel that runs away and not one that locks as its motor brakes; a series motor's braking falls off with its speed, so it does not lock one. A machine in a turn pays its tracks' compaction where they stand.
 
 **Tests.** `a_gear_loses_work_both_ways`, `a_sleeper_cut_at_speed_stays_cut`, `a_wheelset_with_its_left_wheel_clear_still_rolls`.
+
+## 1596. What a second reading of kn-couple-terrain found: tilted edges that cut flat, a slide that went through thin walls, and a bank that filled with water a third too slowly (`blade/`, `scoop.rs`, `tine/`, `landslide.rs`, `slump.rs`; gate row W4) (2026-12-25)
+
+**Tilted edges.** A blade, a bucket's lip and a tine cut every cell under them to the height of their middle. A grader's blade held at 5 % over its 3.7 m left a level floor, 90 mm too deep at one end and as much too shallow at the other, so no crown, ditch or bank could be cut with it. A blade with one corner in the ground and its middle over it cut nothing and met nothing. Each cell is cut now to where the edge passes over its middle (`cutter::lip::high`). A blade is held by the depth and the width of the part of it that is in the bank, at that part's own place along it, and by its pile over all of it; so a corner that digs in turns the machine. A bucket's lip was held strip by strip already.
+
+**The slide.** What runs was looked at once for each half metre of a body's box, from a quarter of a metre in: a wall under a quarter of a metre through got none of it and stood in a mudflow untouched. It is looked at once at the least. The front a body turns to the flow was its box's on the map, up to twice too wide for one turned from the map's axes: it is the body's own. Its lift was that of a body standing up, however it lay: it is that of the part of it that is under. And the drag brings nothing past the flow's own speed within a step, which threw light things ahead of it.
+
+**The clay bank.** The rain less what seeps out was spread over the bank as though the water stood level. It stands under Dupuit's parabola, two thirds as high in the mean as at its far end, where its height is counted: it rises half as fast again. The test's bank slips after 68 h of 50 mm a day.
+
+**Turned down.** The blade cut up in strips as the bucket's lip is, each with its own failure wedge: its pile, its cast to the side and its climb are all reckoned on one edge, and its bite's mean depth gives the same force for what goes by the depth (cohesion, most of it in a bank), and a quarter too little at the most for what goes by its square.
+
+**Read and right.** The bucket's strips and mouth, the shovel, the teeth, the discs and tines, the roots and the plate a tree tears out, the boulders, their pits, their breaking and the paving, a footing's cells, a leg's bolt and ram, the pad, the drum, a carried load and a tipped one, the hopper, the shoring, the drainage with the land above it, the ground water and its sump. The soft wheel was not read: session 5, who read the crates before these, wrote it.
+
+**Tests.** `a_tilted_blade_cuts_a_slope`, `it_pushes_a_thin_wall_as_hard_as_a_thick_one`, `the_water_in_the_bank_is_the_rain_that_fell_on_it`.

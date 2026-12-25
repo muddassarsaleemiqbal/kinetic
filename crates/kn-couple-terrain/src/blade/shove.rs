@@ -18,7 +18,11 @@
 //! The blade's resistance is one row capped at `kn_terrain_tool::blade`'s draft: Reece's cut at the edge, with the
 //! loose soil over its wedge as surcharge, plus Coulomb's sliding friction of the pile on its base, `m g tan φ + c A`,
 //! from the loose soil within reach of the face and above its edge. Its reach is two mouldboard heights: a pile against the
-//! face no steeper than 26.6° stands within it, and loose soil's repose is steeper than that (§3.5), but for a slurry's. The
+//! face no steeper than 26.6° stands within it, and loose soil's repose is steeper than that (§3.5), but for a slurry's.
+//!
+//! The edge may be tilted: each cell is cut to where the edge passes over it, and the bank holds the blade where along it that is
+//! in it (`docs/decisions.md` §1596).
+//!
 //! The pile leans on the face, and one turned from its way rubs along it: a second row resists the blade along its own edge, up to `tan δ`
 //! of what the first carried, or as much as brings the two together against its way where that is less (`docs/decisions.md` §903). So the
 //! ground pushes a blade turned by `ψ` aside by `tan(ψ − δ)` of its draft, and one turned less than `δ` not at all.
@@ -39,7 +43,7 @@ use kn_units::{
 use super::cast::Face;
 use super::pile::{Laid, behind, drag, left, over, pile, pushed, rolls, swept};
 use crate::climb::climbs;
-use crate::cutter::{f64_of, forward, whole};
+use crate::cutter::{f64_of, forward, high, strips, whole};
 use crate::{Cutter, Teeth};
 
 /// Drawn back faster than this, m/s, the blade shoves nothing. One held still by what is before it is held on by it (`crate::bucket`).
@@ -66,6 +70,15 @@ fn carried(
         Edit::Shift { cell, leave: Meters::new(leave + f64::from(k) * each), to }
     };
     (0..layers).rev().map(layer).collect()
+}
+
+/// An edge in the bank: how deep it is where it is in it, m, and over what share of its width, 0 to 1; about where along it that is, and that place, world.
+/// Out of it altogether, its middle, and how far over the bank that passes, m, counted down.
+struct Bite {
+    depth: f64,
+    share: f64,
+    place: f64,
+    edge: DVec3,
 }
 
 /// A blade on a body.
@@ -212,6 +225,31 @@ impl Blade {
             && world.set_external_row(self.rub, ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 })
     }
 
+    /// How its edge at `[a, b]` stands in the bank, as that stood before this pass: the edge lowers its own cell as it crosses it (`terrain.md`
+    /// §9 risk 3).
+    fn bites(&self, ground: &Ground, [a, b]: [DVec3; 2]) -> Bite {
+        let look = |place: f64| {
+            let edge = a + (b - a) * place;
+            let cell = CellPos::under(Meters::new(edge.x), Meters::new(edge.z));
+            let stood = ground.solid_units(cell) + self.stroke.removed(CellIndex { x: cell.x, z: cell.z });
+            (f64_of(stood) * UNIT.value() - edge.y, edge)
+        };
+        let (mut all, mut met, mut deep, mut turn) = (0.0, 0.0, 0.0, 0.0);
+        for place in strips((b - a).length()) {
+            let (depth, _) = look(place);
+            all += 1.0;
+            if depth > 0.0 {
+                (met, deep, turn) = (met + 1.0, deep + depth, turn + depth * place);
+            }
+        }
+        let (depth, edge) = look(0.5);
+        if deep <= 0.0 {
+            return Bite { depth: depth.min(0.0), share: 1.0, place: 0.5, edge };
+        }
+        let place = turn / deep;
+        Bite { depth: deep / met, share: met / all, place, edge: look(place).1 }
+    }
+
     /// The blade's force for the coming step as a cut (draft and vertical); `None` where it is still or meets
     /// nothing.
     fn force(&mut self, world: &World, ground: &Ground) -> Option<Cut> {
@@ -228,11 +266,10 @@ impl Blade {
         }
         let g = world.settings().gravity.length();
         let (pile, face) = pile(ground, [a, b], 2.0 * self.height);
-        let edge = self.cutter.ahead(world)?;
+        let on = went * (0.5 * world.settings().step.value());
+        let bite = self.bites(ground, [a + on, b + on]);
+        let (edge, depth) = (bite.edge, bite.depth);
         let cell = CellPos::under(Meters::new(edge.x), Meters::new(edge.z));
-        // The bank as it stood before this pass: the edge lowers its own cell as it crosses it (`terrain.md` §9 risk 3).
-        let stood = ground.solid_units(cell) + self.stroke.removed(CellIndex { x: cell.x, z: cell.z });
-        let depth = f64_of(stood) * UNIT.value() - edge.y;
         // Over the ground, it is the snow lying on it that the edge cuts.
         let cover = ground.snow(cell);
         let covered = depth <= 0.0 && depth + cover.depth().value() > 0.0;
@@ -252,7 +289,7 @@ impl Blade {
             rake: self.rake,
             depth: Meters::new(depth.max(0.0)),
             slope: climbs((edge, ahead), (edge.y + depth, depth), soil.friction, bank),
-            width: Meters::new((b - a).length()),
+            width: Meters::new((b - a).length() * bite.share),
             crescents: true,
             unit_weight: PascalsPerMeter::new(density * g),
             cohesion: soil.cohesion,
@@ -274,6 +311,9 @@ impl Blade {
             }
         };
         self.push = push;
+        // The bank holds it where it is in it, and the pile over its whole width.
+        let place = if draft > 0.0 { bite.place + (0.5 - bite.place) * (push / draft).min(1.0) } else { 0.5 };
+        self.cutter.hold_at(self.ends[0] + (self.ends[1] - self.ends[0]) * place);
         let along = went.dot((b - a).normalize_or_zero()).abs() / speed.max(CREEP);
         let leans = if draft > 0.0 { push / draft } else { 0.0 };
         self.rubs = along.min(leans * face + (1.0 - leans) * libm::tan(tool.tool_friction.value()));
@@ -295,8 +335,11 @@ impl Blade {
         let (Some(from), Some(to)) = (self.before.take(), self.ends_now(world)) else { return Vec::new() };
         let mut out = Vec::new();
         let flat = |p: DVec3| [Meters::new(p.x), Meters::new(p.z)];
-        let edge = whole(0.5 * (to[0].y + to[1].y) / UNIT.value());
-        let depth = |at: CellIndex| ground.solid_units(CellPos::new(at.x, at.z)) - edge;
+        // Tilted, it goes deeper at one end than at the other.
+        let depth = |at: CellIndex| {
+            let cell = CellPos::new(at.x, at.z);
+            ground.solid_units(cell) - whole(high(to, cell) / UNIT.value())
+        };
         for (at, units) in self.stroke.sweep([flat(from[0]), flat(from[1])], [flat(to[0]), flat(to[1])], depth) {
             out.push(Edit::Cut { cell: CellPos::new(at.x, at.z), units });
         }

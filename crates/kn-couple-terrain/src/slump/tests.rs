@@ -91,3 +91,25 @@ fn rain_brings_a_clay_bank_down_on_a_round_surface() {
     // What was cut lies on it, to the last tick.
     assert_eq!(terrain.world().dug().unwrap().all(), terrain.world().total().all());
 }
+
+/// The rain that has not seeped out stands in the bank, and once as much does as comes down the water stands as high as Dupuit has it.
+#[test]
+fn the_water_in_the_bank_is_the_rain_that_fell_on_it() {
+    let (terrain, mut slump) = bank();
+    let long = slump.behind();
+    let (rain, tops) = (0.01 / 86_400.0, slump.tops(terrain.world()));
+    slump.clay.lets = MetersPerSecond::new(0.0);
+    slump.rains(MetersPerSecond::new(rain), Seconds::new(10.0 * 86_400.0));
+    // A tenth of a metre of rain, in the pores under its table.
+    let stands = slump.section(&|x| between(&tops, x), |bank| {
+        let of = |n: u32| (bank.table)(slump.strip.seeps[0] + long * (f64::from(n) + 0.5) / 1e4) - slump.strip.seeps[1];
+        (0..10_000).map(of).sum::<f64>() / 1e4 * slump.clay.pores
+    });
+    assert!((stands - 0.1).abs() < 1e-5, "{stands} m stands of 0.1");
+    slump.clay.lets = MetersPerSecond::new(1e-5);
+    for _ in 0..24 * 400 {
+        slump.rains(MetersPerSecond::new(rain), Seconds::new(3_600.0));
+    }
+    let steady = long * (rain / 1e-5).sqrt();
+    assert!((slump.water / steady - 1.0).abs() < 1e-3, "{} of {steady}", slump.water);
+}

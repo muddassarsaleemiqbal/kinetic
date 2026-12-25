@@ -32,7 +32,7 @@ use kn_units::{
 };
 
 use super::stir::{self, Stirs};
-use crate::cutter::{centre, f64_of, forward, whole};
+use crate::cutter::{centre, f64_of, forward, high, whole};
 use crate::{Cutter, Teeth};
 
 use super::board::Board;
@@ -352,8 +352,10 @@ impl Tine {
         if let (Some(from), Some(to)) = (self.before.take(), self.ends_now(world)) {
             self.goes_on((to[0] + to[1]) * 0.5);
             let flat = |p: DVec3| [Meters::new(p.x), Meters::new(p.z)];
-            let lip = whole(0.5 * (to[0].y + to[1].y) / UNIT.value());
-            let depth = |at: CellIndex| ground.solid_units(CellPos::new(at.x, at.z)) - lip;
+            let depth = |at: CellIndex| {
+                let cell = CellPos::new(at.x, at.z);
+                ground.solid_units(cell) - whole(high(to, cell) / UNIT.value())
+            };
             // What a clogged board pushes along stays in its furrow.
             let (shift, turned) = match self.throw {
                 Throw::InPlace => (DVec3::ZERO, 1.0),

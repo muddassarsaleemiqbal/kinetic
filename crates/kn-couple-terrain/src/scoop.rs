@@ -10,7 +10,7 @@ use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{Meters, MetersPerSecond};
 
 use crate::Load;
-use crate::cutter::{f64_of, forward, under_bank, whole};
+use crate::cutter::{f64_of, forward, high, under_bank, whole};
 
 /// A lip and the soil behind it.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -66,8 +66,13 @@ impl Scoop {
     pub(crate) fn commits(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
         let (Some(from), Some(to)) = (self.before.take(), self.ends_now(world)) else { return Vec::new() };
         let flat = |p: DVec3| [Meters::new(p.x), Meters::new(p.z)];
-        let lip = whole(0.25 * (from[0].y + from[1].y + to[0].y + to[1].y) / UNIT.value());
-        let depth = |at: CellIndex| ground.solid_units(CellPos::new(at.x, at.z)) - lip;
+        // Tilted, it goes deeper at one end than at the other.
+        let mean = [(from[0] + to[0]) * 0.5, (from[1] + to[1]) * 0.5];
+        let lip = |cell: CellPos| whole(high(mean, cell) / UNIT.value());
+        let depth = |at: CellIndex| {
+            let cell = CellPos::new(at.x, at.z);
+            ground.solid_units(cell) - lip(cell)
+        };
         let cells = self.stroke.pass([flat(from[0]), flat(from[1])], [flat(to[0]), flat(to[1])], depth);
         let cuts = cells.iter().any(|p| p.units > 0);
         let gathers = self.gathers(world, [from, to]);
@@ -96,7 +101,7 @@ impl Scoop {
             self.cut_wet = wet[0] / wet[1];
         }
         let mut out: Vec<Commit> =
-            heaped.into_iter().map(|(cell, part)| self.commit(Edit::Scoop { cell, floor: lip, part })).collect();
+            heaped.into_iter().map(|(cell, part)| self.commit(Edit::Scoop { cell, floor: lip(cell), part })).collect();
         for p in cells.into_iter().filter(|p| p.units > 0) {
             out.push(self.commit(Edit::Cut { cell: CellPos::new(p.at.x, p.at.z), units: p.units }));
         }

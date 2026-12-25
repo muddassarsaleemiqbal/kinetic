@@ -20,6 +20,21 @@ pub(crate) fn under_bank(ground: &kn_terrain_world::World, ends: &[DVec3; 2]) ->
     })
 }
 
+/// How high a lip at `[a, b]` is over `cell`'s middle, m: where along it that lies, or at its nearer end.
+pub(crate) fn high([a, b]: [DVec3; 2], cell: CellPos) -> f64 {
+    let along = (b - a).with_y(0.0);
+    let t = ((centre(cell) - a).with_y(0.0).dot(along) / along.length_squared().max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
+    a.y + t * (b.y - a.y)
+}
+
+/// The most strips a lip is cut up in, and their places on one `long` metres, 0 to 1: a cell to a strip.
+const STRIPS: usize = 24;
+pub(crate) fn strips(long: f64) -> impl Iterator<Item = f64> {
+    let count = usize::try_from(whole((long / CELL.value()).ceil())).unwrap_or(1).clamp(1, STRIPS);
+    let n = f64::from(u32::try_from(count).unwrap_or(1));
+    (0..count).map(move |i| (f64::from(u32::try_from(i).unwrap_or(0)) + 0.5) / n)
+}
+
 /// The centre of `cell`, at height zero.
 pub(crate) fn centre(cell: CellPos) -> DVec3 {
     let c = CELL.value();

@@ -20,10 +20,7 @@ use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, PascalsPerMeter, Radians};
 
 use crate::climb::climbs;
-use crate::cutter::{f64_of, whole};
-
-/// The most strips a lip is cut up in.
-const STRIPS: usize = 24;
+use crate::cutter::{f64_of, strips, whole};
 
 /// A lip on its way through the ground.
 #[derive(Clone, Copy, Debug)]
@@ -61,13 +58,6 @@ struct Strip {
     height: f64,
     /// Its place on the lip, world.
     lip: DVec3,
-}
-
-/// The number of strips along a lip `long` metres, and one's place on it, 0 to 1.
-fn strips(long: f64) -> impl Iterator<Item = f64> {
-    let count = usize::try_from(whole((long / CELL.value()).ceil())).unwrap_or(1).clamp(1, STRIPS);
-    let n = f64::from(u32::try_from(count).unwrap_or(1));
-    (0..count).map(move |i| (f64::from(u32::try_from(i).unwrap_or(0)) + 0.5) / n)
 }
 
 /// The ground along the lip, where any of it is over it; `stood` gives a cell's bank before the pass, m.

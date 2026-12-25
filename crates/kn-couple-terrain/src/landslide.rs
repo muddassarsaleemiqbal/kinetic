@@ -341,17 +341,15 @@ impl Landslide {
             return DVec3::ZERO;
         };
         let Some((v, _)) = world.velocity(body) else { return DVec3::ZERO };
-        // Its box on the map, and the squares under it.
-        let [x, y, z] = [DVec3::X * half.x, DVec3::Y * half.y, DVec3::Z * half.z].map(|h| (pose.rotation * h).abs());
-        let reach = x + y + z;
+        // Its box on the map, and the flow under it, looked at in places no more than a square apart: one at the least, in a wall thinner than a square.
+        let sides = [DVec3::X * half.x, DVec3::Y * half.y, DVec3::Z * half.z].map(|h| pose.rotation * h);
+        let reach = sides.iter().fold(DVec3::ZERO, |sum, h| sum + h.abs());
         let (low, tall) = (pose.position.y - reach.y, 2.0 * reach.y);
         let (mut wets, mut goes, mut squares) = (0.0, DVec3::ZERO, 0.0);
         let from = pose.position - reach;
         let steps = |long: f64| {
-            (0..)
-                .map(|n| (f64::from(n) + 0.5) * SQUARE.value())
-                .take_while(move |x| *x < 2.0 * long)
-                .collect::<Vec<_>>()
+            let count = (1_u32..).take_while(|n| f64::from(*n) * SQUARE.value() < 2.0 * long).last().unwrap_or(0) + 1;
+            (0..count).map(|n| (f64::from(n) + 0.5) / f64::from(count) * 2.0 * long).collect::<Vec<_>>()
         };
         for dx in steps(reach.x) {
             for dz in steps(reach.z) {
@@ -369,10 +367,16 @@ impl Landslide {
         }
         let (wet, past) = (wets / f64::max(squares, 1.0), goes / wets - DVec3::new(v.x, 0.0, v.z));
         let way = past.normalize_or_zero();
-        let front = 2.0 * (reach.x * way.z.abs() + reach.z * way.x.abs());
+        let across = DVec3::Y.cross(way);
+        let front = 2.0 * sides.iter().map(|h| h.dot(across).abs()).sum::<f64>();
         let density = self.density(flow).value();
-        let drag = way * (0.5 * DRAG * density * front * wet * past.length_squared());
-        let lift = DVec3::Y * (density * G * wet * 4.0 * half.x * half.z);
+        // No more than brings it to the flow's own speed in the step.
+        let step = world.settings().step.value();
+        let most = world.moving_mass(body).map_or(f64::INFINITY, |mass| mass.value() * past.length() / step);
+        let drag = way * (0.5 * DRAG * density * front * wet * past.length_squared()).min(most);
+        // By what of its box is under, however it lies.
+        let under = 8.0 * half.x * half.y * half.z * wet / tall.max(1e-9);
+        let lift = DVec3::Y * (density * G * under);
         let force = drag + lift;
         world.apply_force(body, force, DVec3::new(pose.position.x, low + 0.5 * wet, pose.position.z));
         force

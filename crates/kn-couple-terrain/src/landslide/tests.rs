@@ -125,3 +125,46 @@ fn its_slabs_come_out_of_the_ground_and_go_back_into_it() {
     println!("{seen} slabs at the most, one moved {most:.3} m in a frame");
     assert!(seen > 200 && most < 0.25);
 }
+
+/// What stands in the flow is pushed by the front it has across it, however thin it is, and lifted by what of it is under: a wall 100 mm through as hard as a block 400 mm through, that
+/// wall lifted by a quarter as much, and one that lies by the whole of it. Nothing light is thrown on past the flow.
+#[test]
+fn it_pushes_a_thin_wall_as_hard_as_a_thick_one() {
+    let (mut terrain, mut slide) = hillside();
+    slide.release();
+    let calm = Weather::default();
+    for _ in 0..240 * 4 {
+        slide.step(DT);
+        let commits = slide.commits(terrain.world());
+        let _ = terrain.step(commits, &calm, DT);
+        for (id, mut soil) in terrain.take_cut() {
+            assert!(slide.fill(id, &mut soil));
+        }
+    }
+    // Where it runs deepest along its middle.
+    let deep = |i: &usize| slide.flow().unwrap().depth(*i, 36).value();
+    let i = (0..180).max_by(|a, b| deep(a).total_cmp(&deep(b))).unwrap();
+    let ([x, z], bed) = (slide.middle(i, 36), slide.flow().unwrap().ground(i, 36).unwrap());
+    let pushed = |size: DVec3, turn: DQuat, density: f64| {
+        let mut world = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+        let made = Material { density: KilogramsPerCubicMeter::new(density), ..Material::WOOD };
+        let up = (turn * DVec3::X * size.x).y.abs() + (turn * DVec3::Y * size.y).y.abs();
+        let at = Pose::new(DVec3::new(x, bed + 0.5 * up, z), turn);
+        let body = world.add_body(&BodyDesc::dynamic(Shape::cuboid(size), made, at)).unwrap();
+        let force = slide.push(&mut world, body);
+        world.step();
+        (force, world.velocity(body).unwrap().0)
+    };
+    let heavy = |size: DVec3, turn: DQuat| pushed(size, turn, 2_400.0).0;
+    let speed = slide.flow().unwrap().speed(i, 36)[0].value();
+    let (thin, thick) = (DVec3::new(0.1, 3.0, 0.4), DVec3::new(0.4, 3.0, 0.4));
+    let (wall, block) = (heavy(thin, DQuat::IDENTITY), heavy(thick, DQuat::IDENTITY));
+    println!("{:.2} m deep at {speed:.1} m/s: {wall:.0} on the wall, {block:.0} on the block", deep(&i));
+    assert!(wall.x > 1e3 && (wall.x / block.x - 1.0).abs() < 0.02 && (wall.y / block.y - 0.25).abs() < 1e-6);
+    // Lying down it is all under.
+    let lain = heavy(thin, DQuat::from_rotation_z(core::f64::consts::FRAC_PI_2));
+    let all = slide.density(slide.flow().unwrap()).value() * G * 0.12;
+    assert!((lain.y / all - 1.0).abs() < 1e-6 && (wall.y / all - deep(&i) / 3.0).abs() < 0.02, "{lain} of {all}");
+    let (_, light) = pushed(DVec3::new(0.1, 0.5, 0.4), DQuat::IDENTITY, 5.0);
+    assert!(light.x > 0.5 * speed && light.x < 1.01 * speed, "{light} of {speed}");
+}

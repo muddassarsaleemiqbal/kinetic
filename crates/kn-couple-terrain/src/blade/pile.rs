@@ -9,7 +9,7 @@ use kn_terrain_tool::Pile;
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{Kilograms, Meters, Pascals, Radians, SquareMeters};
 
-use crate::cutter::{centre, f64_of, forward};
+use crate::cutter::{centre, f64_of, forward, high};
 
 /// A layer under the edge no thicker than this, m, goes with what is above it: about a clod's size, which the edge
 /// catches and drags along.
@@ -26,10 +26,8 @@ pub(super) fn over(ground: &Ground, ends: [DVec3; 2], cell: CellPos) -> f64 {
 }
 
 /// [`over`] where the bank at `cell` stands `solid` units high.
-fn over_bank([a, b]: [DVec3; 2], cell: CellPos, solid: i64) -> f64 {
-    let along = b - a;
-    let t = ((centre(cell) - a).with_y(0.0).dot(along) / along.length_squared().max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
-    a.y + t * along.y - f64_of(solid) * UNIT.value()
+fn over_bank(ends: [DVec3; 2], cell: CellPos, solid: i64) -> f64 {
+    high(ends, cell) - f64_of(solid) * UNIT.value()
 }
 
 /// How deep a layer of the loose soil on `cell`, which lies on the snow cover there, an edge at `ends` passes over, m: none of

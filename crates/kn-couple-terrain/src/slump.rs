@@ -190,9 +190,9 @@ impl Slump {
     /// `dt` of `rain` on the ground behind it.
     pub fn rains(&mut self, rain: MetersPerSecond, dt: Seconds) {
         let long = self.behind();
-        // What comes down less what seeps out, `K H² / L²`.
+        // What comes down less what seeps out, `K H² / L²`, fills the pores under a parabola, two thirds as high in the mean as at its far end.
         let seeps = self.clay.lets.value() * (self.water / long) * (self.water / long);
-        self.water = (self.water + (rain.value() - seeps) / self.clay.pores * dt.value()).max(0.0);
+        self.water = (self.water + 1.5 * (rain.value() - seeps) / self.clay.pores * dt.value()).max(0.0);
         self.since += dt.value();
     }
 

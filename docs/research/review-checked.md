@@ -84,7 +84,7 @@ Read whole. The person session writes in this crate too, so what it wrote itself
 
 Seen and left: the holds of a scramble and the plane of a slope are kept in the world, on ground that does not move; what is carried counts its weight for a step after its body is gone; breath is not stepped in a climb; a pull at 1 m/s² from the side can still topple.
 
-By the row's rule the eighth round of `review-small-crates.md` goes back: what others wrote of kn-couple-terrain and kn-couple-traction. kn-couple-terrain is not taken yet.
+By the row's rule the eighth round of `review-small-crates.md` goes back: what others wrote of kn-couple-terrain and kn-couple-traction. 
 
 ### kn-couple-traction
 
@@ -95,6 +95,14 @@ Read whole by the person session, but for the tyre's life, rim and ground (decis
 3. **Fault, small: a wheelset whose left wheel met nothing for a step stood still**, for its right wheel's creep and for all that goes by how far it rolled.
 
 The couplers, buffers and stops, the brakes of trains, trucks, cars and trailers, the wheelsets and their switches, crossings, flats, joints, welds and hot boxes, the springs and the steering, the tyres' rows, the belts and the link chain agree with their sources and give back what they take.
+
+### kn-couple-terrain
+
+Read whole by the person session, but for the soft wheel and the shoe (decision 1596).
+
+1. **Fault: a tilted blade, bucket or tine cut the ground level** at the height of its middle, so a grader could cut no slope; and a blade with only a corner in the ground met nothing.
+2. **Fault: a mudflow or an avalanche went through a wall thinner than 250 mm** and never pushed it. What stood turned from the map's axes was pushed on up to twice its front, and what lay down was lifted as though it stood.
+3. **Fault: rain filled a clay bank a third too slowly**, for the water under its curved table was counted as though it stood level.
 
 ## What went back
 

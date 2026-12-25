@@ -10,7 +10,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyDesc, ExternalKind, Material, Pose, RowSide, Settings, Shape, World};
 use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{SoilKind, TICK};
-use kn_terrain_world::{CELL, CellPos, MacroMap, SnowCover, Strata};
+use kn_terrain_world::{CELL, CellPos, MacroMap, SnowCover, Strata, UNIT};
 use kn_units::{KilogramsPerCubicMeter, KilogramsPerSquareMeter, Meters, Radians, Seconds};
 
 use super::Blade;
@@ -328,4 +328,40 @@ fn a_heap_goes_ahead_of_a_blade_no_taller_than_it_holds() {
             "{kind:?}, {face:.2} m on: {high:.2?}"
         );
     }
+}
+
+/// A blade 2 m wide, one end 0.2 m under level ground and the other as far over it, driven 1.5 m, leaves a floor that slopes as its edge does and the
+/// ground as it was under its upper half. The bank holds it on its lower half, two thirds of the way out to that end.
+#[test]
+fn a_tilted_blade_cuts_a_slope() {
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 50_000)])));
+    let mut w = World::new(Settings::default());
+    let start = DVec3::new(-0.01, 0.0, 0.0);
+    let shape = Shape::cuboid(DVec3::new(1.0, 1.0, 2.0));
+    let body = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(start))).unwrap();
+    let ends = [DVec3::new(0.0, -0.2, -1.0), DVec3::new(0.0, 0.2, 1.0)];
+    let mut b = Blade::new(&mut w, (body, 3), ends, Radians::new(55f64.to_radians()), Meters::new(1.0)).unwrap();
+    let rows = hold(&mut w, body, start);
+    let (mut pull, mut turn) = (0.0, 0.0);
+    for step in 0..360 {
+        assert!(b.prepare(&mut w, terrain.world()));
+        w.step();
+        if step > 120 && b.push() < 0.2 * b.cutter().draft(&w).value() {
+            pull += w.external_row_force(rows[0]).unwrap();
+            turn += w.external_row_force(rows[4]).unwrap();
+        }
+        let commits = b.commits(&w, terrain.world());
+        let _ = terrain.step(commits, &Weather::default(), DT);
+        for (_, mut soil) in terrain.take_cut() {
+            assert!(b.fill(&mut soil));
+        }
+    }
+    for z in -8..8 {
+        let floor = f64::from(i32::try_from(terrain.world().solid_units(CellPos::new(6, z))).unwrap()) * UNIT.value();
+        let edge = 0.2 * centre(CellPos::new(6, z)).z;
+        assert!((floor - edge.min(0.0)).abs() < 1.01 * UNIT.value(), "{floor} m for {edge} at {z}");
+    }
+    // What the pile shares of it, under a fifth, is on its middle.
+    let place = turn / pull;
+    assert!((-2.0 / 3.0..-0.8 * 2.0 / 3.0).contains(&place), "held {place} m from its middle");
 }
