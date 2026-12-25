@@ -1,7 +1,7 @@
 //! A track's stations asking the ground under them each step, and the footings their rows stand on.
 
 use kn_math::DVec3;
-use kn_physics::{ExternalKind, ExternalRowId, JointError, RowSide, World};
+use kn_physics::{ExternalKind, ExternalRowId, JointError, Pose, RowSide, World};
 use kn_terrain::{
     GroundPoint, Springing, Virgin, cell_middle, compaction_ahead, compaction_springing, ground_ahead, ground_points,
     plane_height, sample, soil_left, virgin_of, virgin_pressure,
@@ -53,6 +53,10 @@ pub(in crate::track_rows) struct Found {
     pub run: f64,
 }
 
+/// What one station's look at the ground found: what its rows stand on, its answer, and what it pays to press its rut, at which place and
+/// which way.
+type Look = (Footing, Option<Found>, Option<(f64, DVec3, DVec3)>);
+
 /// A crawler track on the terrain's ground.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GroundTrack {
@@ -72,6 +76,9 @@ pub struct GroundTrack {
     /// Its shoes' bars, where they wear, and how high they stood when new (`super::shoes`).
     #[serde(default)]
     pub(super) bars: Option<(Grousers, Meters)>,
+    /// What [`Self::foresee_over`] found for the coming step, by station.
+    #[serde(skip)]
+    foreseen: Option<Vec<Look>>,
 }
 
 impl GroundTrack {
@@ -87,7 +94,7 @@ impl GroundTrack {
         let side = RowSide::Body { body: frame, force: DVec3::X, point: at, moment: DVec3::ZERO };
         let resist = world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 })?;
         let found = vec![None; track.stations.len()];
-        Ok(Self { track, id, sub: 0, resist, way: 1.0, found, bore: Vec::new(), bars: None })
+        Ok(Self { track, id, sub: 0, resist, way: 1.0, found, bore: Vec::new(), bars: None, foreseen: None })
     }
 
     /// Takes the track's rows out of `world`, its last step in it.
@@ -145,14 +152,61 @@ impl GroundTrack {
     /// under it stands on the deck and leaves the ground alone.
     pub fn prepare_over(&mut self, world: &mut World, ground: &Ground, decks: &Laid) -> bool {
         let frame = self.track.gear.frame;
-        let (Some(pose), Some((v, _))) = (world.pose(frame), world.velocity(frame)) else { return false };
-        let heading = pose.rotation * self.track.gear.heading;
-        let forward = DVec3::new(heading.x, 0.0, heading.z).normalize_or_zero();
+        let Some(pose) = world.pose(frame) else { return false };
+        let forward = self.forward(&pose);
         let hold = |cap: f64| ExternalKind::Bounded { cap: cap.max(0.0), slope: 0.0, rate: 0.0 };
-        if forward == DVec3::ZERO {
+        let Some(looks) = self.foreseen.take().or_else(|| self.look(world, ground, decks)) else {
             self.found.iter_mut().for_each(|f| *f = None);
             let none = vec![None; self.track.stations.len()];
             return world.set_external_row(self.resist, hold(0.0)) && self.track.prepare_on(world, &none);
+        };
+        let mut grounds = Vec::with_capacity(looks.len());
+        let (mut drag, mut moment, mut along) = (0.0, DVec3::ZERO, DVec3::ZERO);
+        let slots = self.found.iter_mut().map(Some).chain(core::iter::repeat_with(|| None));
+        for ((footing, found, pays), slot) in looks.into_iter().zip(slots) {
+            if let Some((r, point, way)) = pays {
+                drag += r;
+                moment += point * r;
+                along += way * r;
+            }
+            grounds.push(Some(footing));
+            if let Some(slot) = slot {
+                *slot = found;
+            }
+        }
+        // The drag acts along the ground where the stations that pay it stand, weighted by their shares.
+        let at = if drag > 0.0 { moment / drag } else { pose.position };
+        let side = [RowSide::Body {
+            body: frame,
+            force: along.normalize_or(forward) * self.way,
+            point: at,
+            moment: DVec3::ZERO,
+        }];
+        self.track.prepare_on(world, &grounds)
+            && world.set_external_row_sides(self.resist, &side)
+            && world.set_external_row(self.resist, hold(drag))
+    }
+
+    /// Works out what [`Self::prepare_over`] `decks` sets for the coming step without touching the world, so many tracks can look at the
+    /// ground at once. The next `prepare_over` sets it as it was found: neither the frame nor the ground may move between the two.
+    pub fn foresee_over(&mut self, world: &World, ground: &Ground, decks: &Laid) {
+        self.foreseen = self.look(world, ground, decks);
+    }
+
+    /// The way it lies over the ground, level; nothing where it stands on end.
+    fn forward(&self, pose: &Pose) -> DVec3 {
+        let heading = pose.rotation * self.track.gear.heading;
+        DVec3::new(heading.x, 0.0, heading.z).normalize_or_zero()
+    }
+
+    /// Every station's look at the ground for the coming step; none where the frame is gone or stands on end.
+    fn look(&mut self, world: &World, ground: &Ground, decks: &Laid) -> Option<Vec<Look>> {
+        let frame = self.track.gear.frame;
+        let (pose, (v, _)) = world.pose(frame).zip(world.velocity(frame))?;
+        let heading = pose.rotation * self.track.gear.heading;
+        let forward = self.forward(&pose);
+        if forward == DVec3::ZERO {
+            return None;
         }
         let right = forward.cross(DVec3::Y);
         // It turns about only when the frame moves at least a 40 µm unit back the other way in a step, as a tyre on
@@ -197,39 +251,8 @@ impl GroundTrack {
             });
             (footing, Some(found), pays)
         };
-        let looks: Vec<_> = self
-            .track
-            .stations
-            .par_iter()
-            .with_min_len(least(self.track.stations.len(), 25))
-            .enumerate()
-            .map(look)
-            .collect();
-        let mut grounds = Vec::with_capacity(looks.len());
-        let (mut drag, mut moment, mut along) = (0.0, DVec3::ZERO, DVec3::ZERO);
-        let slots = self.found.iter_mut().map(Some).chain(core::iter::repeat_with(|| None));
-        for ((footing, found, pays), slot) in looks.into_iter().zip(slots) {
-            if let Some((r, point, way)) = pays {
-                drag += r;
-                moment += point * r;
-                along += way * r;
-            }
-            grounds.push(Some(footing));
-            if let Some(slot) = slot {
-                *slot = found;
-            }
-        }
-        // The drag acts along the ground where the stations that pay it stand, weighted by their shares.
-        let at = if drag > 0.0 { moment / drag } else { pose.position };
-        let side = [RowSide::Body {
-            body: frame,
-            force: along.normalize_or(forward) * self.way,
-            point: at,
-            moment: DVec3::ZERO,
-        }];
-        self.track.prepare_on(world, &grounds)
-            && world.set_external_row_sides(self.resist, &side)
-            && world.set_external_row(self.resist, hold(drag))
+        let stations = self.track.stations.par_iter().with_min_len(least(self.track.stations.len(), 25));
+        Some(stations.enumerate().map(look).collect())
     }
 
     /// After the step: the track's own state read back ([`Track::finish`]).

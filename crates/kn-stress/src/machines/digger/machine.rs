@@ -208,6 +208,13 @@ pub struct Hands {
 }
 
 impl Digger {
+    /// Whether its bucket lies with its floor on the ground.
+    fn lies_flat(&self, world: &World, ground: &Ground) -> bool {
+        world
+            .pose(self.frame.bodies.bucket)
+            .is_some_and(|pose| (pose.rotation * DVec3::Y).y > FLAT && near(ground, pose, &self.kept.floor))
+    }
+
     /// A digger numbered `id` on the trench along `line` of `map`, its chassis ahead of the first segment's face, its
     /// house looking back over it with its teeth at the first pass's start; and its bucket, made by `bucket`.
     pub fn new(
@@ -416,11 +423,9 @@ impl Digger {
 impl Carrier for Digger {
     fn prepare(&mut self, world: &mut World, ground: &Ground, x: f64) {
         self.kept.tracks.prepare(world, ground);
-        if let Some(pose) = world.pose(self.frame.bodies.bucket) {
-            let floor = &mut self.kept.floor;
-            let flat = (pose.rotation * DVec3::Y).y > FLAT && near(ground, pose, floor);
-            let _ = if flat { floor.prepare(world, ground) } else { floor.lift(world) };
-        }
+        let flat = self.lies_flat(world, ground);
+        let floor = &mut self.kept.floor;
+        let _ = if flat { floor.prepare(world, ground) } else { floor.lift(world) };
         let h = world.settings().step.value();
         let Some(seen) = self.seen(world) else { return };
         let hands = self.gauge.lock().unwrap_or_else(PoisonError::into_inner).hands;
@@ -448,9 +453,21 @@ impl Carrier for Digger {
         self.power(world);
     }
 
-    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
-        self.kept.tracks.commits(world, ground, out);
+    fn foresee(&mut self, world: &World, ground: &Ground) {
+        self.kept.tracks.foresee(world, ground);
+        if self.lies_flat(world, ground) {
+            self.kept.floor.foresee(world, ground);
+        }
+    }
+
+    fn tell(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
+        let mut out = Vec::new();
+        self.kept.tracks.commits(world, ground, &mut out);
         out.extend(self.kept.floor.commits(world, ground));
+        out
+    }
+
+    fn rest(&mut self, world: &mut World) {
         let h = world.settings().step.value();
         self.oil.coupled.settle(world, h);
         self.oil.coupled.commit();

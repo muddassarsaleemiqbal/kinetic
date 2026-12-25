@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use kn_couple_machines::IntakeAir;
 use kn_drivetrain::differential::Bias;
 use kn_math::DVec3;
-use kn_physics::{BodyId, World};
+use kn_physics::{BodyId, Notes, World};
 use kn_terrain::{Commit, Terrain};
 use kn_terrain_soil::Ledger;
 use kn_terrain_world::{MacroMap, World as Ground};
@@ -19,6 +19,7 @@ use super::{Row, Rows};
 use crate::Hasher;
 use crate::machines::field::{self, Kind, Plough};
 use crate::seen::Moving;
+use crate::terrain::halved::{self, Halved};
 use crate::terrain::mud::{ENDS, Lane, RADIUS};
 use crate::terrain::{Machine, trench};
 use crate::traction::excavator::machine::{Gauge, HULL, excavator};
@@ -115,17 +116,41 @@ struct Ploughing {
     tyres: Clock,
 }
 
-impl Machine for Ploughing {
-    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+impl Halved for Ploughing {
+    fn begin(&mut self, world: &mut World) {
+        self.machine.begin(world);
+    }
+
+    fn look(&mut self, world: &World, ground: &Ground) -> Notes {
         let settings = world.settings();
         let (g, dt) = (-settings.gravity.y, settings.step.value());
-        self.machine.before(world, ground, field::eased(self.time, g), dt);
+        let notes = self.machine.look(world, ground, field::eased(self.time, g), dt);
         self.time += dt;
+        notes
+    }
+
+    fn set(&mut self, world: &mut World, ground: &Ground) {
+        self.machine.set(world, ground);
+    }
+
+    fn tell(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
+        let told = self.machine.after(world, ground);
+        lap(&self.tyres, self.machine.take_tyres());
+        told
+    }
+}
+
+impl Machine for Ploughing {
+    fn halved(&mut self) -> Option<&mut dyn Halved> {
+        Some(self)
+    }
+
+    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+        halved::prepare(self, world, ground);
     }
 
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
-        out.extend(self.machine.after(world, ground));
-        lap(&self.tyres, self.machine.take_tyres());
+        halved::commits(self, world, ground, out);
     }
 
     fn fill(&mut self, _: &mut World, _: u32, _: &mut Ledger) -> bool {

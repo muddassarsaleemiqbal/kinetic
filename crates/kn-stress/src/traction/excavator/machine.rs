@@ -155,9 +155,16 @@ impl Carrier for Tracked {
         self.gauge.add(start);
     }
 
-    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
+    fn foresee(&mut self, world: &World, ground: &Ground) {
         let start = Instant::now();
-        self.tracks.commits(world, ground, out);
+        self.tracks.foresee(world, ground);
+        self.gauge.add(start);
+    }
+
+    fn tell(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
+        let start = Instant::now();
+        let mut out = Vec::new();
+        self.tracks.commits(world, ground, &mut out);
         self.gauge.add(start);
         if let Some(pose) = world.pose(self.hull) {
             let up = pose.rotation * DVec3::Y;
@@ -174,6 +181,7 @@ impl Carrier for Tracked {
             };
             *self.gauge.stand.lock().unwrap_or_else(PoisonError::into_inner) = stand;
         }
+        out
     }
 
     fn holds(&self) -> Option<BodyId> {

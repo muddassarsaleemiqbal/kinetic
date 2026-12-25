@@ -272,7 +272,8 @@ impl Machine for Grabber {
     }
 
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
-        self.digger.commits(world, ground, out);
+        out.extend(self.digger.tell(world, ground));
+        self.digger.rest(world);
     }
 
     fn breaks(&mut self, world: &mut World, stones: &mut Boulders) {

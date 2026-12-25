@@ -20,7 +20,7 @@ use kn_math::DVec3;
 use kn_physics::{Settings, World};
 use kn_terrain::{Terrain, Weather};
 use kn_terrain_soil::SoilKind;
-use kn_terrain_world::{MacroMap, Strata, World as Ground, least};
+use kn_terrain_world::{MacroMap, Strata};
 use kn_units::Seconds;
 use rayon::prelude::*;
 
@@ -222,30 +222,22 @@ impl Field {
     pub fn step_timed(&mut self) -> (f64, f64) {
         let start = Instant::now();
         let (held, lowered) = eased(self.time, -self.world.settings().gravity.y);
-        Self::looks(&mut self.machines, &self.world, self.terrain.world());
-        for m in &mut self.machines {
-            m.before(&mut self.world, self.terrain.world(), (held, lowered), DT);
-        }
+        self.machines.iter_mut().for_each(|m| m.begin(&mut self.world));
+        let (seen, ground) = (&self.world, self.terrain.world());
+        let look = |m: &mut Machine| m.look(seen, ground, (held, lowered), DT);
+        let notes = self.machines.par_iter_mut().with_max_len(1).map(look).collect();
+        self.world.take_all(notes);
+        self.machines.iter_mut().for_each(|m| m.set(&mut self.world, ground));
         let before = start.elapsed().as_secs_f64();
         self.world.step();
         let stepped = start.elapsed().as_secs_f64();
-        let mut commits = Vec::new();
-        for m in &mut self.machines {
-            commits.extend(m.after(&self.world, self.terrain.world()));
-        }
+        let (seen, ground) = (&self.world, self.terrain.world());
+        let told: Vec<_> = self.machines.par_iter_mut().with_max_len(1).map(|m| m.after(seen, ground)).collect();
+        let commits = told.into_iter().flatten().collect();
         let after = start.elapsed().as_secs_f64();
         let _ = self.terrain.step(commits, &Weather::default(), Seconds::new(DT));
         self.time += DT;
         (before + after - stepped, start.elapsed().as_secs_f64())
-    }
-
-    /// Every machine's tyres looking at the ground at once. One machine's four wheels are a fifth of a millisecond's
-    /// work, too little to hand to another thread, so a machine looks on the thread it is on; twenty machines' wheels
-    /// are worth splitting, and the look reads poses and the ground alone, so each machine's is the same whoever takes
-    /// it (`research/speed-tricks-2026-12.md` §2.4).
-    fn looks(machines: &mut [Machine], world: &World, ground: &Ground) {
-        let least = least(machines.len(), 4 * 40);
-        machines.par_iter_mut().with_min_len(least).for_each(|m| m.foresee(world, ground));
     }
 
     /// Runs `seconds` more.

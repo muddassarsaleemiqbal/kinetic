@@ -14,6 +14,7 @@ use kn_terrain::Commit;
 use kn_terrain_world::{CellPos, MacroMap, UNIT, World as Ground};
 use kn_track::shoe::Plate;
 use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters, Newtons};
+use rayon::prelude::*;
 
 use crate::seen::Crawling;
 use crate::terrain::dozer::f64_of;
@@ -234,6 +235,17 @@ impl Undercarriage {
     pub fn drag(&mut self, side: usize, extra: Newtons) {
         if let Some(track) = self.tracks.get_mut(side) {
             track.track_mut().set_drag(extra);
+        }
+    }
+
+    /// Works out what [`Self::prepare`] sets for the coming step without touching the world, so many machines can look at the ground at
+    /// once: neither they nor the ground may move between the two.
+    pub fn foresee(&mut self, world: &World, ground: &Ground) {
+        let Self { tracks, laid, hull, belly, .. } = self;
+        tracks.par_iter_mut().for_each(|t| t.foresee_over(world, ground, laid));
+        let Some(pose) = world.pose(*hull) else { return };
+        for pan in belly.iter_mut().filter(|pan| near(ground, pose, pan)) {
+            pan.foresee(world, ground);
         }
     }
 

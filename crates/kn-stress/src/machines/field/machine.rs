@@ -14,7 +14,7 @@ use kn_drivetrain::{Driveline, Handle, Shaft};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
 use kn_math::DVec3;
-use kn_physics::{BodyId, JointId, JointMotion, World};
+use kn_physics::{BodyId, Burden, JointId, JointMotion, Notebook, Notes, World};
 use kn_terrain::Commit;
 use kn_terrain_world::World as Ground;
 use kn_tyre::size::{Designation, Generated};
@@ -247,18 +247,26 @@ impl Machine {
         v.dot(pose.rotation * DVec3::X)
     }
 
-    /// Its tyres' look at the ground, which asks the world for nothing but poses and so may be taken while other
-    /// machines take theirs. [`Self::before`] finds it waiting and does not look again.
-    pub fn foresee(&mut self, world: &World, ground: &Ground) {
-        GroundTyre::all_foresee(&mut self.tyres, world, ground);
-    }
-
     /// Before the world's step: the engine's step and its torque, the weight `held` (N) taken off its chassis and the
     /// plough's draft at `lowered` of its depth, the tyres' rows from `ground` and the driveline's rows.
-    pub fn before(&mut self, world: &mut World, ground: &Ground, (held, lowered): (f64, f64), dt: f64) {
+    pub fn before(&mut self, world: &mut World, ground: &Ground, eased: (f64, f64), dt: f64) {
+        self.begin(world);
+        let notes = self.look(world, ground, eased, dt);
+        world.take(notes);
+        self.set(world, ground);
+    }
+
+    /// The first of [`Self::before`]'s parts, in its turn: its driveline tied to its shafts in the world, once.
+    pub fn begin(&mut self, world: &mut World) {
         if self.link.is_none() {
             self.link = DrivelineLink::new(world, &mut self.line, &self.joints).ok();
         }
+    }
+
+    /// The second, which many machines do at once: all it works out and all it sets, written down for the world to take, but for a tyre
+    /// that wants a row made.
+    pub fn look(&mut self, world: &World, ground: &Ground, (held, lowered): (f64, f64), dt: f64) -> Notes {
+        let mut notes = Notebook::new(world);
         let (theta, omega) = self.motion(world, self.crank);
         let mut inputs = Inputs::warm(theta, omega, dt, 1.0);
         if let Some(air) = &self.air {
@@ -278,17 +286,27 @@ impl Machine {
             b.set_input_torque(NewtonMeters::new(self.known));
         }
         if let Some(pose) = world.pose(self.frame.chassis) {
-            world.apply_force(self.frame.chassis, DVec3::Y * held, pose.position);
+            notes.apply_force(self.frame.chassis, DVec3::Y * held, pose.position);
         }
         self.draft = self.plough.draft(Self::speed_of(world, self.frame.plough)) * lowered;
         if let Some(pose) = world.pose(self.frame.plough) {
-            world.apply_force(self.frame.plough, pose.rotation * DVec3::X * -self.draft, pose.position);
+            notes.apply_force(self.frame.plough, pose.rotation * DVec3::X * -self.draft, pose.position);
         }
         let treading = Instant::now();
-        let _ = GroundTyre::all_prepare(&mut self.tyres, world, ground);
+        let trod = GroundTyre::all_noted(&mut self.tyres, world, ground);
         self.treading += treading.elapsed();
         if let Some(l) = &mut self.link {
-            l.before(world, &mut self.line);
+            l.sense(world);
+            l.solve(&mut self.line, dt);
+            l.put(&mut notes, &mut self.line);
+        }
+        Notes::joined(vec![notes.close(), trod])
+    }
+
+    /// The last, in its turn: a tyre that wants a row made has it.
+    pub fn set(&mut self, world: &mut World, ground: &Ground) {
+        for tyre in &mut self.tyres {
+            let _ = tyre.prepare_left(world, ground);
         }
     }
 

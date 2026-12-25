@@ -249,7 +249,8 @@ impl Machine for Pecker {
     }
 
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
-        self.digger.commits(world, ground, out);
+        out.extend(self.digger.tell(world, ground));
+        self.digger.rest(world);
         self.job.blow = self.digger.oil().hammer().map_or((0, 0.0), |b| (b.struck().0, b.struck().1.value()));
     }
 

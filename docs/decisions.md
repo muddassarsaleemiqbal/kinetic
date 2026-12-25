@@ -38161,3 +38161,23 @@ body's damping, added inertia or payload. Those stand in a box of their own, so 
 read from the list they stand in rather than drawn from an iterator that hands them over one by one.
 
 C3 8.83 to 7.91 ms a frame (120 frames after 40, three runs of each in turn, four threads), the same hash on one thread and on four, as before.
+
+## 1660. Diggers, dozers on tracks and field machines look at the ground side by side (`kn-couple-traction` `track_rows/ground/press.rs`, `kn-stress` `terrain/trench.rs`, `traction/{crawler,dozer,excavator}`, `machines/{field,digger}`; speed list S42, S20) (2026-12-25)
+
+L3's site took as long on four threads as on two: 94.6, 57.6 and 53.5 ms on one, two and four. Its haulers come in halves (§1272), but its
+ten excavators, five tracked dozers and five loaders did not: they set their rows and told the ground what they did one after another, 12.5
+and 8.3 ms of a frame of 48.
+
+- **A track foresees**, as a tyre and a shoe do: `GroundTrack::foresee_over` takes every station's look at the ground and keeps it for
+  the next `prepare_over`, which only sets the rows. Its undercarriage foresees both its tracks and the belly shoes near the ground.
+- **An excavator's carrier** has the same two ends: `foresee` before its turn, and after the step `tell` (its tracks' ruts, beside the other
+  machines') and `rest` (its oil, its pins and its reading, in its turn, after its bucket).
+- **A field machine's whole step before the world's** is written down in a notebook, its engine, driveline and tyres with it; in its turn it
+  only ties its driveline to the world, once, and makes a row that a tyre wants for the first time. M4's own field steps its machines so too.
+
+What each does to the ground is sorted by patch, body and place before it is done (`Commit::turn`), so whose list it came in changes
+nothing: L3's and M4's hashes are the same as before, on one thread and on ten. Three runs of each in turn on four threads: L3 48.6 to 39.8 ms
+a frame, M4 18.0 to 11.3 (its machines' own share 10.9 to 5.1), L5 28.8 to 24.7.
+
+What is left of L3's ground on one thread is the edits' party of its ten trenches, 1,767 of 3,034 edits a step. Waves of patches in today's order
+of turns buy nothing: it goes by Morton key, so along a row each patch waits for the one before it.

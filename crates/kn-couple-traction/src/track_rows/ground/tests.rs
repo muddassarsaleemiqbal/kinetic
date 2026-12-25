@@ -11,6 +11,7 @@ use kn_track::shoe::Grousers;
 use kn_units::{Meters, NewtonMeters, Pascals, Radians, Seconds};
 
 use super::{GroundTrack, probe, shoe_query};
+use crate::decks::Laid;
 use crate::track_rows::tests::crawler::{Crawler, MASS, RUN, crawler};
 
 /// Five metres of the soil table's sandy loam over rock, in 40 µm units.
@@ -239,6 +240,27 @@ fn a_station_half_over_a_pit_stands_on_the_ground_beside_it() {
     let others = loads[1..6].iter().sum::<f64>() / 5.0;
     eprintln!("front station {:.0} N; the middle five {others:.0} N each; loads {loads:.0?}", loads[6]);
     assert!(loads[6] > 0.25 * others, "the station over the pit carries {} N against {others} N", loads[6]);
+}
+
+/// Two tracks that look at the ground before either sets a row go as they do each in its turn, to the bit.
+#[test]
+fn tracks_that_foresee_go_as_those_that_do_not() {
+    let run = |foresees: bool| {
+        let mut c = crawler(Radians::new(0.05));
+        let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&LOAM)));
+        let mut tracks: Vec<GroundTrack> =
+            c.tracks.drain(..).zip(1..).map(|(t, id)| GroundTrack::new(&mut c.world, t, id).unwrap()).collect();
+        for _ in 0..80 {
+            if foresees {
+                tracks.iter_mut().for_each(|t| t.foresee_over(&c.world, terrain.world(), &Laid::default()));
+            }
+            step(&mut c, &mut tracks, &mut terrain);
+        }
+        (c.world.pose(c.frame).unwrap(), tracks)
+    };
+    let (at, tracks) = run(true);
+    assert!(tracks.iter().flat_map(|t| &t.track().stations).any(|s| s.state.load > 0.0));
+    assert_eq!((at, tracks), run(false));
 }
 
 /// A machine standing on end in soft ground presses it no deeper than its lowest station stands: a shoe's rut laid

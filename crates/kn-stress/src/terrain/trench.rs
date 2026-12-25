@@ -16,7 +16,8 @@
 
 use kn_math::DVec3;
 use kn_physics::{
-    BodyDesc, BodyId, ExternalKind, ExternalRowId, MassProperties, Material, Pose, RowSide, Settings, Shape, World,
+    BodyDesc, BodyId, ExternalKind, ExternalRowId, MassProperties, Material, Notes, Pose, RowSide, Settings, Shape,
+    World,
 };
 use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind, ticks_in};
@@ -26,6 +27,7 @@ use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters, MetersPerS
 
 pub(crate) mod drawn;
 
+use super::halved::{self, Halved};
 use super::{Machine, Site};
 use crate::Hasher;
 use crate::save::part;
@@ -229,8 +231,13 @@ impl Excavator {
     }
 }
 
-impl Machine for Excavator {
-    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+impl Halved for Excavator {
+    fn look(&mut self, world: &World, ground: &Ground) -> Notes {
+        self.carrier.foresee(world, ground);
+        Notes::default()
+    }
+
+    fn set(&mut self, world: &mut World, ground: &Ground) {
         self.heed(self.carrier.by_hand());
         if self.taken {
             self.carrier.prepare(world, ground, self.face() + AHEAD);
@@ -262,9 +269,13 @@ impl Machine for Excavator {
         let _ = self.bucket.prepare(world, ground);
     }
 
-    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
+    fn tell(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
+        self.carrier.tell(world, ground)
+    }
+
+    fn rest(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
         out.extend(self.bucket.commits(world, ground));
-        self.carrier.commits(world, ground, out);
+        self.carrier.rest(world);
         if self.taken {
             out.extend(self.bucket.discharge(world));
             return;
@@ -293,6 +304,20 @@ impl Machine for Excavator {
                 self.into = false;
             }
         }
+    }
+}
+
+impl Machine for Excavator {
+    fn halved(&mut self) -> Option<&mut dyn Halved> {
+        Some(self)
+    }
+
+    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+        halved::prepare(self, world, ground);
+    }
+
+    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
+        halved::commits(self, world, ground, out);
     }
 
     fn fill(&mut self, world: &mut World, id: u32, soil: &mut Ledger) -> bool {
@@ -482,8 +507,12 @@ fn side_on(holder: BodyId, side: RowSide) -> [RowSide; 2] {
 pub(crate) trait Carrier: Send + Sync {
     /// Phase 1: drives it toward standing with its centre at `x` along the trench, and sets its rows from the ground.
     fn prepare(&mut self, world: &mut World, ground: &Ground, x: f64);
+    /// Works out what [`Self::prepare`] will find under it, without touching the world.
+    fn foresee(&mut self, _world: &World, _ground: &Ground) {}
     /// Phase 3: what it did to the ground over the step.
-    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>);
+    fn tell(&mut self, world: &World, ground: &Ground) -> Vec<Commit>;
+    /// What else it does after the step, once its bucket has told what it did.
+    fn rest(&mut self, _world: &mut World) {}
     /// The body the bucket's drives push against; `None` where they push against the world.
     fn holds(&self) -> Option<BodyId>;
     /// Told the bucket's body it carries, and the bucket's drive rows: forces along x, y and z through its centre,
@@ -580,7 +609,9 @@ fn nothing() -> Box<dyn Carrier> {
 impl Carrier for Nothing {
     fn prepare(&mut self, _world: &mut World, _ground: &Ground, _x: f64) {}
 
-    fn commits(&mut self, _world: &mut World, _ground: &Ground, _out: &mut Vec<Commit>) {}
+    fn tell(&mut self, _world: &World, _ground: &Ground) -> Vec<Commit> {
+        Vec::new()
+    }
 
     fn holds(&self) -> Option<BodyId> {
         None
@@ -609,7 +640,9 @@ impl Carrier for Ideal {
         let _ = self.rest.prepare(world, ground);
     }
 
-    fn commits(&mut self, _world: &mut World, _ground: &Ground, _out: &mut Vec<Commit>) {}
+    fn tell(&mut self, _world: &World, _ground: &Ground) -> Vec<Commit> {
+        Vec::new()
+    }
 
     fn stands(&self) -> Option<BodyId> {
         Some(self.body)

@@ -6,7 +6,7 @@ use std::time::Instant;
 use kn_couple_terrain::{Blade, Shoe};
 use kn_couple_traction::Laid;
 use kn_math::{DQuat, DVec3};
-use kn_physics::{BodyId, Pose, Settings, World};
+use kn_physics::{BodyId, Notes, Pose, Settings, World};
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::Ledger;
 use kn_terrain_world::{CellPos, MacroMap, UNIT, World as Ground};
@@ -23,6 +23,7 @@ use crate::save::part;
 use crate::seen::Moving;
 use crate::terrain::dozer::{GAUGE, HEIGHT, HULL, RAKE, SPACING, WIDTH, ground, heap};
 use crate::terrain::drawn;
+use crate::terrain::halved::{self, Halved};
 use crate::terrain::{Machine, Site};
 use crate::traction::crawler::{Spec, Undercarriage, body, box_inertia, near, set_down};
 
@@ -174,12 +175,21 @@ impl Dozer {
     }
 }
 
-impl Machine for Dozer {
-    fn paved(&mut self, _: &mut World, laid: &Laid) {
-        self.tracks.paved(laid);
+impl Halved for Dozer {
+    fn look(&mut self, world: &World, ground: &Ground) -> Notes {
+        let Self { tracks, blade, sole, gauge, .. } = self;
+        let start = Instant::now();
+        rayon::join(|| tracks.foresee(world, ground), || blade.foresee(world, ground));
+        gauge.add(start);
+        for pan in sole {
+            if world.pose(pan.body()).is_some_and(|pose| near(ground, pose, pan)) {
+                pan.foresee(world, ground);
+            }
+        }
+        Notes::default()
     }
 
-    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+    fn set(&mut self, world: &mut World, ground: &Ground) {
         self.steer(world, ground);
         let start = Instant::now();
         self.tracks.prepare(world, ground);
@@ -191,19 +201,39 @@ impl Machine for Dozer {
         }
     }
 
-    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
-        out.extend(self.blade.commits(world, ground));
+    fn tell(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
+        let mut out = self.blade.commits(world, ground);
         out.extend(self.sole.iter_mut().flat_map(|pan| pan.commits(world, ground)));
-        let mut ruts = Vec::new();
         let start = Instant::now();
-        self.tracks.commits(world, ground, &mut ruts);
+        self.tracks.commits(world, ground, &mut out);
         self.gauge.add(start);
-        out.extend(ruts);
+        out
+    }
+
+    fn rest(&mut self, world: &mut World, _: &Ground, _: &mut Vec<Commit>) {
         let h = world.settings().step.value();
         if let Some(p) = &mut self.power {
             p.after(world, h);
         }
         self.gauge.show(self.reading(world));
+    }
+}
+
+impl Machine for Dozer {
+    fn halved(&mut self) -> Option<&mut dyn Halved> {
+        Some(self)
+    }
+
+    fn paved(&mut self, _: &mut World, laid: &Laid) {
+        self.tracks.paved(laid);
+    }
+
+    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+        halved::prepare(self, world, ground);
+    }
+
+    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
+        halved::commits(self, world, ground, out);
     }
 
     fn fill(&mut self, _world: &mut World, id: u32, soil: &mut Ledger) -> bool {
