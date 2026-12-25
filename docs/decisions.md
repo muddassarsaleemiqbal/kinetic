@@ -36316,6 +36316,12 @@ A row costs the square of the two or three above it, however many ports there ar
 
 **Result.** 241 to 210 million instructions a frame (13 %); the water's own time on one thread 28.3 to 25.8 ms (medians of five in turn).
 
+## 1586. The living town, the coast and the oil circuits, read afresh: nothing there wins 8 % (`kn-stress` L1, AW6, E; `docs/roadmap/phase-1-gate.md` F5) (2026-12-25, nothing changed)
+
+- **L1-town**, 50 million instructions a frame: no function takes 5 %. The far cars' engine maps are read three times a car a step where once would do, worth 2 %.
+- **AW6-coast**, 133 million: the sea's lookups 8 % and its transforms 9, both after §1585; the rest is spread over nine kinds of craft.
+- **E-hydraulics**, 11.3 million a step, 4.6 of them its circuits. A step stamps its circuits 17 times: five solves, and four finished again by Newton's method once the rams' rates are known, each two or so rounds. A first guess drawn out from the last two answers was tried twice before (6.14 to 6.06 stamps) and not again. The bending elements' terminals and slots laid one after another, in place of five lists looked up for each: the same bits, 4 % more instructions, no time won. Not kept.
+
 ## 1520. A far propeller's single-speed table is allowed 4 % at an off-design shaft speed (`kn-couple-lod`) (2026-12-25, a test's allowance, gate row W3)
 
 **What this is.** The statistical tier holds a screw as `K_T` and `K_Q` against the advance ratio alone (`compile/screw.rs`), read from the near blade's own elements at one shaft
