@@ -12,10 +12,11 @@
 //! geometric visibility a view factor rests on (Modest, *Radiative Heat Transfer*, 3rd ed., 2013, ch. 4),
 //! discretised: deterministic, depth ties broken by panel index.
 //!
-//! At run time the table answers for any direction by blending the three nearest of the 26, weighted by how much
-//! nearer each is than the fourth (continuous as the nearest three change; exact on each of the 26).
+//! At run time the table answers for any direction by blending the three of the 26 that stand about it: an axis, a face's
+//! diagonal and a corner's, whose 48 triangles cover the sphere. The direction is a sum of the three, `(a − b) x + √2 (b − c) xy + √3 c xyz`
+//! for its parts `a ≥ b ≥ c`, and each counts by its share of it: exact on each of the 26 and continuous from one triangle to the next.
 
-use std::sync::LazyLock;
+use core::f64::consts::SQRT_2;
 
 use kn_math::{DVec3, det};
 
@@ -74,45 +75,35 @@ impl Occlusion {
     /// [`Occlusion::exposure`] along a view worked out once for all the panels.
     pub(crate) fn seen(&self, i: usize, view: &View) -> f64 {
         let row = self.exposed.get(i * 26..(i + 1) * 26);
-        view.nearest.iter().map(|&(w, k)| w * row.and_then(|r| r.get(k)).map_or(255.0, |&b| f64::from(b))).sum()
+        view.about.iter().map(|&(w, k)| w * row.and_then(|r| r.get(k)).map_or(255.0, |&b| f64::from(b))).sum()
     }
 }
 
-/// A direction the air is seen along: the three nearest of the 26, the nearest first, and how much nearer each is than the
-/// fourth, as shares of the three together over the 255 a stored exposure is of.
+/// A direction the air is seen along: the three of the 26 about it, each with its share over the 255 a stored exposure is of.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct View {
-    nearest: [(f64, usize); 3],
+    about: [(f64, usize); 3],
 }
 
 impl View {
     /// Along `view`, which need not be a unit vector.
     pub(crate) fn along(view: DVec3) -> Self {
-        static DIRECTIONS: LazyLock<[DVec3; 26]> = LazyLock::new(directions);
-        let u = view.normalize_or_zero();
-        // The four largest, the first of equals first.
-        let mut best = [(f64::NEG_INFINITY, 0); 4];
-        for (k, d) in DIRECTIONS.iter().enumerate() {
-            // In its place, and those it passes each one down.
-            let mut next = (d.dot(u), k);
-            if next.0.total_cmp(&best[3].0).is_le() {
-                continue;
-            }
-            let place = best.iter().position(|b| next.0.total_cmp(&b.0).is_gt()).unwrap_or(best.len());
-            for slot in best.iter_mut().skip(place) {
-                core::mem::swap(slot, &mut next);
-            }
-        }
-        let [a, b, c, fourth] = best;
-        let nearest = [a, b, c].map(|(dot, k)| (dot - fourth.0, k));
-        let whole = 255.0 * nearest.iter().map(|n| n.0).sum::<f64>();
-        // All four as near as each other: any one of them will do.
-        let whole = if whole > 0.0 {
-            nearest.map(|(w, k)| (w / whole, k))
-        } else {
-            [(1.0 / 255.0, a.1), (0.0, b.1), (0.0, c.1)]
+        // Its parts, the greatest first, and what each adds to a direction's place among the 27 that the 26 and nothing make.
+        let mut parts = [(view.x, 9_usize), (view.y, 3), (view.z, 1)];
+        parts.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+        let [a, b, c] = parts.map(|p| p.0.abs());
+        let shares = [a - b, SQRT_2 * (b - c), det::sqrt(3.0) * c];
+        let whole = 255.0 * shares.iter().sum::<f64>();
+        // No direction at all: any of them will do.
+        let shares = if whole > 0.0 { shares.map(|s| s / whole) } else { [1.0 / 255.0, 0.0, 0.0] };
+        let mut at = 13;
+        let mut place = |(part, step): (f64, usize)| {
+            at = if part < 0.0 { at - step } else { at + step };
+            // Nothing, the middle of the 27, is not among them.
+            if at > 13 { at - 1 } else { at }
         };
-        Self { nearest: whole }
+        let [first, second, third] = [place(parts[0]), place(parts[1]), place(parts[2])];
+        Self { about: [(shares[0], first), (shares[1], second), (shares[2], third)] }
     }
 }
 

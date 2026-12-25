@@ -26,12 +26,25 @@
 //! I_t = (2/π) (D² ln |sin ½(θ_f + θ_t) / sin ½(θ_f − θ_t)| + sin θ_t (2 D (π − θ_f) + cos θ_t (π − θ_f) + sin θ_f))
 //! ```
 
+//!
+//! **At any angle.** Those are attached flow's. Where the section has stalled the flap is a part of a plate in a separated stream, whose pressure is much the
+//! same all over it (Viterna & Corrigan's `C_D,max sin α` square to it, [`crate::section`]), at the flap's own angle: `C_h = −½ C_D,max sin(α + ηδ)`.
+//! In a stream from behind, a parked aircraft's in a tail wind or one that slides back, the flap is the nose, and thin-airfoil theory has the greatest of the
+//! suction on it: with `α' = π − α`,
+//!
+//! ```text
+//! C_h = −(0.7/E²) (I_r α' − ((π − θ_f)/π · I_r − ¼ I_δ) η δ),   I_r = (π − θ_f)(cos θ_f + ½) + sin θ_f (1 + ½ cos θ_f)
+//! ```
+//!
+//! with the 0.7 that a section keeps of its lift backwards. A flap set down is then blown further down, which is why a parked aircraft's are locked.
+//! Between the three it goes as the section's own flow does. The tab is left out of the last two.
+
 use core::f64::consts::PI;
 
 use kn_math::det;
 use kn_units::Radians;
 
-use crate::Section;
+use crate::{Section, section::REVERSED, section::wrap};
 
 /// A trim tab at a flap's trailing edge.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -174,7 +187,35 @@ impl Flap {
         -((PI - tab) / PI * attack(flap) + i_tab) / (4.0 * self.chord_ratio * self.chord_ratio)
     }
 
-    /// The hinge moment coefficient at angle of attack `alpha` (on the flap's chord; positive trailing edge down).
+    /// The hinge moment coefficient on `section`, which has this flap set in it, at any angle of attack `alpha` and Mach number `mach`.
+    #[must_use]
+    pub fn hinge_on(&self, section: &Section, alpha: Radians, mach: f64) -> f64 {
+        let (ahead, back) = section.follows(alpha.value(), mach);
+        let mut sum = if ahead > 0.0 { ahead * self.hinge_coefficient(alpha) } else { 0.0 };
+        let set = self.effectiveness * self.deflection.value();
+        let apart = 1.0 - ahead - back;
+        if apart > 0.0 {
+            sum -= apart * 0.5 * section.square_on() * det::sin(alpha.value() + set);
+        }
+        if back > 0.0 {
+            let (by_angle, by_set) = self.backwards();
+            sum += back * (by_angle * wrap(PI - alpha.value()) + by_set * set);
+        }
+        sum
+    }
+
+    /// The hinge moment's slopes in a stream from behind, per radian of the angle it comes at, `π − α`, and of deflection.
+    fn backwards(&self) -> (f64, f64) {
+        let theta = self.hinge();
+        let (sin, cos) = det::sin_cos(theta);
+        let open = PI - theta;
+        let nose = open * (cos + 0.5) + sin * (1.0 + 0.5 * cos);
+        let camber = 0.5 * sin / PI * (cos * open + sin);
+        let share = REVERSED / (self.chord_ratio * self.chord_ratio);
+        (-share * nose, share * (open / PI * nose - camber))
+    }
+
+    /// The attached flow's hinge moment coefficient at angle of attack `alpha` (on the flap's chord; positive trailing edge down).
     #[must_use]
     pub fn hinge_coefficient(&self, alpha: Radians) -> f64 {
         let (b1, b2) = self.hinge_slopes();

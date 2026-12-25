@@ -113,6 +113,7 @@ fn partition<'a>(links: &'a mut [Link], mut held: &'a [Held]) -> Option<Vec<Batc
 fn start(l: &mut Link) {
     l.rk.q0 = Some(l.q);
     l.rk.qd0 = l.qd;
+    l.rk.v_damp = None;
     l.rk.sum_qd = DVec3::ZERO;
     l.rk.sum_qdd = DVec3::ZERO;
 }

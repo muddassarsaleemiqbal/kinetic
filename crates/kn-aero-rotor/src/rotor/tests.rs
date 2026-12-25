@@ -478,3 +478,26 @@ fn a_tilted_disc_turns_a_hub_whose_hinges_are_off_the_shaft() {
     let (tilt, moment, formula) = tilted(0.05);
     assert!(tilt > 0.03 && (1.0..1.12).contains(&(moment / formula)), "{tilt}: {moment} against {formula}");
 }
+
+/// A hovering rotor whose blades can't flap, pitched unevenly by its cyclic and the inflow over its disc uneven with it, drifts a centimetre a second one way and then the other. The wind's
+/// azimuth goes half way round in the one step, and nothing that the rotor feels does: its hub's moment and its thrust go on as they were.
+#[test]
+fn a_hovering_rotors_inflow_stands_when_its_drift_turns_round() {
+    let rotor = light(Hub::Rigid);
+    let controls = Controls { sine: Radians::new(0.05), ..collective(0.12) };
+    let drifts = |way: DVec3| Motion { air: way * 0.01, ..hover(55.5) };
+    let mut state = State::new(&rotor);
+    run(&mut state, &rotor, &drifts(DVec3::X), &controls, 4.0, |_, _, _| {});
+    let uneven = det::hypot(state.inflow.states[1], state.inflow.states[2]) / state.inflow.states[0];
+    let mut on = state.clone();
+    for way in [DVec3::NEG_X, DVec3::Y, DVec3::new(-0.6, -0.8, 0.0), DVec3::X] {
+        for _ in 0..5 {
+            let [same, turned] = [(&mut on, DVec3::X), (&mut state, way)]
+                .map(|(s, way)| s.step(&rotor, &drifts(way), &controls, Seconds::new(RATE)));
+            let (force, moment) = ((same.force - turned.force).length(), (same.moment - turned.moment).length());
+            assert!(force < 2e-3 * same.force.length(), "{way}: {turned:?} against {same:?}");
+            assert!(moment < 5e-3 * same.moment.length(), "{way}: {turned:?} against {same:?}");
+        }
+    }
+    assert!(uneven > 0.05, "{uneven}");
+}

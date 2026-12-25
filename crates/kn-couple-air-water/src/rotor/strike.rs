@@ -204,7 +204,7 @@ impl RotorMount {
         }
         let way = closing / speed;
         let left = self.state.left(blade);
-        let own = self.rotor.inertia.value() * left * left * left / det::max(arm.length_squared(), 1.0e-9);
+        let own = self.rotor.inertia.value() * self.rotor.share(left) / det::max(arm.length_squared(), 1.0e-9);
         let other = body.and_then(|id| world.struck_mass(id, at, way)).map_or(0.0, |m| 1.0 / m.value());
         let mass = 1.0 / (1.0 / own + other);
         let spare = speed * speed - 2.0 * through / mass;
@@ -232,12 +232,11 @@ impl RotorMount {
         let [along, normal, hinge] = self.axes(riding, blade, time);
         let turning = riding.rate + riding.hub.rotation * DVec3::Z * riding.spin + hinge * self.flapping(blade);
         let mut leaf = world.mass(self.leaf)?;
-        let before = self.state.inertia(&self.rotor);
         let was = self.state.cut(&self.rotor, blade, at)?;
         let (at, blade) = (self.state.left(blade), &self.rotor.blade);
-        let mass = self.rotor.blade_mass() * (was - at);
-        // The leaf's axis along the shaft loses the blade's inertia, those across it half as much.
-        let lost = before - self.state.inertia(&self.rotor);
+        let mass = self.rotor.blade_mass() * (self.rotor.beyond(was) - self.rotor.beyond(at));
+        // The leaf's axis along the shaft loses the piece's inertia about it, those across it half as much.
+        let lost = self.rotor.about_shaft(at, was);
         let axis = world.pose(self.leaf)?.rotation.inverse() * (riding.hub.rotation * DVec3::Z);
         for (moment, along) in leaf.inertia.iter_mut().zip(axis.to_array()) {
             let less = *moment - lost * if along.abs() > 0.7 { 1.0 } else { 0.5 };

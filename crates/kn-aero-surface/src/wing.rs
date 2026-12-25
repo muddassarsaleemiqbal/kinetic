@@ -322,8 +322,10 @@ impl Wing {
         let (strip, frame, &(alpha, q)) = (self.strips.get(i)?, self.frames.get(i)?, self.flow.get(i)?);
         let flap = strip.flap?;
         let flap_chord = flap.chord_ratio * strip.chord.value();
+        let mach = self.speeds.get(i).map_or(0.0, |s| s.1);
+        let section = self.section(i).unwrap_or(strip.section);
         Some(NewtonMeters::new(
-            q * flap_chord * flap_chord * frame.length * flap.hinge_coefficient(Radians::new(alpha)),
+            q * flap_chord * flap_chord * frame.length * flap.hinge_on(&section, Radians::new(alpha), mach),
         ))
     }
 

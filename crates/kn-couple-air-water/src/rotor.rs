@@ -187,8 +187,8 @@ impl RotorMount {
             hub: hub.rotation.inverse() * quickens,
             torque: NewtonMeters::new(torque),
         };
-        let Self { lag, rotor, .. } = self;
-        lag.as_mut().map_or_else(Wrench::default, |lag| lag.step(rotor, &swayed, dt))
+        let Self { lag, rotor, state, .. } = self;
+        lag.as_mut().map_or_else(Wrench::default, |lag| lag.step(rotor, state, &swayed, dt))
     }
 }
 

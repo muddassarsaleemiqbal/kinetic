@@ -1,8 +1,8 @@
 //! Blades broken short: what is left of each, and what it does to the hub (`air-water-aero.md` §7.2).
 //!
-//! A blade is a uniform rod from its hinge, `e` out from the shaft, to its tip, so its inertia `I` about the hinge gives its mass,
-//! `3 I / (R − e)²`. Broken off at `l R` it keeps `((l R − e) / (R − e))³` of its inertia. A blade turning at `Ω` pulls the hub out along
-//! itself by what each bit of it weighs times `Ω²` times how far out it is, `3 I / (R − e)³ · ½ ((l R)² − e²) · Ω²`; whole blades
+//! A blade is a uniform rod from its hinge, `e` out from the shaft, to its tip, so its inertia `I` about the hinge gives what a metre of it
+//! weighs, `μ = 3 I / (R − e)³`. Broken off at `l R` it keeps `a = (l R − e) / (R − e)` of its length and mass, and `a³` of its inertia. A blade turning at `Ω` pulls the hub out along itself
+//! by its mass times `Ω²` times its middle's distance out, `½ μ ((l R)² − e²) Ω²`, on a hinge at the shaft `1.5 I l² Ω² / R`; whole blades
 //! evenly spaced cancel, so the pull is only added up once one is broken. It turns with the rotor: the hub shakes once a
 //! revolution.
 
@@ -21,18 +21,33 @@ impl Rotor {
         Kilograms::new(3.0 * self.inertia.value() / (self.arm() * self.arm()))
     }
 
-    /// The pull on the hub of a blade `left` long, over the radius, turning at `spin`, N.
-    pub(super) fn pull(&self, left: f64, spin: f64) -> f64 {
-        let (end, hinge, arm) = (left * self.blade.radius.value(), self.out(), self.arm());
-        let square = det::max(end * end - hinge * hinge, 0.0);
-        1.5 * self.inertia.value() / (arm * arm * arm) * square * spin * spin
+    /// How much of its length beyond its hinge a blade has that is `left` long from the shaft, over the radius: 1 whole, 0 broken off at the
+    /// hinge or nearer in.
+    #[must_use]
+    pub fn beyond(&self, left: f64) -> f64 {
+        if left >= 1.0 { 1.0 } else { det::max((left * self.blade.radius.value() - self.out()) / self.arm(), 0.0) }
     }
 
-    /// The share of its inertia about its hinge that a blade `left` long, over the radius, has: 1 whole, none broken off inside the hinge.
-    pub(super) fn share(&self, left: f64) -> f64 {
-        let hinge = self.out() / det::max(self.blade.radius.value(), 1.0e-9);
-        let x = det::max((left - hinge) / (1.0 - hinge), 0.0);
-        x * x * x
+    /// The share of its inertia about its hinge that a blade `left` long keeps.
+    #[must_use]
+    pub fn share(&self, left: f64) -> f64 {
+        let kept = self.beyond(left);
+        kept * kept * kept
+    }
+
+    /// The inertia about the shaft of a blade's length from `from` to `to` of the radius.
+    #[must_use]
+    pub fn about_shaft(&self, from: f64, to: f64) -> KilogramMetersSquared {
+        let at = |x: f64| det::max(x * self.blade.radius.value(), self.out()) / self.arm();
+        let (near, far) = (at(from), at(to));
+        KilogramMetersSquared::new(self.inertia.value() * (far * far * far - near * near * near))
+    }
+
+    /// The pull on the hub of a blade `left` long, over the radius, turning at `spin`, N.
+    pub(super) fn pull(&self, left: f64, spin: f64) -> f64 {
+        let (arm, out) = (self.arm(), self.out());
+        let end = det::max(left * self.blade.radius.value(), out);
+        1.5 * self.inertia.value() * (end * end - out * out) * spin * spin / (arm * arm * arm)
     }
 }
 
@@ -78,7 +93,7 @@ impl State {
             Hub::Teetering => (
                 0,
                 if index.is_multiple_of(2) { 1.0 } else { -1.0 },
-                rotor.share(self.left(0)) + rotor.share(self.left(1)),
+                [0, 1].map(|b| rotor.share(self.left(b))).iter().sum(),
             ),
         };
         let Some(flap) = self.flaps.get_mut(which).filter(|_| share > 0.0) else { return false };

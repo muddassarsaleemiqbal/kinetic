@@ -188,6 +188,9 @@ pub struct State {
     scale: f64,
     /// The inflow's last forcing, which carries it to each sub-interval's midpoint before the blades read it.
     forcing: [f64; 3],
+    /// The azimuth in hub axes of the wind that both are along and across.
+    #[serde(default)]
+    faces: f64,
     /// The time stepped since the rotor was made, s: the vortex ring's roughness is read at it.
     clock: f64,
     /// How much of each blade is left on the hub, over the radius; empty while every blade is whole.
@@ -221,6 +224,7 @@ impl State {
             inflow: Inflow::default(),
             scale: 1.0,
             forcing: [0.0; 3],
+            faces: 0.0,
             clock: 0.0,
             left: Vec::new(),
             bump: 0.0,

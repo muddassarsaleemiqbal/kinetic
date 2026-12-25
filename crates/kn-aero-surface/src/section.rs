@@ -32,7 +32,7 @@ use stall::{Viterna, smoothstep};
 /// Half the width of the blend between attached and separated flow at each stall, rad (3°).
 const BLEND: f64 = 0.052_359_877_559_829_88;
 /// Lift slope and lift of the section working backwards, as a fraction of its forward values (AirfoilPrep).
-const REVERSED: f64 = 0.7;
+pub(crate) const REVERSED: f64 = 0.7;
 /// Prandtl–Glauert's correction is held at this Mach number (§2.2).
 const MACH_HOLD: f64 = 0.82;
 /// Korn's technology factor for a conventional section (Mason 1990).
@@ -183,6 +183,21 @@ impl Section {
         mix(attached, separated, smoothstep((x - (stall - BLEND)) / (2.0 * BLEND)))
     }
 
+    /// How much of the flow at angle of attack `alpha` is attached forwards, and how much backwards, the rest having let go, at Mach number `mach`.
+    pub(crate) fn follows(&self, alpha: f64, mach: f64) -> (f64, f64) {
+        let held = det::min(det::max(mach, 0.0), MACH_HOLD);
+        let (alpha, slope) = (wrap(alpha), self.lift_slope / det::sqrt(1.0 - held * held));
+        let zero = self.zero_lift.value();
+        let (x, top) = if alpha >= zero { (alpha - zero, self.lift_max) } else { (zero - alpha, -self.lift_min) };
+        let back = smoothstep((x - (PI - top / slope - BLEND)) / (2.0 * BLEND));
+        (self.attached_weight(alpha, slope), if x <= FRAC_PI_2 { 0.0 } else { back })
+    }
+
+    /// The most a plate of its aspect ratio is pushed by square to the stream, a coefficient.
+    pub(crate) fn square_on(&self) -> f64 {
+        stall::most(self.aspect)
+    }
+
     /// How attached the flow is at `alpha` (1 attached, 0 separated), for the attached pitching moment.
     fn attached_weight(&self, alpha: f64, slope: f64) -> f64 {
         let zero = self.zero_lift.value();
@@ -208,7 +223,7 @@ fn mix(a: Coefficients, b: Coefficients, w: f64) -> Coefficients {
 }
 
 /// An angle wrapped to (−π, π].
-fn wrap(a: f64) -> f64 {
+pub(crate) fn wrap(a: f64) -> f64 {
     let turns = ((a + PI) / (2.0 * PI)).floor();
     let w = a - turns * 2.0 * PI;
     if w <= -PI { w + 2.0 * PI } else { w }

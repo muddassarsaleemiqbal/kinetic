@@ -23,11 +23,16 @@ pub(super) struct Viterna {
     b2: f64,
 }
 
+/// `C_D,max` for aspect ratio `aspect`.
+pub(super) fn most(aspect: f64) -> f64 {
+    det::min(1.11 + 0.018 * aspect, DRAG_CAP)
+}
+
 impl Viterna {
     /// Matched to lift `lift` and drag `drag` at stall angle `stall` (rad, from zero lift), for aspect ratio
     /// `aspect`.
     pub(super) fn new(stall: f64, lift: f64, drag: f64, aspect: f64) -> Self {
-        let most = det::min(1.11 + 0.018 * aspect, DRAG_CAP);
+        let most = most(aspect);
         let (sin, cos) = det::sin_cos(stall);
         let cos = det::max(cos, 1e-6);
         Self {

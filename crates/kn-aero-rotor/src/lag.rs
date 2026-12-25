@@ -27,7 +27,7 @@ use kn_aero_surface::Wrench;
 use kn_math::{DVec3, det};
 use kn_units::{NewtonMeterSecondsPerRadian, NewtonMeters, NewtonMetersPerRadian, Radians, RadiansPerSecond, Seconds};
 
-use crate::Rotor;
+use crate::{Rotor, State};
 
 /// The longest stretch the blades are taken in at once, rad of the rotor's turning.
 const PIECE: f64 = 0.06;
@@ -106,19 +106,27 @@ impl Lag {
     }
 
     /// Swings the blades of `rotor` over the coming step on a hub that moves as `swayed` says. Returns what they put on it beyond what they
-    /// would standing straight out: a force in its plane and a moment about its shaft, the mean over the step.
-    pub fn step(&mut self, rotor: &Rotor, swayed: &Swayed, step: Seconds) -> Wrench {
+    /// would standing straight out: a force in its plane and a moment about its shaft, the mean over the step. A blade that is broken in `state`
+    /// swings as what is left of it.
+    pub fn step(&mut self, rotor: &Rotor, state: &State, swayed: &Swayed, step: Seconds) -> Wrench {
         let rod = Rod::of(rotor);
         let spin = swayed.spin.value();
         let pieces = det::max(1.0, (spin.abs() * step.value() / PIECE).ceil());
         let dt = step.value() / pieces;
-        let blown = swayed.torque.value() / rod.count;
+        let whole = state.inertia(rotor).value() / rod.inertia;
+        let blown = swayed.torque.value() / det::max(whole, 1.0e-9);
         let hub = DVec3::new(swayed.hub.x, swayed.hub.y, 0.0);
         let (mut force, mut moment, mut done) = (DVec3::ZERO, 0.0, 0.0);
         while done < pieces - 0.5 {
             let azimuth = swayed.azimuth.value() + spin * dt * (done + 0.5);
-            for (swing, at) in self.swings.iter_mut().zip(spread(rod.count)) {
-                let (pull, twist) = rod.swing(&self.hinge, swing, (azimuth + at, spin), (hub, blown), dt);
+            for ((swing, at), index) in self.swings.iter_mut().zip(spread(rod.count)).zip(0_u32..) {
+                let left = state.left(index);
+                let share = rotor.share(left);
+                if share <= 0.0 {
+                    continue;
+                }
+                let stub = rod.broken(rotor.beyond(left));
+                let (pull, twist) = stub.swing(&self.hinge, swing, (azimuth + at, spin), (hub, blown * share), dt);
                 (force, moment) = (force + pull / pieces, moment + twist / pieces);
             }
             done += 1.0;
@@ -151,6 +159,12 @@ impl Rod {
             first: 1.5 * inertia / long,
             inertia,
         }
+    }
+
+    /// It with `kept` of its length beyond the hinge.
+    fn broken(&self, kept: f64) -> Self {
+        let square = kept * kept;
+        Self { mass: self.mass * kept, first: self.first * square, inertia: self.inertia * square * kept, ..*self }
     }
 
     /// Swings one blade over `dt` at azimuth `at` and rate `spin`, its hub accelerating by `hub` and the air turning it with `blown`; what it

@@ -161,6 +161,7 @@ impl State {
     fn piece(&mut self, rotor: &Rotor, motion: &Motion, controls: &Controls, flapping: &Flapping, h: f64) -> Wrench {
         let mid = self.azimuth.value() + 0.5 * flapping.spin * h;
         let (mu, climb) = self.wind(motion);
+        let wind = self.face(motion, h);
         let mut inflow = self.inflow;
         inflow.step(self.forcing, mu, climb, 0.5 * self.scale * h / rotor.blade.radius.value());
         let air = Air {
@@ -176,7 +177,7 @@ impl State {
             sound: motion.sound.value(),
             inflow,
             scale: self.scale * self.ground(rotor, motion),
-            wind: det::atan2(motion.air.y, motion.air.x),
+            wind,
         };
         let precone = rotor.precone.value();
         let count = rotor.blade.count;
@@ -260,6 +261,24 @@ impl State {
         self.advance_inflow(rotor, motion, &sum, inflow.states[0], h);
         self.azimuth = kn_units::Radians::new(self.azimuth.value() + flapping.spin * h);
         Wrench { force: sum.force, moment: sum.moment }
+    }
+
+    /// Turns the inflow's axes to the wind of the coming `h` seconds, and gives its azimuth in hub axes. The inflow is the air's: where the wind
+    /// comes round, as it does at once when a hovering rotor's drift goes from one way to the other, what stands over the disc stands
+    /// where it did, and only its reading along the wind and across it is another.
+    fn face(&mut self, motion: &Motion, h: f64) -> f64 {
+        let wind = det::atan2(motion.air.y, motion.air.x);
+        // The hub has turned under it meanwhile.
+        let by = wind - self.faces + motion.rate.z * h;
+        self.faces = wind;
+        if by == 0.0 {
+            return wind;
+        }
+        let (sin, cos) = det::sin_cos(by);
+        for [_, sine, cosine] in [&mut self.inflow.states, &mut self.forcing] {
+            (*sine, *cosine) = (*sine * cos - *cosine * sin, *sine * sin + *cosine * cos);
+        }
+        wind
     }
 
     /// Cheeseman and Bennett's factor on the induced inflow near the ground.

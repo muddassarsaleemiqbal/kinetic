@@ -91,3 +91,26 @@ fn a_convex_box_hides_nothing() {
         assert!((with.moment - without.moment).length() < 1e-9 * (1.0 + without.moment.length()));
     }
 }
+
+/// The table is what it was built with on each of the 26 directions, and goes evenly from one to the next with no step anywhere between: on a
+/// table whose every direction holds a number of its own.
+#[test]
+fn the_table_answers_with_its_own_on_each_of_the_26_and_with_no_steps_between() {
+    let table = Occlusion { exposed: (0..26_u8).map(|k| k.wrapping_mul(97)).collect() };
+    let seen = |d: DVec3| table.exposure(0, d) * 255.0;
+    for (d, k) in super::directions().into_iter().zip(0_u8..) {
+        assert!((seen(d * 3.0) - f64::from(k.wrapping_mul(97))).abs() < 1e-9, "{d}: {}", seen(d));
+    }
+    let mut before = None;
+    for i in 0..200_000_u32 {
+        let t = f64::from(i) * 1e-4;
+        let d = DVec3::new((1.3 * t).cos() * (0.7 * t).sin(), (1.3 * t).sin(), (0.9 * t).cos() * (0.4 * t).cos());
+        if d.length() < 0.2 {
+            before = None;
+            continue;
+        }
+        let now = seen(d);
+        assert!(before.is_none_or(|b: f64| (now - b).abs() < 2.0), "{t}: {before:?} to {now}");
+        before = Some(now);
+    }
+}

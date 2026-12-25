@@ -77,3 +77,53 @@ fn a_tab_holds_its_elevator() {
     let (trimmed, bare) = (lift(&elevator), lift(&Flap { tab: None, ..elevator }));
     assert!(trimmed < 0.0 && trimmed > bare && trimmed < 0.5 * bare, "{trimmed} against {bare}");
 }
+
+/// The nose's slopes in a stream from behind, against the pressure integrated numerically: a flat plate's `4 √((1 − ξ)/ξ)` for each radian and, for the
+/// bent nose's own, the hinge moment of the whole plate less that of its mirror. A quarter-chord flap: 0.649 52 / E² = 10.392 for the one.
+#[test]
+fn a_flap_is_the_nose_of_a_wing_blown_from_behind() {
+    let flap = Flap::new(0.25);
+    let (by_angle, by_set) = flap.backwards();
+    let (nose, count) = (core::f64::consts::FRAC_PI_3, 200_000_u32);
+    let (mut angle, mut set) = (0.0, 0.0);
+    // The nose bent by a radian: thin-airfoil theory's `A₀` and its sum in closed form.
+    let strength = |phi: f64| {
+        let ends = (0.5 * (phi + nose)).sin().abs() / (0.5 * (phi - nose)).sin().abs();
+        4.0 * (nose / PI / (0.5 * phi).tan() - ends.ln() / PI)
+    };
+    let step = nose / f64::from(count);
+    for i in 0..count {
+        let phi = (f64::from(i) + 0.5) * step;
+        let (at, width) = (0.5 * (1.0 - phi.cos()), 0.5 * phi.sin() * step);
+        angle += 4.0 / (0.5 * phi).tan() * (0.25 - at) * width;
+        set += strength(phi) * (0.25 - at) * width;
+    }
+    let share = 0.7 / 0.0625;
+    assert!((by_angle + share * angle).abs() < 1e-4 * share, "{by_angle} against {}", -share * angle);
+    assert!((by_set - share * set).abs() < 1e-4 * share, "{by_set} against {}", share * set);
+    assert!((angle / 0.0625 - 10.392).abs() < 1e-2, "{angle}");
+}
+
+/// Over the whole circle a flap's hinge moment has no step in it: forwards and little by little into the stall it is what it was, square on it is half a plate's,
+/// and straight from behind it is nothing for a flap that is not set and blows a set one further over. It went on along its forward slope to a jump of 3.5 times
+/// the stream's pressure at half a turn.
+#[test]
+fn a_flaps_moment_goes_round_the_circle_without_a_step() {
+    let section = Section::thin(0.008);
+    let still = Flap::new(0.25);
+    let set = Flap { deflection: Radians::new(10.0 * DEG), ..still };
+    for flap in [still, set] {
+        let at = |deg: f64| flap.hinge_on(&section, Radians::new(deg * DEG), 0.0);
+        assert!((at(8.0) - flap.hinge_coefficient(Radians::new(8.0 * DEG))).abs() < 1e-12);
+        let mut before = at(-180.0);
+        assert!((before - at(180.0)).abs() < 1e-9);
+        for i in 1..=3_600_u32 {
+            let now = at(-180.0 + 0.1 * f64::from(i));
+            assert!((now - before).abs() < 0.06, "{i}: {before} to {now}");
+            before = now;
+        }
+    }
+    assert!((still.hinge_on(&section, Radians::new(90.0 * DEG), 0.0) + 1.0).abs() < 1e-12);
+    assert!(still.hinge_on(&section, Radians::new(PI), 0.0).abs() < 1e-12);
+    assert!(set.hinge_on(&section, Radians::new(PI), 0.0) > 0.2);
+}

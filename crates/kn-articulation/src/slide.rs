@@ -216,7 +216,7 @@ pub(crate) fn forces(
     let free_ang = s.turn.map(kn_units::Radians::value);
     let c_ang = b.angular_damping.map(kn_units::NewtonMeterSecondsPerRadian::value);
     let r = DMat3::from_quat(frame);
-    let axes = |x: DVec3, k: [f64; 3], ks: [f64; 3], free: [f64; 3], c: [f64; 3], rate: DVec3| {
+    let axes = |x: DVec3, k: [f64; 3], ks: [f64; 3], free: [f64; 3]| {
         let (mut f, mut tangent) = (DVec3::ZERO, DVec3::ZERO);
         for (axis, ((&kk, &kss), &gap)) in k.iter().zip(&ks).zip(&free).enumerate() {
             let xi = crate::dynamics::comp(x, axis);
@@ -226,13 +226,35 @@ pub(crate) fn forces(
             f = crate::dynamics::with_comp(f, axis, fi);
             tangent = crate::dynamics::with_comp(tangent, axis, ki);
         }
+        (f, tangent)
+    };
+    let world = |(f, tangent): (DVec3, DVec3), c: [f64; 3], rate: DVec3| {
         let damping = r * DMat3::from_diagonal(DVec3::from_array(c)) * r.transpose();
         let stiffness = r * DMat3::from_diagonal(tangent) * r.transpose();
         (r * f - damping * rate, damping * h + stiffness * (SPRING_ARMATURE * spring * spring))
     };
-    let slide = axes(travel, k_lin, k_snub_lin, free_lin, c_lin, rates.0);
-    let ball = axes(kn_math::rotation_vector(rot), k_ang, k_snub_ang, free_ang, c_ang, rates.1);
-    (slide, ball)
+    let slide = axes(travel, k_lin, k_snub_lin, free_lin);
+    let turn = kn_math::rotation_vector(rot);
+    let (along, tangent) = axes(turn, k_ang, k_snub_ang, free_ang);
+    (world(slide, c_lin, rates.0), world((moment(turn, along), tangent), c_ang, rates.1))
+}
+/// The moment that does the work of `f` along the parts of the rotation vector `turn`: `τ · ω = f · θ̇` for every rate `ω`,
+/// so `τ = f + ½ θ × f + (1 − ½θ cot ½θ) / θ² θ × (θ × f)`, the transpose of `θ̇ = dexp⁻¹_θ(ω)` (`rk4.rs`, `dexp_inv`; the
+/// closed form, Iserles et al., "Lie-group methods", *Acta Numerica* 9, 2000, appendix B). Springs of one stiffness about every
+/// axis push along `θ` itself, and it is `f`. Of three, `f` taken for the moment was half `θ × f` short of it: a body
+/// swinging round on such a bushing in a cone was given energy at each round, or lost it.
+fn moment(turn: DVec3, f: DVec3) -> DVec3 {
+    let squared = turn.length_squared();
+    let share = if squared < 1e-4 {
+        // Its series, whose next term is `θ⁴ / 30240`.
+        1.0 / 12.0 + squared / 720.0
+    } else {
+        let half = 0.5 * kn_math::det::sqrt(squared);
+        let (sin, cos) = kn_math::det::sin_cos(half);
+        (1.0 - half * cos / sin) / squared
+    };
+    let once = turn.cross(f);
+    f + once * 0.5 + turn.cross(once) * share
 }
 
 /// The share of `H² k` a spring adds to its joint's inertia (`dynamics.rs`, `SPRING_ARMATURE`).

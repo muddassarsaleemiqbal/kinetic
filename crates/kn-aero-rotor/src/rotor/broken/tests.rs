@@ -1,10 +1,10 @@
 //! The stops' blow and a broken blade's pull, by hand.
 
 use kn_math::DVec3;
-use kn_units::{KilogramsPerCubicMeter, Seconds};
+use kn_units::{KilogramsPerCubicMeter, Meters, Seconds};
 
 use super::super::tests::{hover, light};
-use super::super::{Controls, Hub, Motion, State};
+use super::super::{Controls, Hub, Motion, Rotor, State};
 
 /// No air to speak of.
 fn vacuum(spin: f64) -> Motion {
@@ -62,4 +62,25 @@ fn a_hinge_out_from_the_shaft_moves_the_blades_weight_out() {
     state.cut(&rotor, 1, 0.5);
     let kept = 1.0 + (0.45_f64 / 0.95).powi(3);
     assert!((state.inertia(&rotor).value() / inertia - kept).abs() < 1e-9);
+}
+
+/// On hinges a twentieth of the radius out, broken at half the radius: `(0.5 − 0.05) / 0.95` of the rod is left with the cube of that of its inertia, and
+/// what the hub is pulled by is the rod's that is gone, `½ μ (R² − (R/2)²) Ω²` with `μ = 3 I / (0.95 R)³`, a sixth more than of a rod from the shaft.
+/// Its inertia about the shaft is `μ/3 (R³ − (R/2)³)`.
+#[test]
+fn a_blade_on_a_hinge_out_from_the_shaft_breaks_by_its_own_length() {
+    let radius = 3.85;
+    let rotor = Rotor { hinge: Meters::new(0.05 * radius), ..light(Hub::Articulated) };
+    let mut state = State::new(&rotor);
+    let _ = state.cut(&rotor, 1, 0.5);
+    let (inertia, kept) = (rotor.inertia.value(), 0.45_f64 / 0.95);
+    assert!((state.inertia(&rotor).value() / inertia - 1.0 - kept.powi(3)).abs() < 1e-12);
+    let metre = 3.0 * inertia / (0.95 * radius).powi(3);
+    let gone = rotor.about_shaft(0.5, 1.0).value();
+    assert!((gone / (metre / 3.0 * radius.powi(3) * 0.875) - 1.0).abs() < 1e-12, "{gone}");
+    let spin = 55.5;
+    let force = state.step(&rotor, &vacuum(spin), &Controls::default(), Seconds::new(1.0e-6)).force;
+    let by_hand = 0.5 * metre * radius * radius * 0.75 * spin * spin;
+    assert!((force - DVec3::X * by_hand).length() < 1e-4 * by_hand, "{force} against {by_hand}");
+    assert!((by_hand / (1.5 * inertia / radius * 0.75 * spin * spin) - 1.166).abs() < 1e-3);
 }

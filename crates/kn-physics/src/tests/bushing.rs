@@ -234,3 +234,32 @@ fn a_bushings_snubbers_give_no_energy() {
         }
     }
 }
+
+/// A cube spun half a radian out on an undamped bushing five times as stiff about one axis as about another,
+/// keeps its energy through 60 s of turning over and over: the springs' moment is what their energy falls by, whichever way
+/// round it goes. With the springs' parts taken for the moment itself it took up or lost some of it at every round.
+#[test]
+fn a_bushing_stiffer_about_one_axis_gives_a_turning_body_no_energy() {
+    let k = [0.5, 1.2, 2.5];
+    for way in [1.0, -1.0] {
+        let spin = DVec3::new(1.5, 5.0 * way, 3.0);
+        let still = DVec3::ZERO;
+        let (mut w, cube, mass, _) = cube_on(bushing([1e4; 3], 0.0, k, 0.0), still, DVec3::X, (still, spin));
+        let inertia = mass * 0.1 * 0.1 / 6.0;
+        let energy = |w: &World| {
+            let turn = kn_math::rotation_vector(w.pose(cube).unwrap().rotation);
+            let (v, spin) = w.velocity(cube).unwrap();
+            let held = (turn * turn).dot(DVec3::from_array(k));
+            0.5 * (mass * v.length_squared() + inertia * spin.length_squared() + held)
+        };
+        let first = energy(&w);
+        let (mut least, mut most) = (first, first);
+        for _ in 0..3600 {
+            w.step();
+            let now = energy(&w);
+            (least, most) = (least.min(now), most.max(now));
+        }
+        println!("way {way}: {first} J, {least} to {most}");
+        assert!(least > 0.97 * first && most < 1.03 * first, "way {way}: {first} J went from {least} to {most} J");
+    }
+}

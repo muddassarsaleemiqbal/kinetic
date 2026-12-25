@@ -60,6 +60,7 @@ fn grows(share: f64, held: f64, damper: f64) -> f64 {
     let slow = RATE * det::sqrt(rod.first * rod.hinge / rod.inertia);
     let mass = 600.0;
     let spring = mass * (share * (RATE - slow)) * (share * (RATE - slow));
+    let state = State::new(&rotor);
     let mut lag = Lag::new(&rotor, hinge(damper));
     lag.push(0, Radians::new(1.0e-4));
     let dt = 1.0 / 2400.0;
@@ -73,7 +74,7 @@ fn grows(share: f64, held: f64, damper: f64) -> f64 {
             hub: DVec3::X * a,
             torque: NewtonMeters::new(0.0),
         };
-        let given = lag.step(&rotor, &swayed, Seconds::new(dt));
+        let given = lag.step(&rotor, &state, &swayed, Seconds::new(dt));
         a = (given.force.x - spring * x - held * v) / mass;
         v += a * dt;
         x += v * dt;
@@ -92,6 +93,7 @@ fn grows(share: f64, held: f64, damper: f64) -> f64 {
 #[test]
 fn a_blade_lags_as_a_slow_pendulum() {
     let rotor = rotor();
+    let state = State::new(&rotor);
     let mut lag = Lag::new(&rotor, hinge(0.0));
     lag.push(0, Radians::new(0.02));
     let swayed = Swayed {
@@ -102,7 +104,7 @@ fn a_blade_lags_as_a_slow_pendulum() {
     };
     let (mut before, mut turns, mut t) = (0.02, Vec::new(), 0.0);
     while t < 3.0 {
-        let _ = lag.step(&rotor, &swayed, Seconds::new(1.0 / 240.0));
+        let _ = lag.step(&rotor, &state, &swayed, Seconds::new(1.0 / 240.0));
         t += 1.0 / 240.0;
         let now = lag.angle(0).value();
         if now * before < 0.0 {
@@ -140,4 +142,33 @@ fn a_hub_on_its_undercarriage_shakes_itself_apart_where_deutschs_rule_says() {
     println!("a fifth less {}, a fifth more {}", both(0.8), both(1.2));
     assert!(both(0.8) > 0.0 && both(1.2) < 0.0, "{} and {}", both(0.8), both(1.2));
     assert!(grows(1.0, 0.0, 3.0 * det::sqrt(product) * rod.inertia) > 0.0, "the blades' dampers alone stopped it");
+}
+
+/// A blade broken off at its hinge swings nothing and pulls nothing, and what is left of one broken half way out swings the faster, `√(3e / 2 a (R − e))` of the
+/// rotor's rate for the share `a` of its length beyond the hinge that it keeps.
+#[test]
+fn a_broken_blade_swings_as_what_is_left_of_it() {
+    let rotor = rotor();
+    let swayed = Swayed {
+        azimuth: Radians::new(0.0),
+        spin: RadiansPerSecond::new(RATE),
+        hub: DVec3::ZERO,
+        torque: NewtonMeters::new(0.0),
+    };
+    let quarter = |at: f64| {
+        let (mut state, mut lag) = (State::new(&rotor), Lag::new(&rotor, hinge(0.0)));
+        let _ = state.cut(&rotor, 0, at);
+        lag.push(0, Radians::new(0.02));
+        let (dt, mut t, mut pull) = (1.0e-4, 0.0, 0.0_f64);
+        while t < 0.2 && lag.angle(0).value() > 0.0 {
+            pull = pull.max(lag.step(&rotor, &state, &swayed, Seconds::new(dt)).force.length());
+            t += dt;
+        }
+        (t, pull)
+    };
+    let kept = (0.5 * 4.0 - 0.2) / 3.8;
+    let hand = 0.5 * core::f64::consts::PI / (RATE * det::sqrt(1.5 * 0.2 / (3.8 * kept)));
+    let (falls, pulls) = quarter(0.5);
+    assert!((falls / hand - 1.0).abs() < 0.01 && pulls > 0.0, "{falls} s against {hand}");
+    assert_eq!(quarter(0.05).1, 0.0);
 }

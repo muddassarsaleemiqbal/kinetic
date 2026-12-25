@@ -5,7 +5,7 @@
 use core::cell::Cell;
 
 use kn_body::{Pose, Sv};
-use kn_math::{DQuat, DVec3};
+use kn_math::{DMat3, DQuat, DVec3};
 use kn_units::{NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, NewtonSecondsPerMeter, NewtonsPerMeter};
 
 use crate::joint::Compliance;
@@ -62,7 +62,12 @@ fn crane() -> Tree {
         mass: 2.0 + f(body % 4),
         inertia: DVec3::new(0.1, 0.2, 0.3) * (1.0 + f(body % 3)),
         added: kn_body::Si::ZERO,
-        damping: kn_body::Si::ZERO,
+        // One link in five stands in water: its damping reads its velocity at each step's own start.
+        damping: if body.is_multiple_of(5) {
+            kn_body::Si::rigid(6.0, DVec3::new(0.02, 0.0, -0.01), DMat3::from_diagonal(DVec3::new(0.5, 0.8, 0.3)))
+        } else {
+            kn_body::Si::ZERO
+        },
         force: DVec3::new(0.0, 0.0, 1.5) * f(body % 2),
         torque: DVec3::ZERO,
         v: Sv::ZERO,
