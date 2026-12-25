@@ -159,7 +159,8 @@ fn it_brakes_by_its_own_push() {
 }
 
 /// The caravan loaded at its back snakes at 100 km/h, each swing wider than the last. Pads on the ball take the same off every swing, so the
-/// gust's dies at once; on a greased ball they still win, slowly. The car's brakes, and the caravan's own, turn its growing into falling.
+/// gust's dies in three; on a greased ball they still win, slowly. A snaking caravan rolls on its ball as fast as it yaws, and the pads' torque is one for both
+/// (`docs/decisions.md` §1571). The car's brakes, and the caravan's own, turn its growing into falling.
 #[test]
 fn what_stops_a_caravan_that_snakes() {
     let run = |aid: Aid| {
@@ -183,7 +184,8 @@ fn what_stops_a_caravan_that_snakes() {
     let jobs = [Aid::None, Aid::Pads, Aid::Greased, Aid::Car, Aid::Own].map(|a| std::thread::spawn(move || run(a)));
     let [none, pads, greased, car, own] = jobs.map(|j| j.join().unwrap());
     assert!(none.1 > 3.0 * none.0);
-    assert!(pads.2 < 0.4 * none.0 && greased.1 < 0.5 * greased.0 && greased.0 > 2.0 * pads.0);
+    assert!(pads.2 < 0.55 * none.0 && pads.1 < 0.35 * pads.0, "{pads:?}");
+    assert!(greased.1 < 0.6 * greased.0 && greased.0 > 1.5 * pads.0, "{greased:?}");
     assert!(car.1 < 0.6 * car.2 && car.2 < 0.6 * none.2, "{car:?}");
     assert!(own.1 < 0.5 * own.2 && own.2 < 0.4 * none.2, "{own:?}");
 }

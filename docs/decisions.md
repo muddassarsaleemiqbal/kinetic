@@ -36818,8 +36818,20 @@ and a look that must miss no face, still pass.
 
 ## 1610. Loose bodies' contacts are to be solved in single precision, with every place kept relative (`kn-constraint` `lone/`; a design, built in §1611; gate row F4) (2026-12-25)
 
-## 1610. Loose bodies' contacts are to be solved in single precision, with every place kept relative (`kn-constraint` `lone/`; a design, not yet built; gate row F4) (2026-12-25)
+**Context.** With two sweeps and even substeps Box3D was still 25 to 30 times faster on its pyramid (§1560, the factors report), nearly all of it in the cost of one contact. The question was whether double precision makes that unavoidable.
 
+**Decision.** It does not. Islands of loose bodies alone are to be solved in 32 bits, eight contacts at a time, with rows made once a step and friction point by point, and everything a sweep reads kept relative to the bodies and to the step's start. The world's poses, and everything with a joint, a rope or a machine, stay in 64 bits.
+The design, its files and its order are in `docs/design/loose-contacts.md`; the private copy that was measured is `tools/beside/factors/single.patch`.
+
+**Why.** At the same error the pyramid falls from 125 to 24 ms a frame, 5,120 cubes from 32 to 13 and Kinetic's pile from 6.8 to 2.1. The slope, plate, arch, big card tower and heavy-on-light stacks read as in 64 bits, or better with a third sweep. The bits are the same on 1, 2 and 4 threads and with registers of either width, and places 6,378 km from the origin change nothing that they do not change in 64 bits.
+
+**Corrected.** The factors report said that rows made once a step drop the arch and the tower, and that friction point by point lets a block slide. Both were faults of the trial. The first is traced: the sticking anchor's error was read once and applied in every substep. The second is not traced; done as in the design it does not happen.
+
+**Rejected.** *Wider registers in 64 bits:* 96 to 88 ms on the pyramid and nothing on the cubes. *The whole engine in 32 bits:* places far from the origin and the machines' solves need 64, and neither is what a pile pays for.
+
+**Left.** The split by island is not tried (the copy switches the whole world), nor is the Mac. Row F4 still fails, by 5.4, 4.8 and 2.7, and half to three quarters of a frame is now finding contacts and making lists.
+
+## 1610. Loose bodies' contacts are to be solved in single precision, with every place kept relative (`kn-constraint` `lone/`; a design, not yet built; gate row F4) (2026-12-25)
 
 **Context.** With two sweeps and even substeps Box3D was still 25 to 30 times faster on its pyramid (§1560, the factors report), nearly all of it in the cost of one contact. The question was whether double precision makes that unavoidable.
 
@@ -37446,7 +37458,6 @@ Left to whoever owns the weather, with the numbers above. Not built here: a miss
 or snow standing where it should have moved, which is a wrong answer in the thing the whole terrain rests on, and that
 wants the time to do properly rather than the end of a long day. Reverted whole; nothing of it is on main.
 
-
 ## 1555. A big machine's rows and solves go to every thread, a joint's numbers lie together, and an idle pin has no idle row (`kn-implicit` `kkt/solve.rs`, `step/assemble.rs`, `rows.rs`, `rows/joint.rs`; gate row F5, speed list S9 and S11) (2026-12-25)
 
 **The gap.** A-monster is one frame of 1,086 bodies in 1,424 joints on the machine solver, and ran at the same speed on one thread as on four: only its factorisation was split. A look with fresh eyes found four things, none of which changes a bit of any result.
@@ -37518,7 +37529,6 @@ not, since the search's own books are in it. M1 18.3 to 17.6 ms (four runs of ea
 
 Test: hinged blocks whose layers touch nothing swing as they do beside a loose block far off, for whose sake their world searches.
 
-
 ## 1612. A leak is read from the stretch a run settled in, not from the one that filled its world (`roadmap/phase-1-gate.md` row S3) (2026-12-25)
 
 §1459 had a long run judge its memory by the floor of its swing, the lowest reading the allocator falls back to,
@@ -37535,9 +37545,6 @@ The alternative was to warm the scene up before the first stretch, as the shorte
 because the row asks for four hours of a scene that has just been built, and a warm-up of the length that settles
 a machines scene, a quarter of an hour by this run, would be a quarter of the hour the row judges by; and because
 the first stretch's own numbers are worth having, the settling being the thing they show.
-
-
-## §1520 A line over the ground counts its cells on (`kn-couple-traction`, `tyre_rows/ground/ledge.rs`) (2026-12-25, speed C1, M4)
 
 ## 1540. A tyre's look finds each cell it has seen in one step (`kn-couple-traction`, `tyre_rows/ground/ledge.rs`) (2026-12-25, speed M4)
 
@@ -37597,7 +37604,9 @@ more than a patch in full slip is. That push threw the wagon of §1104 off: its 
 five, from each of twelve starts. Without it the axle leaves in 0.7 to 1.5 s and drags along on the sleepers, the other three stay on their rails, and the bogie's corner sinks by 98 mm and no further, as the springs'
 law has it: 58 mm from the two on the diagonal beside it going onto their solid, and up to 62 more as the one across lets go. The corner's box hangs 330 mm over the sleepers then and does not come down on them;
 the test had taken that from the wagon thrown off whole and asks for the 98 mm now. A lone worn wheelset at 40 m/s hops a little otherwise over the sleepers. One run says nothing there, so sixteen are watched:
-half come down to within a centimetre of the 0.316 m of the hand sum (0.319).
+half come down to within a centimetre of the 0.316 m of the hand sum (0.319). Of 48, one here strikes from flange to flange for 450 m and
+stops on its rails, and one on main did the same. And the track that a July noon pushes aside under a full wagon (§979, lately tamped) throws it later: it was thrown at 0.18 m aside in the third pass, by the same false push, and leaves at 0.24 in the eighth now.
+The track goes further at each pass, 0.010, 0.101, 0.183, 0.207, 0.221, 0.231 and 0.234 m, as the one at Pueblo did for its ten.
 
 **Tests.** `a_row_without_a_grip_lets_its_carcass_go` and `a_grip_tied_to_its_load_is_bent_by_what_it_carries`, on both solvers; each failed on this one before.
 
@@ -37626,21 +37635,20 @@ no end along its axis and was counted out to `e^(−81)` across, and a wall jet 
 
 **Tests.** `a_wash_ends`; `a_place_out_of_the_wash_feels_none_of_it` asks the boxes too.
 
-## 1547. A world's long lists are gone through by every thread, and a fleet's rows are set at once (`kn-physics`, `world/many.rs`, `machine.rs`, `machine/axles.rs`; `kn-couple-machines`) (2026-12-25, gate row F2, speed M1, M3, I)
+## 1547. A world's long lists are gone through by every thread (`kn-physics`, `machine.rs`, `machine/axles.rs`, `sleep.rs`, `step.rs`) (2026-12-25, gate row F2, speed M1, M3, I)
 
 **Context.** M1's engines, 8,000 for 1,000, took 13 times as long, and its instructions 8.03 times as many. The rest was waiting for memory: a thousand engines have 12,000 rows and 4,000 shafts, 440 bytes and some 5,000 each, and what
 one thread reads of them comes from another core's cache or from beyond it. Passes that look at every shaft or row, a few instructions each, were left to one thread on the ground that they did no work.
 
 **Decision.** They go side by side:
-- `World::set_many` takes what many couplings ask of their world (`Wants`: rows' sides and kinds, joints' drives) and sets it on all threads. A coupling's rows and joints stand together in the world, those of one before those of the
-  next, so each thread writes a stretch of its own; asked in another order, or with a locked joint in the world, they are set in turn as before. `DrivelineLink::ask` fills it; a fleet's bays use it.
 - A machine of nothing but shafts, each in balance on its own axis, all its rows through their joints, splits no step however fast it turns (nothing of it reads an angle), so it is not asked (`Axles::steady`). A build with debug
   assertions asks all the same and compares.
 - The look for drives that kick, members that could break or have broken, trees that sleep, fell asleep or stray while driven, and the machines whose shafts turn at no finite rate.
 
 **Left.** How large an entry is. A shaft's link and tree are 4.3 kB, of which such a step reads a few lines; what is left of the growth is every core waiting for memory at once.
 
-**Effect.** M1 at ×8: 241 to 140 ms a frame, 10.2 times ×1's, itself 20 to 13.7 ms. No answer moves.
+**Effect.** With what many couplings ask of their world set by all threads too: M1 at ×8 from 241 to 140 ms a frame, 10.2 times ×1's, itself 20 to 13.7 ms. That last was written twice on one day. §1556's `World::take_all` came to main first and
+serves any craft's notes, so it is what stands, and this one's own way of doing it is gone. No answer moves.
 
 ## 1548. A solve at a few unknowns reads no more of a busbar's row than it has rows (`kn-sparse`, `lu.rs`, `Lu::solve_at`) (2026-12-25, gate row F2, scene M3)
 
@@ -37683,6 +37691,9 @@ real one's friction is all spent on its spin. The contacts' friction had the sam
 half impulse of a slide (`Slid`) go by it as before; a sticking one's bound is the room that the two others leave it. A hinge and a slider have one axis and are as they were.
 
 **By hand**, for a joint in a tree and one that closes a loop: a steel ball of 0.2 m that spins at 10 rad/s about (3, 4, 12) against 40 N·m is slowed at `T / I` about that axis at every step of a second, to 0.02 rad/s, and then stands. Spinning at 20 rad/s and pushed across by a tenth of `T`, it turns across at a tenth of its rate; before, never.
+
+**What moved with it: the caravan's pads (§1140).** A snaking caravan rolls on its ball as fast as it yaws (0.036 rad/s of each, on average, on a greased ball), so of the pads' torque it has `1/√2` against its yaw, 43 N·m of 60, where it had all of it against each. On clean pads the gust's swing is 1.0°, 0.6°, 0.3° and
+still, not 0.6° and still; on a greased ball 1.8° falling to 0.8° in 14 s, not 1.7° to 0.3°. The torque read at the ball is 60 N·m at every step and turns straight against the slip.
 
 ## 1572. A grid's Fourier transform takes its lines side by side (`kn-math` `fft.rs`) (2026-12-25)
 
@@ -37812,5 +37823,3 @@ the loader's ball closed 0.3 to 0.6 of what was left a solve.
 Counted over `it_tips_at_its_moments` on this cloud machine, 42,000 answers: 540,000 sets on main, 129,000 now; 50.5 s on main and 49.5 s now side by side, the ball's friction in it, where §1571 alone took 1,116 s beside other tests. The large scenes M4, C2, T1 and A-machine take the same instructions a frame as before: none of their blocks goes round in the frames counted (20 to 40).
 
 **Turned down:** sharing what dependent rows hold along the directions that move nothing (tried on 20 solves written out: as many went round); freeing or holding one row at a time (sure to end, a factorisation for each change).
-
-
