@@ -16,7 +16,7 @@ kn-terrain-contact and kn-terrain-tool. Each is read again by somebody who neith
 | kn-guard | session 5 | session 9 | nothing |
 | kn-look-check | session 5 | session 9 | sheets drawn from both sides were overlooked (decision 1578) |
 | kn-lab-stress, -flicker, -lod, -physics, -terrain, -damage, -networks, -weather, -traction, -machines | session 5 | session 9 | some twenty faults in what they show, none of the physics (decision 1578) |
-| kn-couple-person | session 5 | — | — |
+| kn-couple-person | session 5 (eighth round) | the person session | eleven faults, three of them large |
 
 ## kn-engine
 
@@ -65,6 +65,26 @@ its friction's axes goes as far as along them, within 0.1 mm of 1.35 m.
 
 Read whole besides: the step and its substeps, the search and its margins, sleep and waking, contacts' anchors and friction, joints made, broken, coupled, bent and teleported, composites and their welds, cargo, ropes and their nodes, external rows, loads and their shares, saves, and the machine solver's side of the world. Nothing
 wrong there. `many.rs` and most of `machine/` were written by this reader and are left for another.
+
+## kn-couple-person
+
+Read whole. The person session writes in this crate too, so what it wrote itself is read here a second time and not by a stranger; most of these stood in parts of others.
+
+1. **Fault: nobody could go anywhere on ground that moves.** Where a foot was to land, the hands' places and the way of the body were kept in the world: on a boat at 2 m/s or in a lift people walked off their own steps and fell (decision 1509).
+2. **Fault: in any wind nobody took a step to the side.** Whether the ground keeps still was read off an acceleration with the wind's lean in it (decision 1593).
+3. **Fault: on ice against 10 m/s all of 96 walkers fell within half a minute**, for the rear foot slid from under a step that went on, and a step out of time was finished all the same. The tests ended after ten seconds (decision 1593).
+4. **Fault: a blow on what already lies against something was not counted**: a stone dropped on a head on the ground did nothing. A blow was also read twice where two postures were asked for in one step (decision 1508).
+5. **Fault: a sleeve caught by a shaft or a rope that is then gone** stayed caught in the air (decision 1508).
+6. **Fault: a jump asked for off one's feet was kept** and made on landing, and one asked for in the walk was lost (decision 1590).
+7. **Fault: the wind had hold of what is under water** (decision 1591).
+8. **Fault: an edge climbed over was kept in the world**, so nobody hauled out onto a barge that drifts (decision 1592).
+9. **Fault: the arms pushed a short person straight up**, and 35 of 80 at 1.55 m did not get up again (decision 1594).
+10. **Fault, small:** a doc comment stood on the wrong item.
+11. **Fault, small: people put back upright in a full wind** fall before they lean into it. Open: only a bench does that to anybody.
+
+Seen and left: the holds of a scramble and the plane of a slope are kept in the world, on ground that does not move; what is carried counts its weight for a step after its body is gone; breath is not stepped in a climb; a pull at 1 m/s² from the side can still topple.
+
+By the row's rule the eighth round of `review-small-crates.md` goes back: what others wrote of kn-couple-terrain and kn-couple-traction. Not taken yet.
 
 ## What went back
 
