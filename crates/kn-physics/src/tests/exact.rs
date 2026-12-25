@@ -359,6 +359,11 @@ fn arch(blocks: u32, radius: f64, thick: f64, steps: u32, grip: f64) -> f64 {
 /// sitting on the stones' faces), not the step, not the contacts' own give, not the sweeps, and not friction, because
 /// a grip of 0.8 and a grip of 5 give the same threshold to the millimetre. It is per joint, because eight stones and
 /// twelve stand at 0.13 where twenty and forty fall, and about a fifth of it is left once the step is made fine.
+///
+/// §1482 has what it IS, in part: the contacts' softness and the load coming on all at once, which have to be taken
+/// away together, because either alone leaves the threshold where it was. With the contacts at their stiffest and
+/// gravity brought up over four seconds, twenty stones stand at 0.125 and fall at 0.12 (0.115 at a radius of 16 m).
+/// Twenty stones are not the excuse: a thrust line through this arch's own joints gives 0.1088.
 #[test]
 fn a_round_arch_stands_when_it_is_thick_and_falls_when_it_is_thin() {
     let thick = arch(20, 1.0, 0.20, 180, 0.8);
