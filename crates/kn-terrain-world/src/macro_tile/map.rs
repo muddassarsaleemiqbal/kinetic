@@ -74,6 +74,22 @@ impl MacroMap {
         self.tiles.get(key).and_then(|t| t.cell(i.rem_euclid(side), j.rem_euclid(side))).copied().unwrap_or(self.base)
     }
 
+    /// The lowest and the highest the ground stands over the cells from `from` to `to`, in 40 µm units: the range of
+    /// the macro nodes round them, which the bilinear interpolation between them never leaves.
+    #[must_use]
+    pub fn range_units(&self, from: CellPos, to: CellPos) -> [i64; 2] {
+        let node = |c: i64| (2 * c + 1).div_euclid(32);
+        let (mut low, mut high) = (i64::MAX, i64::MIN);
+        for j in node(from.z)..=node(to.z) + 1 {
+            for i in node(from.x)..=node(to.x) + 1 {
+                let units = i64::from(self.node(i, j).elevation_mm) * UNITS_PER_MM;
+                low = low.min(units);
+                high = high.max(units);
+            }
+        }
+        [low, high]
+    }
+
     /// The ground's height at a fine cell's centre, in 40 µm units: the four surrounding nodes interpolated
     /// bilinearly in exact integers and rounded down, so every machine gives the same number.
     #[must_use]

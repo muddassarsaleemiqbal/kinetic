@@ -36381,3 +36381,36 @@ recording for whoever tries this again: it fails by 1.3e-10 m. Stopping a lane t
 what the coupled stage sees of its bundle, so its neighbours in the same bundle of lanes move differently, and
 the break's far side is no longer bit for bit what the whole solve left. Any rule that stops a moving lane has
 that property.
+## 1526. A crest's ground is not read where its banks lie too close together to hold a face (`kn-terrain-world` `cave/pass.rs`) (2026-12-25)
+
+Scene T2's ground costs 27.9 ms over its own bench against a 2 ms budget, and a seventh of that was the caving pass,
+which in that scene **never caves anything at all**. Counted at the plateau (20 frames after 300): 306 to 346 patches
+looked at a pass, 196 to 226 of them dropped by the height filter, none by the slope filter, and not one crest
+failing in any pass. The scene is a field of ruts a few centimetres deep, and no rut's face can fail, but the pass
+read the ground round every stirred patch before it could say so: `Around::new` reads a patch's cells and its
+neighbours' within the march, 70,000 instructions a patch, which was 19.4 M of the pass's 54.3 M.
+
+Two things are changed, and neither touches what the caving decides:
+
+- **A tighter bound to pass a crest over.** The pass was holding a crest for a full look unless nothing within the
+  march stood `sure` above it, the height a vertical face of its soil holds with no friction at all (Culmann's
+  `4 c / γ`). But the march looks along runs of one cell to eight, never at a vertical face, and a face over a run
+  holds more the longer the run: so the least it can hold is what a one-cell run holds, which is the bound now
+  (`surest`). It is worked out as `sure` is, over every moisture byte the ground can take, as heavy as the soil gets
+  and with the crack behind it dry and full of rain, and with no friction at all, because water seeping out of a face
+  rubs away as much of it as it likes (`World::dry_share`). It is never less than `sure`, and the test beside it
+  holds both against `stable_height` for every kind, at every sixteenth moisture byte, at three weights, over runs of
+  one, four and eight cells, rubbing and not rubbing.
+- **The banks' own range, before the ground is read.** The lowest and the highest bank of each patch a crest can see
+  are now taken once a pass (`banks_near`, in parallel, the macro ground's own node range where a patch is not made),
+  and a patch whose own and whose eight neighbours' banks nowhere stand that bound apart is passed over before
+  `Around::new` is called at all. A crest's fall is from its bank down to a toe's surface, and loose soil over a toe
+  only shortens one, so the banks' range bounds every fall the patch's crests can see: a patch passed over this way
+  is one the height filter would have emptied anyway.
+
+What it buys, scene T2 at its plateau, counted (callgrind, 10 frames after 300, one thread): the caving pass falls
+from 54.3 M instructions to 15.6 M, a 71 % cut, and the whole step from 95.3 M to 85.8 M, 9.9 % off. On the clock,
+five runs in turn, the ground falls from 28.92 ms to 25.72 (a ninth). The relaxation is unmoved at 32.5 M a pass,
+which is right: it is doing real work, 5,800 cells flowing a pass in that scene. Every one of the eleven hashed
+scenes comes out to the same hash as main, and the pass's own tests, which include a trench in sand that must cave
+and a look that must miss no face, still pass.

@@ -198,6 +198,13 @@ impl FinePatch {
     }
 
     /// The moisture of its wettest cell.
+    /// The lowest and the highest bank in it, in 40 µm units; none where it holds no cell.
+    pub(crate) fn bank_range(&self) -> Option<[i32; 2]> {
+        let low = self.bank.iter().copied().reduce(i32::min)?;
+        let high = self.bank.iter().copied().reduce(i32::max)?;
+        Some([low, high])
+    }
+
     pub(crate) fn wettest(&self) -> u8 {
         self.moisture_frost.iter().fold(0, |most, &m| most.max(m)).to_be_bytes()[0]
     }

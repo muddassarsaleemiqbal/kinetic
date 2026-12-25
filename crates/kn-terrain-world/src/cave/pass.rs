@@ -17,6 +17,7 @@ use crate::cave::face::{GRAVITY, stable_height, stands};
 use crate::cave::shore::{Shore, toe_height};
 use crate::cave::stir::{Cells, crests};
 use crate::coord::{CELL, CellPos, DIRS, PATCH_CELLS, PatchKey, UNIT};
+use crate::patch::FinePatch;
 use crate::relax::{SETTLE, floor_u64};
 use crate::spread::{least, most};
 use crate::world::{Held, Spot, World};
@@ -43,7 +44,7 @@ struct Holds {
     /// ground water seeping out of it, and most of a beach's, a river bed's or a wet field's are not.
     gentle: [f64; 8],
     /// The height each kind's face holds at whatever its water and its frost, in 40 µm units, with no ground water seeping out of it: with
-    /// the crack behind it dry, and with it full of rain ([`sure`]).
+    /// the crack behind it dry, and with it full of rain ([`surest`]).
     sure: [[f64; 2]; 8],
 }
 
@@ -65,11 +66,12 @@ pub fn cave_pass(world: &mut World) -> u64 {
     }
     let mut looks = crests(&core::mem::take(&mut world.unstable));
     looks.retain(|&(key, _)| world.patches.contains(key));
+    let ranges = banks_near(world, &looks);
     let plans: Vec<Vec<Cave>> = {
         let w: &World = world;
         let least = least(looks.len(), 20);
         let each = looks.par_iter().with_min_len(least).with_max_len(most(looks.len(), least));
-        each.map(|look| plan_patch(w, look, &HOLDS)).collect()
+        each.map(|look| plan_patch(w, look, &HOLDS, &ranges)).collect()
     };
     let mut caved = 0u64;
     for cave in plans.iter().flatten() {
@@ -78,6 +80,53 @@ pub fn cave_pass(world: &mut World) -> u64 {
         world.deposit_all(cave.cell, cave.ticks);
     }
     caved
+}
+
+/// The lowest and the highest bank of every patch a crest of `looks` can see, its own and the eight round it, by key:
+/// one look at each instead of one for every crest, and the macro ground's own range where a patch is not made
+/// (`docs/decisions.md` §1526).
+fn banks_near(world: &World, looks: &[(PatchKey, Cells)]) -> Vec<(PatchKey, [i64; 2])> {
+    let mut keys: Vec<PatchKey> = Vec::with_capacity(9 * looks.len());
+    for &(key, _) in looks {
+        let (x, z) = key.coords();
+        keys.extend((-1..=1).flat_map(|dz| (-1..=1).map(move |dx| PatchKey::at(x + dx, z + dz))));
+    }
+    keys.sort_unstable();
+    keys.dedup();
+    let mut out: Vec<(PatchKey, [i64; 2])> = Vec::with_capacity(keys.len());
+    let range = |key: &PatchKey| {
+        let made = world.patches.get(*key).and_then(FinePatch::bank_range);
+        let range = made.map_or_else(
+            || {
+                let (from, last) = (key.origin(), PATCH_CELLS - 1);
+                world.ground.range_units(from, CellPos::new(from.x + last, from.z + last))
+            },
+            |[low, high]| [i64::from(low), i64::from(high)],
+        );
+        (*key, range)
+    };
+    out.par_extend(keys.par_iter().with_min_len(least(keys.len(), 4)).map(range));
+    out
+}
+
+/// Whether the banks of `key` and the eight patches round it stand `bound` (40 µm units) or more apart anywhere. The
+/// banks' own range bounds every fall a crest of the patch can see, since loose soil over a toe only shortens one; a
+/// key that is not ranged at all leaves its crests to be looked at.
+fn relief_over(ranges: &[(PatchKey, [i64; 2])], key: PatchKey, bound: f64) -> bool {
+    let (x, z) = key.coords();
+    let (mut low, mut high) = (i64::MAX, i64::MIN);
+    for near in (-1..=1).flat_map(|dz| (-1..=1).map(move |dx| PatchKey::at(x + dx, z + dz))) {
+        let Ok(at) = ranges.binary_search_by_key(&near, |r| r.0) else { return true };
+        let Some(&(_, [lo, hi])) = ranges.get(at) else { return true };
+        low = low.min(lo);
+        high = high.max(hi);
+    }
+    high.saturating_sub(low) >= floor_i64(bound)
+}
+
+/// `bound` rounded down to a whole number of units, or the most there is where it is past them.
+fn floor_i64(bound: f64) -> i64 {
+    floor_u64(bound).and_then(|n| i64::try_from(n).ok()).unwrap_or(i64::MAX)
 }
 
 /// The height table for every kind and run, worked out once.
@@ -100,7 +149,7 @@ fn holds() -> Holds {
     // Friction only falls, or only rises, with its water: the least is at one end.
     let slope = |kind: SoilKind, full: f64| libm::tan(wet_strength(kind, full).1.value());
     let gentle = SoilKind::ALL.map(|kind| 0.999 * slope(kind, 0.0).min(slope(kind, 1.0)));
-    Holds { heights, gentle, sure: SoilKind::ALL.map(sure) }
+    Holds { heights, gentle, sure: SoilKind::ALL.map(surest) }
 }
 
 /// See [`Holds::sure`]: Culmann's height of a vertical face with no friction, `4 c / γ`, which no face of the same cohesion and weight holds less
@@ -113,6 +162,24 @@ pub(super) fn sure(kind: SoilKind) -> [f64; 2] {
     let dry = 0.99 * 4.0 * cohesion / (saturated_density(kind).value() * GRAVITY) / UNIT.value();
     let light = PascalsPerMeter::new(buoyant_density(kind).value() * GRAVITY);
     [dry, dry * flooded_crack(Radians::new(friction), light)]
+}
+
+/// The least height a face of `kind` holds over the shortest run a crest looks along, one cell, in 40 µm units: by any
+/// water in it, as heavy as it gets, rubbing nothing, with the crack behind it dry and with it full. A face over a
+/// longer run holds more and the march looks along no shorter one, so no crest of that kind fails under this. [`sure`]
+/// is the same for a vertical face, which holds least of any and so lets fewer crests be passed over; this is never
+/// less than that (`docs/decisions.md` §1526).
+pub(super) fn surest(kind: SoilKind) -> [f64; 2] {
+    let gamma = PascalsPerMeter::new(saturated_density(kind).value() * GRAVITY);
+    let wet = || (0..=u8::MAX).map(|byte| wet_strength(kind, f64::from(byte) / 255.0));
+    // With no friction at all: water seeping out of a face rubs away as much of it as it likes (`World::dry_share`).
+    let least =
+        wet().map(|(c, _)| stable_height(c, Radians::new(0.0), gamma, CELL).value()).fold(f64::INFINITY, f64::min);
+    let friction = wet().map(|(_, phi)| phi.value()).fold(0.0, f64::max);
+    let light = PascalsPerMeter::new(buoyant_density(kind).value() * GRAVITY);
+    let dry = 0.99 * least / UNIT.value();
+    let [flat, cracked] = sure(kind);
+    [(dry).max(flat), (dry * flooded_crack(Radians::new(friction), light)).max(cracked)]
 }
 
 /// A crest as the water and the frost in it leave it.
@@ -168,15 +235,25 @@ impl Weathered {
 }
 
 /// Those of the crests `looks` of patch `key` that fail.
-fn plan_patch(world: &World, &(key, ref looks): &(PatchKey, Cells), holds: &Holds) -> Vec<Cave> {
+fn plan_patch(
+    world: &World,
+    &(key, ref looks): &(PatchKey, Cells),
+    holds: &Holds,
+    ranges: &[(PatchKey, [i64; 2])],
+) -> Vec<Cave> {
     let mut out = Vec::new();
     let o = key.origin();
     let Some(patch) = world.patches.get(key) else { return out };
-    let around = Around::new(world, key, looks);
     let dry = world.table(o).is_none();
     // What no crest of the patch is less than, whatever soil it is of.
     let (gentle, sure) =
         if dry { holds.least(patch.kinds(&world.ground), patch.wettest() >= POURING) } else { (0.0, 0.0) };
+    // Before the ground round the patch is read at all: where its banks nowhere stand that far apart, no crest of it
+    // can fail, and a rutted field's patches are nearly all of that kind.
+    if dry && !relief_over(ranges, key, sure.max(SETTLE)) {
+        return out;
+    }
+    let around = Around::new(world, key, looks);
     let mut left = around.high(sure.max(SETTLE));
     left.iter_mut().zip(looks).for_each(|(row, look)| *row &= look);
     if left == [0; ROWS] {

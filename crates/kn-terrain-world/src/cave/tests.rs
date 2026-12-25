@@ -1,9 +1,9 @@
 use kn_terrain_soil::{SoilKind, buoyant_density, culmann_height, flooded_crack, saturated_density, wet_strength};
 use kn_units::{Meters, Pascals, PascalsPerMeter, Radians};
 
-use crate::cave::pass::sure;
+use crate::cave::pass::{sure, surest};
 use crate::cave::{GRAVITY, cave_pass, stable_height};
-use crate::coord::CellPos;
+use crate::coord::{CELL, CellPos};
 use crate::macro_tile::MacroMap;
 use crate::patch::Depths;
 use crate::relax::{floor_u64, relax_pass};
@@ -243,6 +243,32 @@ fn a_low_face_holds_whatever_its_water() {
                 for (c, sure) in [cohesion, cracked].into_iter().zip(sure) {
                     let holds = stable_height(c, friction, gamma, Meters::new(run)).value();
                     assert!(holds >= sure, "{kind:?} at {byte}: {holds} {sure}");
+                }
+            }
+        }
+    }
+}
+
+/// The bound a crest is passed over by is never less than the vertical face's, and still no face of any kind, by any
+/// water in it, as heavy or as buoyant as it gets and over any run the march looks along, holds less than it.
+#[test]
+fn the_shortest_run_a_crest_looks_along_holds_more_than_a_vertical_face() {
+    for kind in SoilKind::ALL {
+        let (bounds, vertical) = (surest(kind), sure(kind));
+        assert!(bounds[0] >= vertical[0] && bounds[1] >= vertical[1], "{kind:?}: {bounds:?} {vertical:?}");
+        let weights = [saturated_density(kind), kind.params().bank_density, buoyant_density(kind)];
+        for byte in (0..=u8::MAX).step_by(15) {
+            let (cohesion, friction) = wet_strength(kind, f64::from(byte) / 255.0);
+            for (weight, cells) in weights.iter().flat_map(|w| [1.0, 4.0, 8.0].map(|cells| (w, cells))) {
+                let gamma = PascalsPerMeter::new(weight.value() * GRAVITY);
+                let cracked = Pascals::new(cohesion.value() * flooded_crack(friction, gamma));
+                // The face rubs nothing where water seeps out of it, so no friction at all is the weakest it is.
+                for rubs in [friction, Radians::new(0.0)] {
+                    for (c, bound) in [cohesion, cracked].into_iter().zip(bounds) {
+                        let run = Meters::new(cells * CELL.value());
+                        let holds = stable_height(c, rubs, gamma, run).value();
+                        assert!(holds >= bound / 25_000.0 - 1e-9, "{kind:?} at {byte} over {cells}: {holds} {bound}");
+                    }
                 }
             }
         }
