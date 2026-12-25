@@ -35963,3 +35963,40 @@ in, and a contact that struck in the third substep has no business pushing in th
 **Left.** A part still welded to the ground joins the two heaps on either side of it, though it moves for neither: with
 such parts left out of the walk 48 % of the links would be reached and not 65 % (counted, on the first cut). Its welds'
 loads are the sum of both heaps', so it needs those summed after the two are put together.
+
+## 1511. The biased pass finishes what sweeps cannot: its sticking step again for the points that push, then Newton (`kn-constraint` `lone/solve.rs`, `lone/solve/ssn.rs`, `lone/solve/coupled.rs`; scene G; §1358, §1455) (2026-12-25)
+
+**Context.** Four in five of G's contact sweeps are the biased pass's (14.9 million of 18.4 in 480 steps). §1455 and idea
+26 both measured that it cannot stop sooner: with a looser stop, or fewer sweeps, a ladder held by its foot's friction
+creeps away. So the sweeps have to come to the same answer sooner. A histogram says where they go: of 1.2 million
+constraints 71 % settle at once, by the coupled 6×6 step, and 6 % still move at the cap of 32; those take 38 % of all
+sweeps and are not settled then either.
+
+Two kinds are left over, and neither is a hard problem. **Patches that stick, but not on every point:** a block on its
+edge, or on three corners. The coupled step is tried once, with every point in it, and refuses where a point would
+pull. **Patches that slide or lift** in part. For those the relaxing pass has had a semi-smooth Newton since its ninth
+sweep; the biased pass had none, because a pushing row there is soft and the free motion's drift is in it.
+
+**Decision.** Before its second sweep the biased pass tries the coupled step again, for the points that push then and with
+their own coarse space; before its fifth, Newton takes the lanes that still move. `ssn::Targets` says what a pass
+solves each point to: the speeds added to it (a gap's, an overlap's push, the drift) and how much its normal gives, `i /
+(m s)` for a soft row, which is what a sweep's own standstill `m s (v + b) + i λ = 0` says. Newton's answer counts only
+where every row and every friction disc is met to half of [`SETTLED`], as before; else the sweeps go on. So the pass is
+as exact as it was, or more: at the cap 0.7 % of the constraints now, for 6 %.
+
+Measured on eight runs of G's first 360 steps each, near-equal by a tolerance changed in its fourth digit (a collapse
+is chaotic, and single runs of one build read 27 to 40 ms a step): 17.96 ± 1.42 s of processor time before, 13.87 ± 0.58
+with it; the biased sweeps 4.02 to 1.37 million. All 416 tests of kn-constraint and kn-physics pass, the ladder, the card
+tower's ten minutes and the ten-to-one stack among them.
+
+**Why Newton alone was not enough.** Tried first, it left one lane in six to the cap. Of 1,933 of those written out, 85 %
+stuck on two or more points. A stuck point's friction rows hold its own velocity at zero, drift and all, and the drift is
+of second order in the turn: four points' drifts are no rigid motion of the patch, so no loads meet them all, by some 10⁻⁵
+m/s, and Newton looks for what is not there at 18 µs a try. The coupled step asks what the sweeps ask, that the patch as
+a whole stands still, and has an answer.
+
+**Rejected.** Newton sooner in the relaxing pass as well, before its fifth sweep in place of its ninth: its sweeps fall by a
+quarter and the time does not (16.0 ± 0.9 and 15.4 ± 0.6 s against 13.9). Newton at 3 µs a constraint costs as much as
+the sweeps it saves there. Also a looser stop or a lower cap: §1455 and idea 26.
+
+**Left.** The 0.7 % that neither settles go to the cap as they did.

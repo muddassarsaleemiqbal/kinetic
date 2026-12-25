@@ -97,3 +97,44 @@ fn solves_four_point_mixed_sliding_patch() {
         }
     }
 }
+
+/// The biased pass on the same face, pressed 1 mm in at two corners and over gaps at the others, with a drift that is no
+/// rigid motion of it: one call, Newton in it, comes to what forty calls of four sweeps each come to, which stop short
+/// of Newton, soft rows, gaps and drift and all.
+#[test]
+fn newton_in_the_biased_pass_is_where_its_sweeps_were_going() {
+    let h = 1.0 / 240.0;
+    let inv_i = DMat3::from_diagonal(DVec3::new(0.5, 1.2, 0.8));
+    let mut c = Bundle::EMPTY;
+    c.a = [STILL; LANES];
+    c.b = [0, STILL, STILL, STILL];
+    c.count = [4, 0, 0, 0];
+    c.friction = Wide::splat(0.5);
+    c.inv_mass = [Wide::ZERO, Wide::splat(0.1)];
+    c.inv_inertia = [WSym::ZERO, WSym::new([inv_i; LANES])];
+    c.n = WVec::new([DVec3::X; LANES]);
+    c.t = [WVec::new([DVec3::Y; LANES]), WVec::new([DVec3::Z; LANES])];
+    let corners = [(0.4, 0.3, -1e-3), (-0.4, 0.3, -1e-3), (-0.4, -0.3, 2e-3), (0.4, -0.3, 1e-3)];
+    for (k, (q, (y, z, gap))) in (0_u8..).zip(c.points.iter_mut().zip(corners)) {
+        let r = DVec3::new(-0.5, y, z);
+        (q.ra, q.rb, q.s0) = (WVec::new([r; LANES]), WVec::new([r; LANES]), Wide::splat(gap));
+        let rn = r.cross(DVec3::X);
+        q.mass = Wide::splat(1.0 / (0.1 + rn.dot(inv_i * rn)));
+        q.drift = [1e-5, 2e-5, -1e-5].map(|d| Wide::splat(d * f64::from(k)));
+    }
+    let run = |calls: usize, sweeps: usize| {
+        let mut c = c;
+        let body = BodyState::default();
+        body.v.set(DVec3::new(-1.0, 2.5, 0.8));
+        body.w.set(DVec3::new(3.0, 1.5, -0.7));
+        let state = [body];
+        for _ in 0..calls {
+            let _ = c.solve(&state, (h, sweeps), true, Soft::new(30.0, 10.0, h));
+        }
+        (state[0].v.get(), state[0].w.get(), c.points.map(|q| q.lambda.map(|l| l.lane(0))))
+    };
+    let ((v, w, loads), (v4, w4, swept)) = (run(1, 5), run(400, 4));
+    println!("{v} {w} {loads:?}\n{v4} {w4} {swept:?}");
+    assert!((v - v4).length() < 1e-7 && (w - w4).length() < 1e-7, "{v} {w} against {v4} {w4}");
+    assert!(loads.iter().any(|[n, ..]| *n > 0.0) && loads.iter().any(|[n, ..]| *n == 0.0), "{loads:?}");
+}

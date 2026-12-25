@@ -172,6 +172,13 @@ impl Ends {
 /// wheel leaned and steered off (#82; the round 14 review, finding 5).
 const SETTLED: f64 = 1e-9;
 
+/// The sweep of the biased pass that tries the coupled step again, for the points that push then: a patch on an edge or on
+/// three corners stuck no less, and the first try, with every point in it, had to refuse it (decisions §1511).
+const RETRY: usize = 1;
+/// The sweep of the biased pass and that of the relaxing one before which Newton takes the lanes that still move, those that
+/// slide or lift: the sweeps come to the same answer, some at 0.95 a sweep (decisions §1511).
+const NEWTON: [usize; 2] = [4, 8];
+
 /// The linear impulse a bundle's impulses moved from `was` to `now` amount to, along the frame's axes: their
 /// change summed over the points.
 #[inline(always)]
@@ -365,9 +372,11 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
                 (try1, try2) = (try1.or(changed), try2.or(changed));
             }
         }
-        if !BIAS && iter == 8 {
+        let [push, relax] = NEWTON;
+        if iter == if BIAS { push } else { relax } {
             let todo = stopped.not().and(present);
-            let ssn_solved = ssn::try_step(e, points, (has, separations), used, (friction, inv_inertia), todo, h);
+            let targets = ssn::Targets::new::<BIAS>(points, separations, used, (h, fold, soft));
+            let ssn_solved = ssn::try_step(e, points, (has, &targets), used, (friction, inv_inertia), todo);
             if ssn_solved.any() {
                 stopped = stopped.or(ssn_solved);
                 if !stopped.not().and(present).any() {
@@ -379,18 +388,13 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
         }
         let (skip_split, partial, c_act) = if BIAS {
             let asked = Asked { h, soft, fold, ms, is };
-            let all = if iter == 0 { present } else { Mask::default() };
-            let exact = coupled_push(
-                e,
-                points,
-                normals,
-                (has, separations),
-                used,
-                (friction, inv_inertia),
-                &coarse,
-                all,
-                asked,
-            );
+            let (rows, sides) = ((has, separations), (friction, inv_inertia));
+            let todo = stopped.not().and(present);
+            let exact = match iter {
+                0 => coupled_push(e, points, normals, rows, has, used, sides, &coarse, todo, asked),
+                RETRY => push_again(e, points, normals, rows, used, sides, yields, todo, asked),
+                _ => Mask::default(),
+            };
             stopped = stopped.or(exact);
             (exact, Mask::default(), active)
         } else {
@@ -496,8 +500,39 @@ fn try_coupled_step<const N: usize>(
     (exact.or(partial), partial, c_act)
 }
 
-/// The biased pass's coupled step ([`coupled::try_step`]) on the lanes `present`, and which of them it settled: no row, and
-/// no force or twist of the friction as a whole, would change a speed by more than [`SETTLED`] now. The rows' softness, a
+/// The biased pass's coupled step again ([`RETRY`]), on the lanes `todo` and for the points that push now. Which lanes it
+/// settled. Out of line: most bundles settle before it, and the pass's own code is the faster for being short.
+#[inline(never)]
+#[expect(clippy::too_many_arguments, reason = "SIMD inner coupled step over split bundle state")]
+fn push_again<const N: usize>(
+    e: &mut Ends,
+    points: &mut [Point; N],
+    normals: &[Row; N],
+    (has, separations): (&[Mask; N], &[Wide; N]),
+    used: usize,
+    sides: (Wide, &[WSym; 2]),
+    yields: Yield,
+    todo: Mask,
+    asked: Asked,
+) -> Mask {
+    let pushing = pushing(points, has, used);
+    let coarse = Coarse::new::<true>((points, normals), &pushing, used, (yields, asked.ms, asked.is));
+    coupled_push(e, points, normals, (has, separations), &pushing, used, sides, &coarse, todo, asked)
+}
+
+/// Those of the points that push, lane by lane.
+#[inline(always)]
+fn pushing<const N: usize>(points: &[Point; N], has: &[Mask; N], used: usize) -> [Mask; N] {
+    let mut out = [Mask::default(); N];
+    for ((slot, q), &on) in out.iter_mut().zip(points).zip(has).take(used) {
+        let [load, ..] = q.lambda;
+        *slot = on.and(load.gt(Wide::ZERO));
+    }
+    out
+}
+
+/// The biased pass's coupled step ([`coupled::try_step`]) of the points `active` on the lanes `present`, and which of them
+/// it settled: no row, and no force or twist of the friction as a whole, would change a speed by more than [`SETTLED`] now. The rows' softness, a
 /// gap's row rigid beside the others, and the drift are in the step, so where the patch sticks and every point pushes it is
 /// the pass's own fixed point, found at once; the sweeps came to it at `ρ ≈ 0.6` a sweep, three of them on average in a
 /// pile of boxes, or at 0.9 where four corners' loads had to shift among them (`coupled.rs`, `Shift`).
@@ -508,6 +543,7 @@ fn coupled_push<const N: usize>(
     points: &mut [Point; N],
     normals: &[Row; N],
     (has, separations): (&[Mask; N], &[Wide; N]),
+    active: &[Mask; N],
     used: usize,
     (friction, inv_inertia): (Wide, &[WSym; 2]),
     coarse: &Coarse<N>,
@@ -522,7 +558,7 @@ fn coupled_push<const N: usize>(
         points,
         normals,
         has,
-        has,
+        active,
         separations,
         used,
         friction,

@@ -1,4 +1,4 @@
-//! Coupled per-lane Alart–Curnier semi-smooth Newton / Levenberg–Marquardt solver for the relaxing pass.
+//! Coupled per-lane Alart–Curnier semi-smooth Newton / Levenberg–Marquardt solver, for either pass ([`Targets`]).
 //!
 //! When a patch has a sliding point or a lifting corner, the 6×6 sticking solve (`coupled.rs`) rejects the step and
 //! the split normal/friction sweep ping-pongs through off-diagonal normal–tangent coupling `K_{nt}` (especially on
@@ -18,9 +18,10 @@
 
 use kn_math::{DMat3, DVec3};
 
-use super::{Ends, SETTLED};
+use super::{Ends, SETTLED, speculative};
 use crate::lone::bundle::Point;
 use crate::lone::wide::{LANES, Mask, WSym, WVec, Wide};
+use crate::solve::Soft;
 
 mod dense;
 
@@ -75,6 +76,37 @@ const fn frame_axis(c: usize) -> DVec3 {
     }
 }
 
+/// What each point's rows are solved to in a pass.
+pub(super) struct Targets<const N: usize> {
+    /// The speeds added to its closing velocity along the frame's axes: a gap's, an overlap's push out, the free motion's drift.
+    offset: [[Wide; 3]; N],
+    /// How much its normal gives, m/s for each N·s: nothing where it is rigid.
+    give: [Wide; N],
+}
+
+impl<const N: usize> Targets<N> {
+    /// The pass's own, as its sweeps have them ([`speculative`]): `fold` one over the substep `h` where the drift is folded in.
+    #[inline(always)]
+    pub(super) fn new<const BIAS: bool>(
+        points: &[Point; N],
+        separations: &[Wide; N],
+        used: usize,
+        (h, fold, soft): (f64, Wide, Soft),
+    ) -> Self {
+        let mut out = Self { offset: [[Wide::ZERO; 3]; N], give: [Wide::ZERO; N] };
+        let rows = out.offset.iter_mut().zip(&mut out.give).zip(points).zip(separations).take(used);
+        for (((offset, give), q), &s) in rows {
+            let (bias_v, mass_scale, impulse_scale) = speculative(s, h, BIAS, soft);
+            let [drift, drift1, drift2] = q.drift;
+            *offset = [drift * fold + bias_v, drift1 * fold, drift2 * fold];
+            // Where a sweep leaves a pushing row alone, `m s (v + b) + i λ = 0`: it gives `i / (m s)`.
+            let mass = Wide::select(q.mass.ne(Wide::ZERO), q.mass, Wide::splat(1.0));
+            *give = impulse_scale.over(mass * mass_scale);
+        }
+        out
+    }
+}
+
 /// Per-lane contact system: `m ≤ P` points (`dim = 3 m ≤ D`), Delassus matrix `k`, free velocity `u`, diagonal scales
 /// `(rn, rt)`, friction coefficient `mu`, and the angular responses needed to push the accepted `Δλ` back into `e`.
 struct LaneProblem<const P: usize, const D: usize> {
@@ -98,9 +130,9 @@ impl<const P: usize, const D: usize> LaneProblem<P, D> {
         e: &Ends,
         points: &[Point; N],
         has: &[Mask; N],
-        separations: &[Wide; N],
+        targets: &Targets<N>,
         used: usize,
-        (friction, inv_inertia, h, lane): (Wide, &[WSym; 2], f64, usize),
+        (friction, inv_inertia, lane): (Wide, &[WSym; 2], usize),
     ) -> Option<(Self, [usize; P])> {
         let mut idx = [0_usize; P];
         let mut m = 0_usize;
@@ -136,8 +168,7 @@ impl<const P: usize, const D: usize> LaneProblem<P, D> {
         for p in 0..m {
             let pt_idx = idx.get(p).copied()?;
             let q = points.get(pt_idx)?;
-            let sep = separations.get(pt_idx)?.lane(lane);
-            let gap = if sep > 1e-12 { sep / h } else { 0.0 };
+            let [on, o1, o2] = targets.offset.get(pt_idx)?.map(|o| o.lane(lane));
             let (ra, rb) = (vec_lane(&q.ra, lane), vec_lane(&q.rb, lane));
             for c in 0..3 {
                 let row = p * 3 + c;
@@ -145,9 +176,9 @@ impl<const P: usize, const D: usize> LaneProblem<P, D> {
                 let (aa, bb) = (ra.cross(ax), rb.cross(ax));
                 let (ira, irb) = (ia * aa, ib * bb);
                 let v_lin = match c {
-                    0 => u_vel.x + gap,
-                    1 => u_vel.y,
-                    _ => u_vel.z,
+                    0 => u_vel.x + on,
+                    1 => u_vel.y + o1,
+                    _ => u_vel.z + o2,
                 };
                 if let Some(s) = a_arm.get_mut(row) {
                     *s = aa;
@@ -173,6 +204,15 @@ impl<const P: usize, const D: usize> LaneProblem<P, D> {
         let mut k = [[0.0; D]; D];
         let mut u = [0.0; D];
         build_delassus(dim, ims, (&a_arm, &b_arm, &ia_r, &ib_r), (&v0, &lam0), (&mut k, &mut u));
+
+        // A soft normal gives with its impulse, beside what the bodies do.
+        for (p, &pt_idx) in idx.iter().enumerate().take(m) {
+            if let (Some(slot), Some(give)) =
+                (k.get_mut(p * 3).and_then(|row| row.get_mut(p * 3)), targets.give.get(pt_idx))
+            {
+                *slot += give.lane(lane);
+            }
+        }
 
         let mut rn = [0.0; P];
         let mut rt = [0.0; P];
@@ -228,7 +268,7 @@ impl<const P: usize, const D: usize> LaneProblem<P, D> {
             } else {
                 let rad = self.mu * an;
                 let (z1, z2) = (t1 - rt * v1, t2 - rt * v2);
-                let zn = z1.hypot(z2);
+                let zn = kn_math::det::sqrt(z1 * z1 + z2 * z2);
                 if rad <= 0.0 {
                     (rn * vn, t1, t2)
                 } else if zn <= rad {
@@ -248,7 +288,7 @@ impl<const P: usize, const D: usize> LaneProblem<P, D> {
                 *s = ft2;
             }
             phi += 0.5 * (fn_val * fn_val + ft1 * ft1 + ft2 * ft2);
-            err_v = err_v.max(fn_val.abs() / rn).max(ft1.hypot(ft2) / rt);
+            err_v = err_v.max(fn_val.abs() / rn).max(kn_math::det::sqrt(ft1 * ft1 + ft2 * ft2) / rt);
         }
         (phi, err_v)
     }
@@ -375,7 +415,7 @@ impl<const P: usize, const D: usize> LaneProblem<P, D> {
 
         let rad = self.mu * (ln - rn * vn);
         let (z1, z2) = (t1 - rt * v1, t2 - rt * v2);
-        let zn = z1.hypot(z2);
+        let zn = kn_math::det::sqrt(z1 * z1 + z2 * z2);
         if rad <= 0.0 {
             for (r, fv) in [(r1, ft1_v), (r2, ft2_v)] {
                 if let Some(dst) = rhs.get_mut(r) {
@@ -492,7 +532,7 @@ impl<const P: usize, const D: usize> LaneProblem<P, D> {
             if lim <= 0.0 {
                 (t1, t2) = (0.0, 0.0);
             } else {
-                let tn = t1.hypot(t2);
+                let tn = kn_math::det::sqrt(t1 * t1 + t2 * t2);
                 if tn > lim {
                     let scale = lim / tn;
                     t1 *= scale;
@@ -618,23 +658,23 @@ fn build_delassus<const D: usize>(
 }
 
 /// Dispatches `try_step_sized` with stack arrays sized to 4 points (`12×12`) for standard box manifolds and 8 points
-/// (`24×24`) for compound manifolds.
+/// (`24×24`) for compound manifolds. Out of line, as few bundles come to it.
+#[inline(never)]
 pub(super) fn try_step<const N: usize>(
     e: &mut Ends,
     points: &mut [Point; N],
-    (has, separations): (&[Mask; N], &[Wide; N]),
+    (has, targets): (&[Mask; N], &Targets<N>),
     used: usize,
     (friction, inv_inertia): (Wide, &[WSym; 2]),
     todo: Mask,
-    h: f64,
 ) -> Mask {
     if !todo.any() || used == 0 {
         return Mask::default();
     }
     if used <= 4 {
-        try_step_sized::<N, 4, 12>(e, points, (has, separations), used, (friction, inv_inertia), todo, h)
+        try_step_sized::<N, 4, 12>(e, points, (has, targets), used, (friction, inv_inertia), todo)
     } else {
-        try_step_sized::<N, 8, 24>(e, points, (has, separations), used, (friction, inv_inertia), todo, h)
+        try_step_sized::<N, 8, 24>(e, points, (has, targets), used, (friction, inv_inertia), todo)
     }
 }
 
@@ -643,11 +683,10 @@ pub(super) fn try_step<const N: usize>(
 fn try_step_sized<const N: usize, const P: usize, const D: usize>(
     e: &mut Ends,
     points: &mut [Point; N],
-    (has, separations): (&[Mask; N], &[Wide; N]),
+    (has, targets): (&[Mask; N], &Targets<N>),
     used: usize,
     (friction, inv_inertia): (Wide, &[WSym; 2]),
     todo: Mask,
-    h: f64,
 ) -> Mask {
     let mut solved = [false; LANES];
     for lane in 0..LANES {
@@ -655,7 +694,7 @@ fn try_step_sized<const N: usize, const P: usize, const D: usize>(
             continue;
         }
         let Some((prob, idx)) =
-            LaneProblem::<P, D>::extract(e, points, has, separations, used, (friction, inv_inertia, h, lane))
+            LaneProblem::<P, D>::extract(e, points, has, targets, used, (friction, inv_inertia, lane))
         else {
             continue;
         };

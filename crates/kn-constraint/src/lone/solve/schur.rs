@@ -69,7 +69,7 @@ fn try_one_sticks(
     } else {
         // Coplanar rigid pair: `S` is rank-1 along the direction perpendicular to the two points' chord.
         let (vx, vy) = if s00 >= s11 { (s00, s01) } else { (s01, s11) };
-        let norm = vx.hypot(vy);
+        let norm = kn_math::det::sqrt(vx * vx + vy * vy);
         if norm <= 1e-18 {
             return None;
         }
