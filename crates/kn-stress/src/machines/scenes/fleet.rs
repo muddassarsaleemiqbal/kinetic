@@ -3,6 +3,8 @@
 
 use std::time::Instant;
 
+use rayon::prelude::*;
+
 use super::Split;
 use crate::machines::stand::Stand;
 use crate::machines::unit::{Unit, UnitSpec};
@@ -16,6 +18,9 @@ const TRACTOR_RATIO: f64 = 1.51 * 2.4;
 const LOADER_RATIO: f64 = 1.74 * 4.0;
 /// Every unit steps its load this often, s, staggered across the units by up to a second.
 const PERIOD: f64 = 2.0;
+
+/// The engines worth a thread's while: a step of one is some 40,000 instructions.
+const ENGINES: usize = 4;
 
 /// What a fleet holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,8 +121,11 @@ impl Fleet {
     pub fn step(&mut self) -> (f64, f64) {
         let start = Instant::now();
         self.events();
-        for unit in &mut self.units {
-            unit.drive(&mut self.stand, DT);
+        // Each engine burns by itself; what they give goes on the stand in their order.
+        let stand = &self.stand;
+        let given: Vec<_> = self.units.par_iter_mut().with_min_len(ENGINES).map(|unit| unit.fire(stand, DT)).collect();
+        for (unit, out) in self.units.iter_mut().zip(&given) {
+            unit.pull(&mut self.stand, out, DT);
         }
         let driven = Instant::now();
         self.stand.step();

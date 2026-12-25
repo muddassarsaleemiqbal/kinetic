@@ -7,6 +7,10 @@ use kn_stress::traction::bench::flat::Specimen;
 
 use crate::sim::{Garage, Kind, Station, Work};
 
+/// The empty truck, whose test takes it past a row of cones so near and so fast that each goes 25 pixels between two pictures,
+/// more than the cone is wide.
+const PAST_CONES: &str = "2-empty";
+
 /// Every bench, its stations and its scenes.
 #[must_use]
 pub fn benches() -> Vec<Bench> {
@@ -45,5 +49,5 @@ pub fn benches() -> Vec<Bench> {
             core::iter::once("Digit2").chain(tab).chain(core::iter::repeat_n("KeyT", presses)).collect();
         out.push(Bench::new(format!("2-{name}"), &keys));
     }
-    out
+    out.into_iter().map(|b| if b.name == PAST_CONES { b.sweeping() } else { b }).collect()
 }

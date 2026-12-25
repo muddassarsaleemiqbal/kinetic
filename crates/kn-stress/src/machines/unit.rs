@@ -11,7 +11,7 @@ use core::f64::consts::PI;
 use kn_drivetrain::converter::{Converter, ConverterLaw};
 use kn_drivetrain::gearbox::Powershift;
 use kn_drivetrain::{Handle, Shaft};
-use kn_engine::engine::{Engine, Inputs};
+use kn_engine::engine::{Engine, Inputs, Outputs};
 use kn_engine::governor::Governor;
 use kn_units::{NewtonMeters, SquareMeters};
 
@@ -235,8 +235,19 @@ impl Unit {
     /// The engine's step and the drives it puts on the stand for the next world step (the step itself is the
     /// stand's, once for every unit on it).
     pub fn drive(&mut self, stand: &mut Stand, dt: f64) {
+        let out = self.fire(stand, dt);
+        self.pull(stand, &out, dt);
+    }
+
+    /// The engine's step alone, on the stand as it turns: many units' may go side by side.
+    pub fn fire(&mut self, stand: &Stand, dt: f64) -> Outputs {
         let (theta, omega) = stand.motion(self.crank);
-        let out = self.engine.step(&Inputs::warm(theta, omega, dt, 1.0));
+        self.engine.step(&Inputs::warm(theta, omega, dt, 1.0))
+    }
+
+    /// Puts what its engine gives, and what its absorber and its box take, on the stand for the next world step.
+    pub fn pull(&mut self, stand: &mut Stand, out: &Outputs, dt: f64) {
+        let omega = stand.motion(self.crank).1;
         let at_input = match self.converter.and_then(|c| stand.line.get(c)) {
             Some(c) => {
                 let locked = self.transmission.as_ref().map_or(0.0, |t| t.carried(stand));

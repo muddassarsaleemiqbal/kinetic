@@ -34661,3 +34661,19 @@ Both fall asleep within the first second, which is what a structure at rest shou
 is that nothing wakes them and nothing creeps: 36,000 steps run in a third of a second. The settling itself, before
 they sleep, is §1416's 0.88 mm a joint as the load arrives, and that is the figure to tighten if the arch above ever
 needs it.
+
+## §1463 The engines of a fleet burn side by side (`machines/scenes/fleet.rs`, `machines/unit.rs`) (2026-12-25, speed S16)
+
+**Decision.** An engine's step reads the stand and writes only itself, so the fleet's thousand run on all threads, four a turn at the least, and what they give goes on the stand in their order after. The same numbers on one thread as on several.
+
+**Effect.** M1's own share 30.2 to 9.6 ms a frame here, twice in turn, and its whole frame by as much. The same hash.
+
+**Tests.** The fleet's own.
+
+## §1464 The empty truck passes its cones too fast for the film (`kn-lab-traction`, `benches.rs`) (2026-12-25)
+
+**Context.** The traction lab's empty truck was marked in its full film: 21 flashes, all of them its row of cones. They go past the camera at 25 pixels a picture, more than a cone is wide and more than the 24 the test looks for a thing's place before.
+
+**Decision.** That bench is one that something sweeps over, as a rotor that runs up is (§1249): its running film is not searched for flashes. Its held films are, and all its films are still held against each other.
+
+**Rejected.** To look farther for every bench: a third more work for each 8 pixels, and a wrong match found more easily.
