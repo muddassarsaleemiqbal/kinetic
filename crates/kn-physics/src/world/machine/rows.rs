@@ -19,7 +19,7 @@ use kn_articulation::{ExternalEntry, ExternalKind, ExternalSide, JointPlace};
 use kn_implicit::{External, Given, Grip, Law, Side};
 use kn_math::det;
 
-use super::Built;
+use super::{Island, Seats};
 use crate::world::World;
 
 /// How fast the solver takes out an overlap, a share a step, and what it keeps of the rate it came in at (`kn-implicit`,
@@ -33,23 +33,30 @@ pub(super) fn taken(e: &ExternalEntry) -> bool {
 }
 
 impl World {
-    /// The world's rows for a step of `h`, put to the solver.
-    pub(super) fn lend_rows(&self, built: &mut Built, h: f64) {
+    /// The rows on `built` for a step of `h`, put to its solver.
+    pub(super) fn lend_rows(&self, built: &mut Island, seats: &Seats, h: f64) {
         let mut rows = core::mem::take(&mut built.rows);
         rows.clear();
-        rows.extend(self.externals.iter().map(|e| External {
-            sides: e.sides.map(|s| s.and_then(|s| self.lent_side(built, &s))),
-            law: law(e, h, if e.mean { self.rate_now(e) } else { 0.0 }),
-            partner: e.partner,
+        let at = |i: usize| seats.row.get(i).map_or(0, |r| r.1);
+        rows.extend(built.own.iter().filter_map(|&i| self.externals.get(i)).map(|e| External {
+            sides: e.sides.map(|s| s.and_then(|s| self.lent_side(seats, &s))),
+            law: self.law_on(e, h, at),
+            partner: e.partner.map(at),
             was: Given {
                 impulse: if e.lambda_step > 0.0 { e.lambda * h / e.lambda_step } else { 0.0 },
                 rate: e.rate,
                 bound: e.saturated,
             },
         }));
-        self.lend_touches(built, h, &mut rows);
+        self.lend_touches(built, seats, h, &mut rows);
         built.solver.set_externals(&rows);
         built.rows = rows;
+    }
+
+    /// The row `e`'s law, its friction under the row `at` which its normal row is on its machine.
+    fn law_on(&self, e: &ExternalEntry, h: f64, at: impl Fn(usize) -> usize) -> Law {
+        let law = law(e, h, if e.mean { self.rate_now(e) } else { 0.0 });
+        Law { grip: law.grip.map(|g| Grip { normal: at(g.normal), ..g }), ..law }
     }
 
     /// How fast the row `e`'s bodies and joints move along it as they stand.
@@ -69,18 +76,18 @@ impl World {
         e.sides.iter().flatten().map(rate).sum()
     }
 
-    /// A side of a row on the working copy; `None` for one that is gone.
-    fn lent_side(&self, built: &Built, side: &ExternalSide) -> Option<Side> {
+    /// A side of a row on the working copy; `None` for one that stands still or is gone.
+    fn lent_side(&self, seats: &Seats, side: &ExternalSide) -> Option<Side> {
         match *side {
             ExternalSide::Body { body, force, local, moment } => {
-                let seat = built.seat(body)?;
+                let seat = seats.seat(body)?;
                 // From the model body's centre, the composite's where it is welded into one.
                 let turn = self.pose_of(body).rotation * seat.on.rotation.inverse();
                 let lever = turn * seat.on.transform_point(local);
                 Some(Side::Body { body: seat.body, force, moment: lever.cross(force) + moment })
             }
             ExternalSide::Dof { joint, j } => {
-                let joint = built.joint_of.get(joint).copied().flatten()?;
+                let joint = seats.joint(joint)?.1;
                 Some(Side::Joint { joint, effort: j })
             }
         }

@@ -1,23 +1,40 @@
 //! What goes to the machine solver as a step begins, and what comes back as it ends.
 
-use super::{BodyState, Built, DVec3, JointLoad, JointPlace, JointPos, Parent, World, coordinate, rows};
+use super::{
+    BodyState, Built, DVec3, Island, JointLoad, JointPlace, JointPos, Parent, Seat, Seats, World, coordinate, rows,
+};
 use kn_body::Pose;
+use rayon::prelude::*;
 
-impl Built {
-    /// World body `body`'s seat in the model.
-    pub(super) fn seat(&self, body: usize) -> Option<super::Seat> {
-        self.body_of.get(body).copied().flatten()
+/// The trees worth a thread's while, their places read back.
+const TREES: usize = 64;
+
+impl Seats {
+    /// World body `body`'s seat, if it moves.
+    pub(super) fn seat(&self, body: usize) -> Option<Seat> {
+        self.body.get(body).copied().flatten()
     }
 
-    /// Whether world body `body` moves in the model: it is awake.
-    pub(super) fn moves(&self, body: usize) -> bool {
-        self.seat(body).is_some_and(|s| s.body < self.bodies.len())
+    /// Joint `joint`'s machine and its joint there.
+    pub(super) fn joint(&self, joint: usize) -> Option<(usize, usize)> {
+        self.joint.get(joint).copied().flatten()
+    }
+}
+
+impl Built {
+    /// How world body `body` stands as one of the machine `island`'s.
+    fn state(&self, island: usize, body: usize) -> Option<BodyState> {
+        let of = |island: usize, at: usize| self.islands.get(island).map(|i| i.solver.body_state(at));
+        match self.seats.seat(body) {
+            Some(s) => of(s.island, s.body),
+            None => of(island, self.islands.get(island)?.still.iter().find(|s| s.0 == body)?.1),
+        }
     }
 }
 
 impl World {
-    /// Puts every part where its tree has it, with the forces, drives, friction and rows of the coming step.
-    pub(super) fn lend(&self, built: &mut Built) {
+    /// Puts every part of `built` where its tree has it, with the forces, drives, friction and rows of the coming step.
+    pub(super) fn lend(&self, built: &mut Island, seats: &Seats) {
         for part in &mut built.bodies {
             let Some(l) = self.trees.get(part.tree).and_then(|t| t.links.get(part.link)) else { continue };
             if part.mass != l.mass || part.inertia != l.inertia {
@@ -38,8 +55,8 @@ impl World {
                 built.solver.apply_moment(part.body, r.torque);
             }
         }
-        for (j, &k) in self.joints.iter().zip(&built.joint_of) {
-            let Some(k) = k else { continue };
+        for &(j, k) in &built.joints {
+            let Some(j) = self.joints.get(j) else { continue };
             built.solver.set_drive(k, j.drive, j.drive_damping);
             let friction = match j.desc.kind {
                 kn_articulation::JointKind::Slider { .. } => j.desc.friction.force.value(),
@@ -54,13 +71,17 @@ impl World {
                 built.solver.put_joint(k, q);
             }
         }
-        self.lend_rows(built, built.solver.step_length());
+        self.lend_rows(built, seats, built.solver.step_length());
     }
 
     /// Takes every part's place and speed, joint's load and row's impulse over a step of `h` back into the world.
     pub(super) fn take_back(&mut self, built: &Built, h: f64) {
-        let state = |body: usize| built.seat(body).map(|s| built.solver.body_state(s.body));
-        for tree in self.trees.iter_mut().filter(|t| !t.asleep && !t.links.is_empty()) {
+        let joints = &self.joints;
+        let statics = &self.statics;
+        self.trees.par_iter_mut().with_min_len(TREES).zip(&built.seats.tree).for_each(|(tree, &island)| {
+            let Some(island) = island.filter(|_| !tree.links.is_empty()) else { return };
+            let Some(solver) = built.islands.get(island).map(|i| &i.solver) else { return };
+            let state = |body: usize| built.state(island, body);
             if let Some(s) = tree.links.first().filter(|l| l.parent == Parent::Free).and_then(|l| state(l.body)) {
                 (tree.root_v, tree.root_w) = (s.velocity, s.spin);
                 if let Some(root) = tree.links.first_mut() {
@@ -69,15 +90,15 @@ impl World {
             }
             for l in &mut tree.links {
                 let Some((ji, desc)) = l.joint else { continue };
-                let Some(k) = built.joint_of.get(ji).copied().flatten() else { continue };
-                let (q, qd) = built.solver.joint_motion(k);
+                let Some((_, k)) = built.seats.joint(ji) else { continue };
+                let (q, qd) = solver.joint_motion(k);
                 match &mut l.q {
                     JointPos::Angle(at) | JointPos::Travel(at) => {
                         *at = q;
                         l.qd = DVec3::X * qd;
                     }
                     JointPos::Rot(turn) => {
-                        let parent = self.joints.get(ji).and_then(|j| state(j.parent));
+                        let parent = joints.get(ji).and_then(|j| state(j.parent));
                         if let Some((a, b)) = parent.zip(state(l.body)) {
                             let from = a.turn * desc.frame_parent;
                             *turn = (from.inverse() * b.turn * desc.frame_child).normalize();
@@ -90,14 +111,14 @@ impl World {
             for l in &mut tree.links {
                 l.dyn_.a = l.v;
             }
-            tree.forward_kinematics(&self.statics);
-            tree.sync_velocities(&self.statics);
-        }
+            tree.forward_kinematics(statics);
+            tree.sync_velocities(statics);
+        });
         for (ji, j) in self.joints.iter_mut().enumerate() {
-            let k = built.joint_of.get(ji).copied().flatten();
-            let Some(r) = k.and_then(|k| built.solver.joint_reaction(k)) else { continue };
-            let Some(child) = state(j.child) else { continue };
-            let seat = built.seat(j.child).map_or(kn_math::DQuat::IDENTITY, |s| s.on.rotation);
+            let Some((island, k)) = built.seats.joint(ji) else { continue };
+            let Some(r) = built.islands.get(island).and_then(|i| i.solver.joint_reaction(k)) else { continue };
+            let Some(child) = built.state(island, j.child) else { continue };
+            let seat = built.seats.seat(j.child).map_or(kn_math::DQuat::IDENTITY, |s| s.on.rotation);
             let inv = (child.turn * seat * j.desc.frame_child).inverse();
             j.load = JointLoad { force: inv * r.force, moment: inv * r.moment };
             if j.place == JointPlace::Loop {
@@ -107,16 +128,20 @@ impl World {
                 j.before = [r.force.x, r.force.y, r.force.z, 0.0, 0.0, 0.0];
             }
         }
-        for (k, &ci) in built.couplings.iter().enumerate() {
-            if let Some(c) = self.couplings.get_mut(ci) {
-                c.load = built.solver.coupling_effort(k);
-                c.lambda = c.load * h;
+        for island in &built.islands {
+            for (k, &ci) in island.couplings.iter().enumerate() {
+                if let Some(c) = self.couplings.get_mut(ci) {
+                    c.load = island.solver.coupling_effort(k);
+                    c.lambda = c.load * h;
+                }
             }
         }
-        for (i, e) in self.externals.iter_mut().enumerate() {
-            rows::keep(e, built.solver.external(i), h);
+        for (e, &(island, i)) in self.externals.iter_mut().zip(&built.seats.row) {
+            if let Some(island) = built.islands.get(island) {
+                rows::keep(e, island.solver.external(i), h);
+            }
         }
-        self.keep_touches(built, self.externals.len());
+        self.keep_touches(built);
         if self.has_riders {
             self.read_welds(h);
         }

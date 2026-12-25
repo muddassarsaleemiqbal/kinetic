@@ -17,16 +17,21 @@
 //! locked or has a part of another kind is the world's own solver's. What sleeps stands
 //! still in it, as it does in the other: which one stepped is [`World::on_machine_solver`],
 //! and what kept the other from it [`World::machine_refusal`].
+//!
+//! **Apart.** What no joint, coupling, row or touch ties together is a machine of its own, with a solver of its own
+//! ([`islands`]). They step side by side on the pool's threads, and each solves its system again only for its own rows.
 
 use kn_articulation::{JointKind, JointPlace, JointPos, Parent};
-use kn_body::{Place, Pose, Si};
-use kn_implicit::{BodyDesc, BodyState, CouplingDesc, JointDesc, Kind, Model, Solver};
+use kn_body::{Pose, Si};
+use kn_implicit::{BodyDesc, BodyState, JointDesc, Kind, Solver};
 use kn_math::DVec3;
 use kn_structure::JointLoad;
+use rayon::prelude::*;
 
 use super::World;
 
 mod back;
+mod islands;
 mod rows;
 mod touches;
 mod welds;
@@ -36,6 +41,9 @@ const PASSES: usize = 12;
 
 /// The bodies from which the factorisation is shared among the threads of the pool it runs in.
 const SHARED: usize = 200;
+
+/// The bodies worth a thread's while, in machines that step side by side.
+const GRAIN: usize = 32;
 
 /// What a world holds that the machine solver has no rows for, so that its own takes the step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -68,25 +76,49 @@ pub(crate) struct Machine {
     refused: Option<MachineRefusal>,
 }
 
-/// The working copy of a world's machine.
+/// The working copy of a world's machines.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Built {
+    islands: Vec<Island>,
+    seats: Seats,
+}
+
+/// Where the world's parts are among the machines.
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+struct Seats {
+    /// Each awake tree's machine.
+    tree: Vec<Option<usize>>,
+    /// Each moving body's seat.
+    body: Vec<Option<Seat>>,
+    /// Each joint's machine and its joint there.
+    joint: Vec<Option<(usize, usize)>>,
+    /// Each external row's machine and its place among its rows, as last lent.
+    row: Vec<(usize, usize)>,
+}
+
+/// One machine, apart from every other.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct Island {
     solver: Solver,
-    /// Each model body's world body, its place, and its mass and inertia as the solver has them.
+    /// Each moving model body's tree and link, and its mass and inertia as the solver has them.
     bodies: Vec<Part>,
-    /// Each world body's seat in the model, and each world joint's model joint.
-    body_of: Vec<Option<Seat>>,
-    joint_of: Vec<Option<usize>>,
-    /// Each model coupling's world coupling.
+    /// The world bodies that stand still and that its joints hang on, and each's model body.
+    still: Vec<(usize, usize)>,
+    /// Its joints and its couplings in the world, and each joint's model joint.
+    joints: Vec<(usize, usize)>,
     couplings: Vec<usize>,
-    /// The rows as last put to the solver, kept for their storage, and each's world row.
+    /// The external rows on it and the touching pairs, by their places in the world's lists, as last lent.
+    own: Vec<usize>,
+    touches: Vec<usize>,
+    /// Its rows as last put to the solver, kept for their storage.
     rows: Vec<kn_implicit::External>,
 }
 
-/// Where a world body is in the model: its model body, and where on it (off its own origin only where it is welded into a
-/// composite).
+/// Where a moving world body is: its machine, its model body there, and where on it (off its own origin only where it is
+/// welded into a composite).
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Seat {
+    island: usize,
     body: usize,
     on: Pose,
 }
@@ -141,10 +173,16 @@ impl World {
         if let Some(built) = machine.built.as_mut().filter(|_| machine.stepped) {
             let substeps = self.settings.substeps.max(1);
             let h = self.settings.substep_length(substeps).value();
-            built.solver.set_step(h);
+            // A thread takes whole machines, some tens of bodies at the least.
+            let bodies: usize = built.islands.iter().map(|i| i.bodies.len()).sum();
+            let each = (GRAIN * built.islands.len()).div_ceil(bodies.max(1));
             for _ in 0..substeps {
-                self.lend(built);
-                built.solver.step();
+                let (world, seats) = (&*self, &built.seats);
+                built.islands.par_iter_mut().with_min_len(each).for_each(|island| {
+                    island.solver.set_step(h);
+                    world.lend(island, seats);
+                    island.solver.step();
+                });
                 self.take_back(built, h);
             }
             (self.substeps_now, self.contact_scale, self.impulse_step) = (substeps, 1.0, h);
@@ -170,7 +208,9 @@ impl World {
         let same = machine.of.as_ref().is_some_and(|(s, m, asleep)| {
             (*s, *m) == of && asleep.iter().copied().eq(self.trees.iter().map(|t| t.asleep))
         });
-        if !same {
+        // A row or a touch between two machines makes them one from here on.
+        let apart = same && machine.built.as_mut().is_none_or(|b| self.share(b));
+        if !apart {
             (machine.built, machine.kept) = match self.build() {
                 Ok(built) => (Some(built), None),
                 Err(why) => (None, Some(why)),
@@ -192,90 +232,7 @@ impl World {
         if links.any(|l| l.added != Si::ZERO || l.damping != Si::ZERO) {
             return Err(MachineRefusal::Fluid);
         }
-        self.model().ok_or(MachineRefusal::Joint)
-    }
-
-    /// The working copy, `None` where a joint of it is not one the solver has rows for.
-    fn model(&self) -> Option<Built> {
-        let mut model = Model::default();
-        let mut bodies = Vec::new();
-        let mut body_of = vec![None; self.bodies.len()];
-        for (ti, tree) in self.trees.iter().enumerate().filter(|(_, t)| !t.asleep) {
-            for (li, l) in tree.links.iter().enumerate() {
-                let body = model.bodies.len();
-                *body_of.get_mut(l.body)? = Some(Seat { body, on: Pose::IDENTITY });
-                for r in &l.riders {
-                    *body_of.get_mut(r.body)? = Some(Seat { body, on: r.offset });
-                }
-                bodies.push(Part { tree: ti, link: li, body, mass: l.mass, inertia: l.inertia });
-                model.bodies.push(moving(l.mass, l.inertia, l.pose));
-            }
-        }
-        let mut joint_of = vec![None; self.joints.len()];
-        for (ji, j) in self
-            .joints
-            .iter()
-            .enumerate()
-            .filter(|(_, j)| !matches!(j.place, JointPlace::Broken | JointPlace::Welded { .. }))
-        {
-            // Between two that stand still it moves nothing.
-            let awake = |b: usize| body_of.get(b).copied().flatten().is_some_and(|s: Seat| s.body < bodies.len());
-            if !awake(j.parent) && !awake(j.child) {
-                continue;
-            }
-            for b in [j.parent, j.child] {
-                self.still_body(b, &mut body_of, &mut model)?;
-            }
-            let at = |b: usize| body_of.get(b).copied().flatten();
-            let link = match j.place {
-                JointPlace::Tree { tree, link } => self.trees.get(tree)?.links.get(link).and_then(coordinate),
-                _ => None,
-            };
-            *joint_of.get_mut(ji)? = Some(model.joints.len());
-            model.joints.push(joint(&j.desc, (at(j.parent)?, at(j.child)?), link.map(|(q, _)| q))?);
-        }
-        for e in self.externals.iter().flat_map(|e| e.sides.iter().flatten()) {
-            if let kn_articulation::ExternalSide::Body { body, .. } = *e {
-                self.still_body(body, &mut body_of, &mut model)?;
-            }
-        }
-        let mut couplings = Vec::new();
-        for (ci, c) in self.couplings.iter().enumerate().filter(|(_, c)| !c.terms.is_empty()) {
-            let on = |j: usize| joint_of.get(j).copied().flatten();
-            if c.terms.iter().all(|&(j, _)| on(j).is_none()) {
-                continue;
-            }
-            let terms: Option<Vec<_>> = c.terms.iter().map(|&(j, r)| Some((on(j)?, r))).collect();
-            model.couplings.push(CouplingDesc { terms: terms?, rest: c.rest });
-            couplings.push(ci);
-        }
-        let settings = kn_implicit::Settings {
-            step: self.settings.step.value(),
-            gravity: self.settings.gravity,
-            passes: PASSES,
-            cargo: false,
-            sleep: false,
-            // Handing a car's few columns to other threads costs more than they do.
-            shares: usize::from(bodies.len() < SHARED),
-            ..kn_implicit::Settings::default()
-        };
-        let mut solver = Solver::new(&model, settings);
-        solver.set_track_reactions(true);
-        Some(Built { solver, bodies, body_of, joint_of, couplings, rows: Vec::new() })
-    }
-
-    /// Gives body `b`, which stands still, a body of the model if it has none yet: a static one, or a sleeper. `None` if it is
-    /// gone.
-    fn still_body(&self, b: usize, body_of: &mut [Option<Seat>], model: &mut Model) -> Option<()> {
-        let slot = body_of.get_mut(b)?;
-        if slot.is_none() {
-            if matches!(self.bodies.get(b)?.place, Place::Removed) {
-                return None;
-            }
-            *slot = Some(Seat { body: model.bodies.len(), on: Pose::IDENTITY });
-            model.bodies.push(BodyDesc { fixed: true, ..moving(0.0, DVec3::ZERO, self.pose_of(b)) });
-        }
-        Some(())
+        self.machines().ok_or(MachineRefusal::Joint)
     }
 }
 
@@ -296,8 +253,9 @@ fn moving(mass: f64, inertia: DVec3, pose: Pose) -> BodyDesc {
     }
 }
 
-/// A joint of the model between seats `at`, its coordinate at `start`; `None` for one the solver has no rows for.
-fn joint(d: &kn_articulation::JointDesc, at: (Seat, Seat), start: Option<f64>) -> Option<JointDesc> {
+/// A joint of the model between the model bodies `on`, each with where on it the joint's own body is, its coordinate at `start`; `None` for one
+/// the solver has no rows for.
+fn joint(d: &kn_articulation::JointDesc, on: [(usize, Pose); 2], start: Option<f64>) -> Option<JointDesc> {
     let c = &d.compliance;
     let (turning, sliding) = (
         (c.angular_stiffness.value(), c.angular_damping.value(), d.friction.torque.value()),
@@ -311,13 +269,13 @@ fn joint(d: &kn_articulation::JointDesc, at: (Seat, Seat), start: Option<f64>) -
         _ => return None,
     };
     Some(JointDesc {
-        parent: at.0.body,
-        child: at.1.body,
+        parent: on[0].0,
+        child: on[1].0,
         kind,
-        anchor_parent: at.0.on.transform_point(d.anchor_parent),
-        frame_parent: at.0.on.rotation * d.frame_parent,
-        anchor_child: at.1.on.transform_point(d.anchor_child),
-        frame_child: at.1.on.rotation * d.frame_child,
+        anchor_parent: on[0].1.transform_point(d.anchor_parent),
+        frame_parent: on[0].1.rotation * d.frame_parent,
+        anchor_child: on[1].1.transform_point(d.anchor_child),
+        frame_child: on[1].1.rotation * d.frame_child,
         stiffness,
         damping,
         friction,

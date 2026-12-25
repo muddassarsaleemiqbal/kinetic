@@ -34468,6 +34468,7 @@ the core gate's that were run (A to C, F to I), M, C, P and G1, T1 to T4 and T6,
 prints no hash for the M and C scenes, so a comparison of its output says nothing about them.) The one test of 922 that fails with this, the
 loader's scales (`the_loader_fills_the_truck_over_its_side`), fails on 8d64e3be too, by the same digits: 4789.410604909842 of 4430.08426875 kg.
 
+
 ## §1428 The loader's scales feel how heavy things are (`kn-couple-machines`'s `Weigher::watch_felt`; `machines/loader/scale.rs`) (2026-12-24)
 
 **The gap.** `the_loader_fills_the_truck_over_its_side` failed by turns as other work went in: 4,789 kg read for 4,430 (+8.1 %) at 919bf93f, −4.1 % with another session's ground, −5 to +4 % at d8315419 from starts 1 to 5 mm apart. No commit was to blame.
@@ -34496,4 +34497,22 @@ before: the halvings came to the same end.
 **Effect.** The two carry the tyre's pressure between them to the twelfth digit on every soil at 966 pressures. C4's traction 5.5 to 4.1 ms a frame, 200 frames, twice in turn; M4's own share 22.3 to 19.6, its whole frame 44.3 to 40.8. New hashes for what drives on lugs, from the last digits.
 
 **Tests.** `lugs_and_tread_carry_the_tyre_between_them`, `lugs_make_up_a_tractors_drag_on_firm_soil`.
+
+## §1460 The machine solver takes each machine of a world by itself, side by side (2026-12-25, speed S16, S19, S20)
+
+**Context.** The world handed all its machines to one solver on one thread (§1318). Counted with callgrind, that solver did M4's physics in 45 million instructions a frame where the world's own took 226, but M4's frame fell only from 46 to 40 ms, and M1's sixty engines waited in one queue. The whole lot also went on passing
+until its slowest was through.
+
+**Decision.** What no joint, coupling, external row or touch ties together is a machine of its own, with a solver of its own (`world/machine/islands.rs`). Their systems share no unknown, so each is as exact alone. They are lent their places and rows, stepped and read back side by side on the pool's threads.
+- Rows and touches come and go. Each step gives every machine its own; while each row lies on one machine the split stands. The first that lies across two has the split made anew with those two as one, until the world's structure or its sleep changes.
+- A row's side on what stands still is left out, as it moves nothing. A joint's still body is a fixed one of its own machine.
+- A world of one machine steps bit for bit as before.
+
+**Effect.** Whole frames here, one run each in turn with nothing else of this session's running, on the world's own solver, on the machine solver as it was, and split: M1's engines 190, 172 and 93 ms; C1's pickups 87, 91 and 74; M4's field machines 38, 30 and 30, which are few and small. No scene but the train and the town's cars is switched
+over yet, and each of those is one machine a world, so no hash moves with this.
+
+**Rejected.** Splitting the one factorisation among threads (`kn-implicit`, `kkt/split.rs`, which stays for a machine of 200 bodies and more): its passes would still be all machines' together.
+
+**Tests.** `machines_apart_swing_as_alone_until_something_ties_them`: each to the last bit as alone, then tied by a damper.
+
 

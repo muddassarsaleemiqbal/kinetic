@@ -29,18 +29,24 @@ fn part(world: &mut World, at: Pose, half: DVec3, mass: f64) -> BodyId {
 /// a tree and a loop, and its bar goes round without turning. The links' top hinges and the bar.
 fn trapeze(aside: f64) -> (World, [JointId; 4], BodyId) {
     let mut world = World::new(Settings::default());
+    let (joints, bar) = hang(&mut world, aside);
+    (world, joints, bar)
+}
+
+/// [`trapeze`] in `world`.
+fn hang(world: &mut World, aside: f64) -> ([JointId; 4], BodyId) {
     let steel = Material::STEEL;
     let beam = Shape::Box { half_extents: DVec3::new(2.0, 0.05, 0.05) };
     let beam = world.add_body(&BodyDesc::fixed(beam, steel, straight(DVec3::ZERO))).unwrap();
     world.set_group(beam, 1);
     let down = DVec3::new(aside.sin(), -aside.cos(), 0.0) * LONG;
-    let bar = part(&mut world, straight(down), DVec3::new(0.8, 0.02, 0.02), BAR);
+    let bar = part(world, straight(down), DVec3::new(0.8, 0.02, 0.02), BAR);
     let turned = kn_math::DQuat::from_rotation_z(aside);
     let hinge = JointKind::Hinge { limits: None };
     let mut joints = Vec::new();
     for x in [-0.5, 0.5] {
         let top = DVec3::X * x;
-        let link = part(&mut world, Pose::new(top + down * 0.5, turned), DVec3::new(0.02, 0.9, 0.02), LINK);
+        let link = part(world, Pose::new(top + down * 0.5, turned), DVec3::new(0.02, 0.9, 0.02), LINK);
         // Each hinge's axis is z in the link and in the world.
         let desc = |a: DVec3, b: DVec3| JointDesc::new(hinge, a, b, DVec3::Z);
         let mut upper = desc(top, DVec3::Y * (0.5 * LONG));
@@ -50,7 +56,7 @@ fn trapeze(aside: f64) -> (World, [JointId; 4], BodyId) {
         joints.push(world.add_joint(beam, link, &upper).unwrap());
         joints.push(world.add_joint(link, bar, &lower).unwrap());
     }
-    (world, [joints[0], joints[1], joints[2], joints[3]], bar)
+    ([joints[0], joints[1], joints[2], joints[3]], bar)
 }
 
 /// How far it hangs aside, rad.
@@ -320,4 +326,47 @@ fn a_row_that_loses_its_bounds_leaves_them() {
     }
     let v = world.velocity(ball).unwrap().0.x;
     assert!((v - want).abs() < 1e-9, "{v} m/s against {want}");
+}
+
+/// Two trapezes and nothing between them are two machines: each swings as it does alone to the last bit, the second braked at a hinge and the first
+/// not (they hang in one place, and are of one group, which does not touch itself). A damper between their bars makes them one, and draws them to one swing.
+#[test]
+fn machines_apart_swing_as_alone_until_something_ties_them() {
+    let sides = [0.3, -0.2];
+    let brake = |world: &mut World, joints: [JointId; 4]| {
+        let row = [RowSide::Joint { joint: joints[0], j: DVec3::X }];
+        world.add_external_row(&row, ExternalKind::Bounded { cap: 20.0, slope: 0.0, rate: 0.0 }).unwrap();
+    };
+    let mut alone = sides.map(trapeze);
+    let mut both = World::new(Settings::default());
+    let hung = [hang(&mut both, sides[0]), hang(&mut both, sides[1])];
+    brake(&mut alone[1].0, alone[1].1);
+    brake(&mut both, hung[1].0);
+    both.set_machine_solver(true);
+    alone.iter_mut().for_each(|a| a.0.set_machine_solver(true));
+    for _ in 0..960 {
+        both.step();
+        for (a, h) in alone.iter_mut().zip(&hung) {
+            a.0.step();
+            let (one, two) = (angle(&a.0, a.2), angle(&both, h.1));
+            assert_eq!(one.to_bits(), two.to_bits(), "{one} alone, {two} beside another");
+        }
+    }
+    let side =
+        |body, along: f64| RowSide::Body { body, force: DVec3::X * along, point: DVec3::ZERO, moment: DVec3::ZERO };
+    let damper = ExternalKind::Compliant {
+        stiffness: 0.0,
+        damping: 200.0,
+        position: 0.0,
+        least: f64::NEG_INFINITY,
+        most: f64::INFINITY,
+    };
+    both.add_external_row(&[side(hung[0].1, 1.0), side(hung[1].1, -1.0)], damper).unwrap();
+    let apart = |world: &World| (world.pose(hung[0].1).unwrap().position - world.pose(hung[1].1).unwrap().position).x;
+    let before = apart(&both).abs();
+    for _ in 0..2_400 {
+        both.step();
+        assert!(both.on_machine_solver(), "{:?}", both.machine_refusal());
+    }
+    assert!(before > 0.05 && apart(&both).abs() < 0.1 * before, "{before} m apart, then {}", apart(&both));
 }
