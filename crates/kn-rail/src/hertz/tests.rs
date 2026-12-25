@@ -79,3 +79,17 @@ fn a_shape_loaded_afterwards_is_the_patch_the_one_shot_call_gives() {
     assert_eq!(patch_of(&form, Newtons::new(0.0), modulus), None);
     assert_eq!(patch_of(&form, Newtons::new(1.0), Pascals::new(0.0)), None);
 }
+
+/// The series the difference falls back to below `e² = 1e-4` is the integrals' own, so it must meet the means at that
+/// switch: `(K − E)/e² = (π/4)(1 + 3e²/8 + 15e⁴/64 + …)`. Before 2026-12-25 its third term read `45e⁴/256`, which is
+/// a thousand times further out at the switch than the series can be.
+#[test]
+fn the_small_modulus_series_meets_the_means_where_it_takes_over() {
+    // Only down to 5e-5: below that the means themselves lose the digits, which is why the series is there at all.
+    for e2 in [1e-4, 9e-5, 5e-5] {
+        let e = libm::sqrt(e2);
+        let (k, ee) = super::elliptic::complete(e);
+        let (series, means) = (super::elliptic::difference(e), (k - ee) / e2);
+        assert!((series - means).abs() < 1e-11, "at e² {e2}: series {series}, means {means}");
+    }
+}

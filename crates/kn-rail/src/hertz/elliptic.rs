@@ -37,18 +37,22 @@ pub fn complete(e: f64) -> (f64, f64) {
 pub fn difference(e: f64) -> f64 {
     let e2 = e * e;
     if e2 < 1e-4 {
-        return PI / 4.0 * (1.0 + 3.0 * e2 / 8.0 + 45.0 * e2 * e2 / 256.0);
+        return PI / 4.0 * (1.0 + 3.0 * e2 / 8.0 + 15.0 * e2 * e2 / 64.0);
     }
     difference_of(e, complete(e))
 }
 
 /// The same difference where `K` and `E` are already in hand, so that the means are not run twice: pass
 /// `complete(e)` as `whole`. The answer is `difference(e)` to the last bit.
+///
+/// Below `e² = 1e-4` the difference of two numbers that have met in their first digits is taken from the integrals'
+/// own series instead: `(K − E)/e² = (π/4)(1 + 3e²/8 + 15e⁴/64 + …)`, whose terms are
+/// `(π/2)(k²/2 + 12k⁴/64 + 30k⁶/256)/k²` from Abramowitz & Stegun §17.3.11 and §17.3.12.
 #[must_use]
 pub fn difference_of(e: f64, whole: (f64, f64)) -> f64 {
     let e2 = e * e;
     if e2 < 1e-4 {
-        return PI / 4.0 * (1.0 + 3.0 * e2 / 8.0 + 45.0 * e2 * e2 / 256.0);
+        return PI / 4.0 * (1.0 + 3.0 * e2 / 8.0 + 15.0 * e2 * e2 / 64.0);
     }
     let (k, ee) = whole;
     (k - ee) / e2
