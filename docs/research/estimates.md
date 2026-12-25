@@ -10,7 +10,7 @@ since their numbers are choices of a scene.
 
 ## The tests that hinge on an estimate
 
-303 of the constants were each made a quarter more, then a fifth less, and their crate's tests run (`docs/research/estimates-moved.json`). These 160 tests failed
+368 of the constants were each made a quarter more, then a fifth less, and their crate's tests run (`docs/research/estimates-moved.json`). These 183 tests failed
 with one of them moved: what they show is as good as the estimate, and no better. Every other test of those crates stands whichever way one is moved.
 
 | Crate | Test | Estimates it hinges on |
@@ -22,7 +22,30 @@ with one of them moved: what they show is as good as the estimate, and no better
 | kn-couple-air-water | `swash::tests::the_hand_holds_what_the_boost_does_not` | `PITCH_RATE` |
 | kn-couple-damage | `tests::nuts::a_loose_truck_wheel_breaks_its_studs_one_after_another` | `SPREAD` |
 | kn-couple-impact | `intrusion::tests::a_hose_is_pinched_and_then_cut` | `NARROWS` |
+| kn-couple-machines | `air_cooled::tests::a_flywheel_fan_carries_a_singles_heat_away` | `STILL` |
+| kn-couple-machines | `air_cooled::tests::what_stops_its_air_heats_it` | `STILL` |
+| kn-couple-machines | `cooling::tests::a_low_hole_drains_by_itself_to_its_own_height` | `HEIGHT` |
+| kn-couple-machines | `fuel::tests::a_blocked_cap_starves_the_engine` | `IN` |
+| kn-couple-machines | `fuel::tests::a_dry_tank_leaves_air_that_has_to_be_bled` | `FILLS`, `LOCKED` |
+| kn-couple-machines | `fuel::tests::a_start_waits_for_the_rail_and_wax_shuts_the_filter` | `WAX` |
+| kn-couple-machines | `fuel::tests::port_injectors_live_on_the_pump` | `SETTING` |
+| kn-couple-machines | `fuel::tests::water_fills_the_bowl_and_then_goes_through` | `BOWL` |
+| kn-couple-machines | `fuel_heater::tests::short_runs_choke_it_and_a_long_one_cleans_it` | `HOLDS` |
+| kn-couple-machines | `mirror::tests::it_blurs_at_one_speed` | `CLAMPS` |
+| kn-couple-machines | `mirror::tests::its_arm_is_a_cantilever` | `CLAMPS` |
+| kn-couple-machines | `ups::tests::a_rack_rides_a_failure_on_its_battery` | `RACK` |
+| kn-couple-machines | `ups::tests::an_overload_stops_it` | `RACK` |
+| kn-couple-machines | `ups::tests::it_follows_its_mains` | `RACK` |
+| kn-couple-machines | `weigher::tests::a_machine_that_rocks_weighs_by_how_heavy_things_are` | `COVERS` |
+| kn-couple-machines | `weigher::tests::a_steady_lift_weighs_the_load_in_the_bucket` | `COVERS` |
+| kn-couple-machines | `weigher::tests::a_weighing_each_way_cancels_what_the_pins_take` | `COVERS` |
+| kn-couple-rigging | `cable::tests::a_parted_rope_whips_back` | `WEAKENS` |
+| kn-couple-rigging | `gear::tests::gear_loses_by_how_it_is_used` | `PROOFED`, `LATCH` |
 | kn-couple-sensors | `tests::a_receiver_is_as_good_as_its_class_and_lost_under_a_roof` | `SETTLES` |
+| kn-couple-terrain | `leg::tests::a_leg_goes_over_a_stone_at_its_release_and_sets_itself_again` | `RUBS` |
+| kn-couple-terrain | `tine::tests::a_plough_that_does_not_scour_pushes_its_slice_along` | `BUILDS` |
+| kn-couple-terrain | `tine::tests::a_rusty_board_scours_when_the_slice_has_rubbed_it_bright` | `BUILDS`, `RUBS_OFF` |
+| kn-couple-traction | `rail_rows::tests::points::a_point_machine_throws_its_switch_and_proves_it` | `LEAD` |
 | kn-couple-weather | `bonnet::tests::snow_and_wind_count` | `ARM` |
 | kn-couple-weather | `drift::tests::a_slanting_wind_fills_it_too` | `DRIFTED` |
 | kn-couple-weather | `fabric::tests::a_strip_bellies_as_a_membrane_does` | `LORRY` |
@@ -261,48 +284,48 @@ with one of them moved: what they show is as good as the estimate, and no better
 
 | Number | Value | What it is | Tests that fail with a quarter more of it, or a fifth less |
 |---|---|---|---|
-| `STILL`, `air_cooled.rs` | `0.05` | What fins lose to still air and by radiation, of their conductance at the rated flow (estimate). | not moved yet |
-| `UNSHROUDED`, `air_cooled.rs` | `0.2` | The share of the fan's air that finds the fins with the shroud off (estimate). | not moved yet |
-| `ENGAGES`, `air_tools.rs` | `10.0` | The torque at which a wrench's hammer begins to strike; under it the nut spins on with it, N·m (estimate). | not moved yet |
-| `FROTH`, `cooling/steam.rs` | `0.03` | The coolant that gas on its way out of a full header carries with it, by volume at one atmosphere (estimate). | not moved yet |
-| `DRY`, `cooling.rs` | `0.25` | The share of the circuit's volume that, gas instead of coolant, leaves the pump's eye dry (estimate). | not moved yet |
-| `STILL`, `cooling.rs` | `0.08` | The wall's conductance to coolant that stands still, over its rated flow's (estimate). | not moved yet |
-| `HEIGHT`, `cooling.rs` | `0.55` | How high the circuit stands from the bottom of the radiator to the top hose, m (estimate), and gravity. | not moved yet |
-| `HEAD`, `cooling.rs` | `0.6` | The share of the circuit's coolant below its cylinder head, and the head of what stands over that in a full one, Pa (estimates: a header 0.3 m up). | not moved yet |
-| `CUT`, `cooling.rs` | `(1e-4, 0.4)` | The hole the blades cut in the core, m² (estimate: a few tubes), and how far below the top hose, m. | not moved yet |
-| `OIL`, `engine_room.rs` | `(870.0, 30e3, [450.0, 15.0])` | Its oil's density, kg/m³, its heat capacity with what it wets, J/K, and what cools it, W/K: its cooler in the water and its sump's skin (estimates, `docs/decisions.md` §609). | not moved yet |
-| `BELT`, `engine_room.rs` | `([0.09, 2.5, 0.12, 1.8, 700.0], [1_000.0, 1_200.0], 35.0)` | Its belt: the crank's pulley's radius, m, the least wrap, rad, its mass, kg/m, its length, m, and its tension, N; the power its water pump takes at its rating and its alternator's, W; and how much warmer than outside the air under its hood is, K (estimates). | not moved yet |
-| `EATS`, `engine_room.rs` | `50e-6` | The water that eats one injector away, m³ (estimate). | not moved yet |
-| `PIPE`, `exhaust_line.rs` | `[70.0, 1.2, 0.0015]` | The pipe's gas speed at its rating, m/s, its length and its wall, m (estimates of usual practice). | not moved yet |
-| `FILLS`, `fuel.rs` | `0.15e5` | The least pressure that fills the injection pump, Pa gauge (estimate). | not moved yet |
-| `LOCKED`, `fuel.rs` | `0.10` | The share of gas that stops the injection pump moving any fuel (estimate). | not moved yet |
-| `WAX`, `fuel.rs` | `(6.0, 0.02)` | How far below its plugging point the wax shuts the filter, K, and what it leaves open (estimates). | not moved yet |
-| `BOWL`, `fuel.rs` | `0.3` | The share of its filter's housing that the bowl under it is (estimate). | not moved yet |
-| `SETTING`, `fuel.rs` | `0.7` | The share of its lift pump's pressure that a petrol engine's injectors are sized at, by its regulator (estimate). | not moved yet |
-| `HOLDS`, `fuel_heater.rs` | `(110.0, 1_450.0)` | What the burner and the casting hold, J/K (**estimates**: | not moved yet |
-| `DEAD`, `fuel_heater.rs` | `0.3` | The share of its rated supply under which its electronics, its pump and its fan all stand still (estimate). | not moved yet |
-| `GIVES`, `hand_tools.rs` | `0.02` | How far a lever gives before what holds it lets go, rad, and the least torque its spring is reckoned from, N·m (estimates: a handle's bend and the pump's own oil). | not moved yet |
-| `DAMPS`, `hand_tools.rs` | `0.01` | A lever's damping over its stiffness, s (an estimate). | not moved yet |
-| `RAM_DAMPS`, `hand_tools.rs` | `2e-2` | The ram's damping over its stiffness, s (an estimate). | not moved yet |
-| `FEELS`, `load_limiter.rs` | `0.4` | How long its reading follows what the rams hold, s (estimate). | not moved yet |
-| `MOUTH`, `lube.rs` | `0.1` | The sump's fill below which its pick-up's mouth comes out of the oil (estimate). | not moved yet |
-| `AIR`, `mirror.rs` | `1.2` | Air's density, kg/m³, a blunt head's drag coefficient (a plate's, Hoerner, *Fluid-Dynamic Drag*, 1965), and how much of it swings (an estimate). | not moved yet |
-| `CLAMPS`, `mirror.rs` | `0.5` | The share of the arm's stiffness its clamps leave it, tight, and its damping, of critical (estimates). | not moved yet |
-| `LATCH`, `nozzle.rs` | `(0.12, 2.0)` | How long the port has to stay covered before the latch drops, s, and how many times faster it dries (estimates: a nozzle shuts off in a moment, and does not re-arm itself while the fuel runs back down). | not moved yet |
-| `BATHES`, `raw_water.rs` | `0.2` | The share of the water's heat capacity that cools the vanes as it goes by (estimate). | not moved yet |
-| `SHEDS`, `raw_water.rs` | `0.1` | How fast vanes too hot come off, 1/s: all of them in some ten seconds (estimate). | not moved yet |
-| `GRIT`, `service.rs` | `8.0` | The dust past the filter that opens a cylinder's rings by the gap of a new set, kg for each cubic metre it sweeps (estimate: a 4.5 L engine is worn out by some 150 g of road dust, its rings five times their gap). | not moved yet |
-| `SOOT`, `service.rs` | `0.02` | The share of the soot a cylinder makes that its blow-by carries to the oil, with new rings (estimate). | not moved yet |
-| `IN`, `tank_air.rs` | `3e3` | The vacuum at which its cap lets air in and the pressure at which it lets it out, Pa (estimates: of the order caps are marked with, 0.03 bar and 0.1 bar). | not moved yet |
-| `BREATHES`, `tank_air.rs` | `5.0` | How fast its valves bring it to where they shut, 1/s (estimate). | not moved yet |
-| `ROLLED`, `tank_air.rs` | `0.5` | How far over it may lean before the ball shuts its cap: the cosine of 60° (estimate). | not moved yet |
-| `RACK`, `ups.rs` | `Self { rating: 3_000.0, volts: Volts::new(230.0), inverter: 0.95, rectifier: 0.96, idle: …` | A 3 kVA supply for a rack of computers, eight 12 V batteries of 9 Ah in it (figures of the class; its losses are estimates). | not moved yet |
-| `HOLDS`, `water_jet.rs` | `1_600.0` | How far a jet goes, in its own diameters, while the air takes a natural-log's share of its speed. **Estimate**: it puts a 38 mm jet at 30 m/s down some 50 m off, as such monitors are listed. | not moved yet |
-| `COVERS`, `weigher.rs` | `0.8` | How much of the band a weighing has to cover to count: a real system weighs over the whole of it, and this leaves a little for the arms settling at either end (estimate). | not moved yet |
-| `CHILL`, `wet_air.rs` | `10.0` | How much air cools as it expands through a valve, K, the most water a valve's body keeps, kg, and the ice that shuts it, kg: the passages of a relay valve hold some 2 cm³ (estimates). | not moved yet |
-| `FREEZES`, `wet_air.rs` | `1_800.0` | How long a valve's water takes to freeze, and its ice to melt, s (estimate: a kilogram of aluminium in moving air). | not moved yet |
-| `WARMER`, `wet_air.rs` | `15.0` | How much warmer than the air outside the compressor's air reaches the dryer, K (estimate of some metres of line). | not moved yet |
-| `SUMP`, `wet_air.rs` | `0.4` | The water that lies in a tank under its outlet, kg (estimate of a 20 L one lying down). | not moved yet |
+| `STILL`, `air_cooled.rs` | `0.05` | What fins lose to still air and by radiation, of their conductance at the rated flow (estimate). | more: `air_cooled::tests::a_flywheel_fan_carries_a_singles_heat_away`, `air_cooled::tests::what_stops_its_air_heats_it`; less: `air_cooled::tests::a_flywheel_fan_carries_a_singles_heat_away`, `air_cooled::tests::what_stops_its_air_heats_it` |
+| `UNSHROUDED`, `air_cooled.rs` | `0.2` | The share of the fan's air that finds the fins with the shroud off (estimate). | none |
+| `ENGAGES`, `air_tools.rs` | `10.0` | The torque at which a wrench's hammer begins to strike; under it the nut spins on with it, N·m (estimate). | none |
+| `FROTH`, `cooling/steam.rs` | `0.03` | The coolant that gas on its way out of a full header carries with it, by volume at one atmosphere (estimate). | none |
+| `DRY`, `cooling.rs` | `0.25` | The share of the circuit's volume that, gas instead of coolant, leaves the pump's eye dry (estimate). | none |
+| `STILL`, `cooling.rs` | `0.08` | The wall's conductance to coolant that stands still, over its rated flow's (estimate). | none |
+| `HEIGHT`, `cooling.rs` | `0.55` | How high the circuit stands from the bottom of the radiator to the top hose, m (estimate), and gravity. | more: `cooling::tests::a_low_hole_drains_by_itself_to_its_own_height`; less: `cooling::tests::a_low_hole_drains_by_itself_to_its_own_height` |
+| `HEAD`, `cooling.rs` | `0.6` | The share of the circuit's coolant below its cylinder head, and the head of what stands over that in a full one, Pa (estimates: a header 0.3 m up). | none |
+| `CUT`, `cooling.rs` | `(1e-4, 0.4)` | The hole the blades cut in the core, m² (estimate: a few tubes), and how far below the top hose, m. | none |
+| `OIL`, `engine_room.rs` | `(870.0, 30e3, [450.0, 15.0])` | Its oil's density, kg/m³, its heat capacity with what it wets, J/K, and what cools it, W/K: its cooler in the water and its sump's skin (estimates, `docs/decisions.md` §609). | none |
+| `BELT`, `engine_room.rs` | `([0.09, 2.5, 0.12, 1.8, 700.0], [1_000.0, 1_200.0], 35.0)` | Its belt: the crank's pulley's radius, m, the least wrap, rad, its mass, kg/m, its length, m, and its tension, N; the power its water pump takes at its rating and its alternator's, W; and how much warmer than outside the air under its hood is, K (estimates). | none |
+| `EATS`, `engine_room.rs` | `50e-6` | The water that eats one injector away, m³ (estimate). | none |
+| `PIPE`, `exhaust_line.rs` | `[70.0, 1.2, 0.0015]` | The pipe's gas speed at its rating, m/s, its length and its wall, m (estimates of usual practice). | none |
+| `FILLS`, `fuel.rs` | `0.15e5` | The least pressure that fills the injection pump, Pa gauge (estimate). | more: `fuel::tests::a_dry_tank_leaves_air_that_has_to_be_bled` |
+| `LOCKED`, `fuel.rs` | `0.10` | The share of gas that stops the injection pump moving any fuel (estimate). | less: `fuel::tests::a_dry_tank_leaves_air_that_has_to_be_bled` |
+| `WAX`, `fuel.rs` | `(6.0, 0.02)` | How far below its plugging point the wax shuts the filter, K, and what it leaves open (estimates). | more: `fuel::tests::a_start_waits_for_the_rail_and_wax_shuts_the_filter` |
+| `BOWL`, `fuel.rs` | `0.3` | The share of its filter's housing that the bowl under it is (estimate). | more: `fuel::tests::water_fills_the_bowl_and_then_goes_through` |
+| `SETTING`, `fuel.rs` | `0.7` | The share of its lift pump's pressure that a petrol engine's injectors are sized at, by its regulator (estimate). | more: `fuel::tests::port_injectors_live_on_the_pump` |
+| `HOLDS`, `fuel_heater.rs` | `(110.0, 1_450.0)` | What the burner and the casting hold, J/K (**estimates**: | less: `fuel_heater::tests::short_runs_choke_it_and_a_long_one_cleans_it` |
+| `DEAD`, `fuel_heater.rs` | `0.3` | The share of its rated supply under which its electronics, its pump and its fan all stand still (estimate). | none |
+| `GIVES`, `hand_tools.rs` | `0.02` | How far a lever gives before what holds it lets go, rad, and the least torque its spring is reckoned from, N·m (estimates: a handle's bend and the pump's own oil). | none |
+| `DAMPS`, `hand_tools.rs` | `0.01` | A lever's damping over its stiffness, s (an estimate). | none |
+| `RAM_DAMPS`, `hand_tools.rs` | `2e-2` | The ram's damping over its stiffness, s (an estimate). | none |
+| `FEELS`, `load_limiter.rs` | `0.4` | How long its reading follows what the rams hold, s (estimate). | none |
+| `MOUTH`, `lube.rs` | `0.1` | The sump's fill below which its pick-up's mouth comes out of the oil (estimate). | none |
+| `AIR`, `mirror.rs` | `1.2` | Air's density, kg/m³, a blunt head's drag coefficient (a plate's, Hoerner, *Fluid-Dynamic Drag*, 1965), and how much of it swings (an estimate). | none |
+| `CLAMPS`, `mirror.rs` | `0.5` | The share of the arm's stiffness its clamps leave it, tight, and its damping, of critical (estimates). | more: `mirror::tests::it_blurs_at_one_speed`, `mirror::tests::its_arm_is_a_cantilever`; less: `mirror::tests::its_arm_is_a_cantilever` |
+| `LATCH`, `nozzle.rs` | `(0.12, 2.0)` | How long the port has to stay covered before the latch drops, s, and how many times faster it dries (estimates: a nozzle shuts off in a moment, and does not re-arm itself while the fuel runs back down). | none |
+| `BATHES`, `raw_water.rs` | `0.2` | The share of the water's heat capacity that cools the vanes as it goes by (estimate). | none |
+| `SHEDS`, `raw_water.rs` | `0.1` | How fast vanes too hot come off, 1/s: all of them in some ten seconds (estimate). | none |
+| `GRIT`, `service.rs` | `8.0` | The dust past the filter that opens a cylinder's rings by the gap of a new set, kg for each cubic metre it sweeps (estimate: a 4.5 L engine is worn out by some 150 g of road dust, its rings five times their gap). | none |
+| `SOOT`, `service.rs` | `0.02` | The share of the soot a cylinder makes that its blow-by carries to the oil, with new rings (estimate). | none |
+| `IN`, `tank_air.rs` | `3e3` | The vacuum at which its cap lets air in and the pressure at which it lets it out, Pa (estimates: of the order caps are marked with, 0.03 bar and 0.1 bar). | more: `fuel::tests::a_blocked_cap_starves_the_engine`; less: `fuel::tests::a_blocked_cap_starves_the_engine` |
+| `BREATHES`, `tank_air.rs` | `5.0` | How fast its valves bring it to where they shut, 1/s (estimate). | none |
+| `ROLLED`, `tank_air.rs` | `0.5` | How far over it may lean before the ball shuts its cap: the cosine of 60° (estimate). | none |
+| `RACK`, `ups.rs` | `Self { rating: 3_000.0, volts: Volts::new(230.0), inverter: 0.95, rectifier: 0.96, idle: …` | A 3 kVA supply for a rack of computers, eight 12 V batteries of 9 Ah in it (figures of the class; its losses are estimates). | more: `ups::tests::a_rack_rides_a_failure_on_its_battery`, `ups::tests::an_overload_stops_it`, `ups::tests::it_follows_its_mains`; less: `ups::tests::a_rack_rides_a_failure_on_its_battery`, `ups::tests::an_overload_stops_it` |
+| `HOLDS`, `water_jet.rs` | `1_600.0` | How far a jet goes, in its own diameters, while the air takes a natural-log's share of its speed. **Estimate**: it puts a 38 mm jet at 30 m/s down some 50 m off, as such monitors are listed. | none |
+| `COVERS`, `weigher.rs` | `0.8` | How much of the band a weighing has to cover to count: a real system weighs over the whole of it, and this leaves a little for the arms settling at either end (estimate). | more: `weigher::tests::a_machine_that_rocks_weighs_by_how_heavy_things_are`, `weigher::tests::a_steady_lift_weighs_the_load_in_the_bucket`, `weigher::tests::a_weighing_each_way_cancels_what_the_pins_take` |
+| `CHILL`, `wet_air.rs` | `10.0` | How much air cools as it expands through a valve, K, the most water a valve's body keeps, kg, and the ice that shuts it, kg: the passages of a relay valve hold some 2 cm³ (estimates). | none |
+| `FREEZES`, `wet_air.rs` | `1_800.0` | How long a valve's water takes to freeze, and its ice to melt, s (estimate: a kilogram of aluminium in moving air). | none |
+| `WARMER`, `wet_air.rs` | `15.0` | How much warmer than the air outside the compressor's air reaches the dryer, K (estimate of some metres of line). | none |
+| `SUMP`, `wet_air.rs` | `0.4` | The water that lies in a tank under its outlet, kg (estimate of a 20 L one lying down). | none |
 
 - `air_cooled.rs`: What the makers print, and `docs/decisions.md` takes as **estimates**: the numbers of [`AirCooledSpec::single`].
 - `air_tools.rs`: Estimates that give the 800 N·m such a wrench is sold by at 6.3 bar.
@@ -623,12 +646,12 @@ with one of them moved: what they show is as good as the estimate, and no better
 
 | Number | Value | What it is | Tests that fail with a quarter more of it, or a fifth less |
 |---|---|---|---|
-| `WEAKENS`, `cable.rs` | `4.0` | How steeply it weakens as its bends run out: a tenth gone at three fifths of them, where its broken wires would have it taken off (an estimate). | not moved yet |
-| `PROOFED`, `gear.rs` | `0.01` | How much wider a grade 8 hook's throat stays after its proof load of 2.5 times its limit, and as it breaks at 4 times (EN 1677-1 asks that it keep its shape at the one and bend well before the other; the shares are estimates). | not moved yet |
-| `LATCH`, `gear.rs` | `0.10` | How far a throat opens before its latch no longer reaches its tip (an estimate from its overlap). | not moved yet |
-| `OVER_D`, `grade.rs` | `3.5` | The static strength of a coupling's steel over its `D` value. An estimate: the 2-inch kingpin of a fifth wheel of class G50, `D` = 150 kN (UN Regulation 55, Annex 5), shears through its 50.8 mm neck, 2,027 mm² of steel at 700 MPa in tension and 0.6 of that in shear, at 851 kN, 5.7 `D`; bent by the plate's height above it, it goes at some two thirds of that. | not moved yet |
-| `SLACK`, `overrun.rs` | `0.02` | The head's travel to the shoes' touch, and from there to that push, m (typical of a 100 mm stroke; estimates). | not moved yet |
-| `CARRIED`, `overrun.rs` | `0.5` | How far a drum turns backward before its leading shoe has been carried off (an estimate). | not moved yet |
+| `WEAKENS`, `cable.rs` | `4.0` | How steeply it weakens as its bends run out: a tenth gone at three fifths of them, where its broken wires would have it taken off (an estimate). | more: `cable::tests::a_parted_rope_whips_back`; less: `cable::tests::a_parted_rope_whips_back` |
+| `PROOFED`, `gear.rs` | `0.01` | How much wider a grade 8 hook's throat stays after its proof load of 2.5 times its limit, and as it breaks at 4 times (EN 1677-1 asks that it keep its shape at the one and bend well before the other; the shares are estimates). | more: `gear::tests::gear_loses_by_how_it_is_used`; less: `gear::tests::gear_loses_by_how_it_is_used` |
+| `LATCH`, `gear.rs` | `0.10` | How far a throat opens before its latch no longer reaches its tip (an estimate from its overlap). | more: `gear::tests::gear_loses_by_how_it_is_used` |
+| `OVER_D`, `grade.rs` | `3.5` | The static strength of a coupling's steel over its `D` value. An estimate: the 2-inch kingpin of a fifth wheel of class G50, `D` = 150 kN (UN Regulation 55, Annex 5), shears through its 50.8 mm neck, 2,027 mm² of steel at 700 MPa in tension and 0.6 of that in shear, at 851 kN, 5.7 `D`; bent by the plate's height above it, it goes at some two thirds of that. | none |
+| `SLACK`, `overrun.rs` | `0.02` | The head's travel to the shoes' touch, and from there to that push, m (typical of a 100 mm stroke; estimates). | none |
+| `CARRIED`, `overrun.rs` | `0.5` | How far a drum turns backward before its leading shoe has been carried off (an estimate). | none |
 
 - `grade.rs`: What the rules test fixes the locks' strengths here; no rule gives the force at which the steel round the lock breaks, only the ±0.6 `D` it must bear two million times over (Annex 6), so [`OVER_D`] is an estimate.
 - `grade.rs`: A tow bar and an A-frame, bent (an estimate: 10 kN bends the pair some 2 mm).
@@ -649,13 +672,13 @@ with one of them moved: what they show is as good as the estimate, and no better
 
 | Number | Value | What it is | Tests that fail with a quarter more of it, or a fifth less |
 |---|---|---|---|
-| `ASIDE`, `boulders/broken.rs` | `0.1` | How far from its middle a stone splits at the most, as a share of its longest side: rock has its own seams (an estimate). | not moved yet |
-| `RUBS`, `leg.rs` | `700.0` | What a strut's oil or a spring's leaves rub with as the leg swings, N·m·s/rad (an estimate: a fifth of critical). | not moved yet |
-| `FIRM`, `leg.rs` | `[5.8e6, 5.0e3]` | What a bolt in its holes gives, N·m/rad, and its damping, N·m·s/rad (estimates: | not moved yet |
-| `BREAKS`, `shovel/blade.rs` | `0.05` | How far soil is pushed for its whole passive push, over how deep it is: Twice as far on, its cohesion is gone (an estimate). | not moved yet |
-| `NOSE`, `teeth.rs` | `Meters::new(0.04)` | The radius of the nose an adapter shows with its tooth gone, m (an estimate of a 20 t excavator's). | not moved yet |
-| `BUILDS`, `tine/board.rs` | `1.0` | How far a plough goes while soil builds up on its board by e, or comes off it, m (an estimate: about the board's own length). | not moved yet |
-| `RUBS_OFF`, `tine/board.rs` | `2.0e5` | The rubbing by quartz that takes rust off by e, J/m² (an estimate: half a kilometre of sand). | not moved yet |
+| `ASIDE`, `boulders/broken.rs` | `0.1` | How far from its middle a stone splits at the most, as a share of its longest side: rock has its own seams (an estimate). | none |
+| `RUBS`, `leg.rs` | `700.0` | What a strut's oil or a spring's leaves rub with as the leg swings, N·m·s/rad (an estimate: a fifth of critical). | less: `leg::tests::a_leg_goes_over_a_stone_at_its_release_and_sets_itself_again` |
+| `FIRM`, `leg.rs` | `[5.8e6, 5.0e3]` | What a bolt in its holes gives, N·m/rad, and its damping, N·m·s/rad (estimates: | none |
+| `BREAKS`, `shovel/blade.rs` | `0.05` | How far soil is pushed for its whole passive push, over how deep it is: Twice as far on, its cohesion is gone (an estimate). | none |
+| `NOSE`, `teeth.rs` | `Meters::new(0.04)` | The radius of the nose an adapter shows with its tooth gone, m (an estimate of a 20 t excavator's). | none |
+| `BUILDS`, `tine/board.rs` | `1.0` | How far a plough goes while soil builds up on its board by e, or comes off it, m (an estimate: about the board's own length). | more: `tine::tests::a_plough_that_does_not_scour_pushes_its_slice_along`, `tine::tests::a_rusty_board_scours_when_the_slice_has_rubbed_it_bright`; less: `tine::tests::a_plough_that_does_not_scour_pushes_its_slice_along` |
+| `RUBS_OFF`, `tine/board.rs` | `2.0e5` | The rubbing by quartz that takes rust off by e, J/m² (an estimate: half a kilometre of sand). | more: `tine::tests::a_rusty_board_scours_when_the_slice_has_rubbed_it_bright`; less: `tine::tests::a_rusty_board_scours_when_the_slice_has_rubbed_it_bright` |
 
 - `boulders/aboard.rs`: A stone no longer than a third of the bucket's lip goes in with the soil: excavators are chosen so that their bucket is some three times as wide as the largest stone to be dug (an estimate from practice), and past that one jams across it or is shoved ahead.
 - `footing.rs`: 3), the ground's slope read as its mean fall to the lowest of four places a footing's breadth away (estimate).
@@ -664,12 +687,12 @@ with one of them moved: what they show is as good as the estimate, and no better
 
 | Number | Value | What it is | Tests that fail with a quarter more of it, or a fifth less |
 |---|---|---|---|
-| `CONTROLLER`, `brake_rows/lead.rs` | `0.03` | The controller's own resistance, Ω, and the breakaway battery's, with what it holds, A·h (the catalogue's 5; its resistance an estimate). | not moved yet |
-| `COVERS`, `rail_rows/heads.rs` | `1.1e-3` | The grease that covers a stretch of gauge face as long as a cell of `Heads`, kg: a film of 20 µm, 30 mm high, 2 m long, at 900 kg/m³ (estimates). | not moved yet |
-| `UNDER`, `rail_rows/hotbox.rs` | `0.2` | How far under its middle a box ends, m (an estimate: a 130 mm journal's bearing of 0.24 m in its housing). | not moved yet |
-| `LEAD`, `rail_rows/points.rs` | `0.53e-3` | The bar's travel for each radian of its motor's turn, m, and the share of the motor's work its gears and screw pass on (an estimate). | not moved yet |
-| `TURNS`, `rail_rows/points.rs` | `0.004` | The motor's and its gears' moment of inertia at its shaft, kg m² (an estimate for some 700 W). | not moved yet |
-| `STEEL`, `suspension_rows/boxed.rs` | `(1.0e5, 1.0e4)` | What damps its horn and its coils' own steel, N·s/m, along and across: an estimate of a few hundredths of critical. | not moved yet |
+| `CONTROLLER`, `brake_rows/lead.rs` | `0.03` | The controller's own resistance, Ω, and the breakaway battery's, with what it holds, A·h (the catalogue's 5; its resistance an estimate). | none |
+| `COVERS`, `rail_rows/heads.rs` | `1.1e-3` | The grease that covers a stretch of gauge face as long as a cell of `Heads`, kg: a film of 20 µm, 30 mm high, 2 m long, at 900 kg/m³ (estimates). | none |
+| `UNDER`, `rail_rows/hotbox.rs` | `0.2` | How far under its middle a box ends, m (an estimate: a 130 mm journal's bearing of 0.24 m in its housing). | none |
+| `LEAD`, `rail_rows/points.rs` | `0.53e-3` | The bar's travel for each radian of its motor's turn, m, and the share of the motor's work its gears and screw pass on (an estimate). | more: `rail_rows::tests::points::a_point_machine_throws_its_switch_and_proves_it` |
+| `TURNS`, `rail_rows/points.rs` | `0.004` | The motor's and its gears' moment of inertia at its shaft, kg m² (an estimate for some 700 W). | none |
+| `STEEL`, `suspension_rows/boxed.rs` | `(1.0e5, 1.0e4)` | What damps its horn and its coils' own steel, N·s/m, along and across: an estimate of a few hundredths of critical. | none |
 | `CLEAR`, `suspension_rows/boxed.rs` | `0.15` | How far past its springs' solid height a frame comes down on a wheelset whose journal has broken off in the box, m: the box's housing, its bearing in it, no longer stands between them (an estimate from a 0.3 m box's size). | not moved yet |
 | `DAMPED`, `suspension_rows/rolled.rs` | `0.05` | The share of critical its own steel and its rubbers damp a bar or a rod by: an estimate. | not moved yet |
 | `DAMPED`, `suspension_rows/steering.rs` | `0.1` | The share of critical the torsion bar's row damps the column's turning on it by: its valve's or its motor's, an estimate. | not moved yet |
@@ -702,10 +725,10 @@ with one of them moved: what they show is as good as the estimate, and no better
 | `SWEEPS`, `screen.rs` | `KilogramsPerSquareMeter::new(1.0)` | What a blade can still sweep off, kg/m²: about a centimetre of fresh snow. The figure is an estimate, from what a blade's own spring force can push. | none |
 | `BEARS`, `window.rs` | `Amps::new(13.0)` | The motor's thermal cut-out: the current it bears for good, how slowly it warms and cools, s, and how far it cools before it closes again (estimates: some 8 s stalled and 20 s to close, as makers of lift motors with one give). | less: `window::tests::it_shuts_stalls_and_stays` |
 | `STRETCH`, `window.rs` | `5e4` | The cable's stretch with its brackets and guides, N/m (an estimate: | none |
-| `STIFFENS`, `window.rs` | `0.03` | How much more the channels drag for each kelvin under 20 °C, and their share of the dry drag where a film of water lies on the glass: estimates. | not moved yet |
-| `LIP`, `wiper.rs` | `5e-3` | How wide the rubber's lip lies on the glass, m, and the shear strength of ice on rubber, Pa: an estimate, a tenth of its strength on metal (L. | not moved yet |
-| `GIVES`, `wiper.rs` | `0.1` | How far the linkage gives before the blades must move, rad at the blade: an estimate, six degrees. | not moved yet |
-| `NEW`, `wiper.rs` | `0.003` | What a new blade leaves of the water, and a worn-out one, kg/m²: estimates. | not moved yet |
+| `STIFFENS`, `window.rs` | `0.03` | How much more the channels drag for each kelvin under 20 °C, and their share of the dry drag where a film of water lies on the glass: estimates. | none |
+| `LIP`, `wiper.rs` | `5e-3` | How wide the rubber's lip lies on the glass, m, and the shear strength of ice on rubber, Pa: an estimate, a tenth of its strength on metal (L. | none |
+| `GIVES`, `wiper.rs` | `0.1` | How far the linkage gives before the blades must move, rad at the blade: an estimate, six degrees. | none |
+| `NEW`, `wiper.rs` | `0.003` | What a new blade leaves of the water, and a worn-out one, kg/m²: estimates. | none |
 
 - `cab.rs`: The sun through its glass falls on them too ([`Cab::sunned`]). [`CabSpec::PICKUP`]'s sizes are an ordinary double cab's and its inside films ISO 6946:2017's still-air ones: estimates.
 - `fabric.rs`: The same after `years` in the sun: a sixth of its strength goes each year at first (an estimate).

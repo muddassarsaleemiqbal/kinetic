@@ -16,7 +16,7 @@ use kn_math::DVec3;
 
 use super::cross;
 use super::refound::SAME_DIRECTION;
-use super::side::{corners, faces};
+use super::side::{corners, faces, rounded};
 
 /// How far two shapes may stand apart, or into each other, along the face that parts them and still be just touching, and how near two corners
 /// are one, both by their size.
@@ -31,13 +31,14 @@ fn size(a: &Shape, b: &Shape) -> f64 {
 
 /// The face's normal (a's axes, from a to b) that parts `a` and `b`, `relative` to it, where they just touch along it and `n`, the one taken
 /// for them, is not it: along `n` they overlap by more. `None` where `n` parts them as well, where no face does (two edges crossed), and
-/// for shapes with a round side.
+/// for shapes that are round but for a box's rounded edges.
 pub(super) fn parting((a, b): (&Shape, &Shape), relative: Pose, n: DVec3) -> Option<DVec3> {
     let of_a = corners(a)?;
     let of_b = corners(b)?.map(|c| relative.transform_point(c));
+    let round = rounded(a) + rounded(b);
     let apart = |n: DVec3| {
         let far = of_a.iter().fold(f64::NEG_INFINITY, |far, c| kn_math::det::max(far, c.dot(n)));
-        of_b.iter().fold(f64::INFINITY, |near, c| kn_math::det::min(near, c.dot(n))) - far
+        of_b.iter().fold(f64::INFINITY, |near, c| kn_math::det::min(near, c.dot(n))) - far - round
     };
     let slack = TOUCHES * size(a, b);
     let taken = apart(n);
@@ -131,7 +132,7 @@ fn cut(patch: &[Cut], inside: impl Fn(&Cut) -> f64, width: f64, edge: u32) -> Ve
     kept
 }
 
-/// The flat face of a box or a wedge whose outward normal is within 1° of `n` (its own axes): a number for it, the face, and its corners in turn.
+/// The flat face of a box, rounded or not, or a wedge whose outward normal is within 1° of `n` (its own axes): a number for it, the face, and its corners in turn.
 fn facing(shape: &Shape, n: DVec3) -> Option<(u32, (DVec3, f64), [DVec3; 4])> {
     let all = corners(shape)?;
     let (k, face) = (1_u32..).zip(faces(shape)?).find(|(_, (out, _))| out.dot(n) >= SAME_DIRECTION)?;
@@ -143,7 +144,9 @@ fn facing(shape: &Shape, n: DVec3) -> Option<(u32, (DVec3, f64), [DVec3; 4])> {
         5 => [1, 3, 7, 5],
         _ => [0, 2, 6, 4],
     };
-    Some((k << 8, face, turn.map(|i| all.get(i).copied().unwrap_or_default())))
+    // A rounded box's flat ends where its rounding begins, over the corners of the box within.
+    let out = face.0 * rounded(shape);
+    Some((k << 8, face, turn.map(|i| all.get(i).copied().unwrap_or_default() + out)))
 }
 
 /// The `i`th corner of a ring of four, round again past the last.

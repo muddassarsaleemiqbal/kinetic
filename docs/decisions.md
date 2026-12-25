@@ -33775,8 +33775,9 @@ What a number moves is measured, not argued: each is made a quarter more, then a
 
 **Rejected.** *A guard test that fails while the list is behind:* every new estimate would then conflict with every other. *A list by hand:* that is what the three were.
 
-**Result.** 677 constants and 196 numbers inside functions, in 55 crates: 292 of the constants are how a person moves (`kn-couple-person`), each a choice of the controller and not of the world, and were not moved, since that crate's tests take ten
-minutes a time. Of the other 385, 303 are moved so far and four are counts, which cannot be a quarter more; 160 tests hinge on one or more of those. 78 wait their turn, the couplings of machines, traction, terrain and rigging, whose tests take minutes each, and the page is written again as they are done.
+**Result.** 678 constants and 196 numbers inside functions, in 55 crates: 292 of the constants are how a person moves (`kn-couple-person`), each a choice of the controller and not of the world, and were not moved, since that crate's tests take ten
+minutes a time. Of the other 386, 368 are moved and four are counts, which cannot be a quarter more; 183 tests hinge on one or more of those. 14 wait their turn, most of them of the traction
+couplings, whose tests take minutes each or which are new since.
 
 ## 1448. The fuzzer runs its worlds as long as asked (`kn-stress` `fuzz.rs`, `examples/fuzz.rs`; `just fuzz-long`; `docs/roadmap/phase-1-gate.md` S2) (2026-12-25)
 
@@ -36039,6 +36040,44 @@ the blow. It starts charged now (`Cylinder::charged`) and folds at the 0.997 m t
 
 **Rejected.** *A share by the port's own node,* `c / c₀`: a cylinder and its hose pass oil between them faster than a step, and that would count as loss. *One rule for every solver:* the start's pressure alone, right for the machine solver, threw the same block about in the world, from 0.1 to 14 m/s in five seconds, and the mean of the two, right in the world, leaves half the damping on the machine solver and some of it on the world's coupled rams. *Going by the joint's mass,* the end's push where
 `h² k / m` is large: a crane's ram stands on a 30 kg rod whose mass says nothing of the ten tonnes that hang on it through a loop. *A second-order rule for what the volumes hold,* as §1447 had it: they hold exactly what came in, whatever the rule; it was the push that was late.
+
+## 1517. Boxes with rounded edges meet by every corner they share too (`kn-contact` `narrow/side.rs`, `narrow/laid.rs`; §1514) (2026-12-25)
+
+**Context.** §1514 finds the corners that two flat faces share where parry's clipping loses one. It knew boxes and wedges; a box with rounded edges (`Shape::RoundBox`) told of no face of its own, although its contact is flat there. Two equal ones, one square on
+the other and turned 2,000 ways, met by three corners or two 191 to 203 times, one in ten, with the middle of what held the upper one off its own middle. On flat ground none did.
+
+**Decision.** A rounded box has a box's six faces, and its corners are those of the box within, its radius out along the face: where the flat ends and the rounding begins. All 6,000 now meet by four, with their middle where it belongs
+(`equal_crates_square_on_one_another_meet_by_all_four_corners`).
+
+**Consequence.** New hashes where rounded boxes lie on one another: the weather lab's bridge, and whoever rounds a sole or a crate.
+
+## 1518. What §1516's rule for shut oil costs, and that neither way tried to cheapen it pays (`kn-net-core` `network/shares.rs`) (2026-12-25)
+
+**Context.** The rule was put on main without its price. On scene E-hydraulics (648 nodes, in four parts of 160) it takes 0.10 ms of a step of 1.5, on the cloud machine: 7 % of the scene, a sixth of its
+networks. At scale 8 it is 5 %.
+
+**Where it goes.** A tenth in reading the elements that store at the step's two ends, the rest in the solves: for each node a port moves, what a push there does to every node that stores.
+
+**Decision.** Left as it is. It buys a swing its right length at any step, and the two ways tried buy no time:
+- *Solving only along each node's own path through the factors* (`Lu::inverse_at`'s way): the forward half falls, but every node that stores must be read, so the backward half stays whole, and finding and sorting the paths costs what it
+  saves (67.8 million instructions in 60 steps against 67.2).
+- *Its few parts side by side* and not in turn: 6.7 to 7.4 % of the step in turn, 7.0 to 7.5 side by side, four runs of each. The scene's movement runs beside its networks already and has the other threads.
+
+**Rejected unbuilt.** Keeping a node's share from one step to the next while little changes: the share would depend on when it was last found, and so would the energy a load gets back.
+
+## 1519. A face keeps every corner it has, and not four (`kn-contact`; `docs/research/open-engines-2026-12.md` idea 32; §51, §1514) (2026-12-25)
+
+**Context.** Box3D and Jolt settle a face on four points at most, Kinetic on up to eight. Fewer points are fewer rows.
+
+**Measured.** Pairs of touching boxes by their points:
+
+| Scene | Pairs | 3 | 4 | 5 | 6 | 7 or 8 | Points past four |
+|---|---|---|---|---|---|---|---|
+| H-pile, 10,000 boxes standing | 10,000 | 0 | 10,000 | 0 | 0 | 0 | 0 |
+| G-collapse, 4 s in | 3,505 | 541 | 2,307 | 388 | 248 | 21 | 951 of 14,430: 6.6 % |
+
+**Decision.** Left as it is. In a pile there is nothing to win. In a collapse it is at most 6.6 % of the contact rows of a scene whose time goes in its joints, and which four carry is not known before the solve: two faces turned on one another by 45° share eight
+corners, and the patch without half of them is three tenths smaller, so a block near its edge would fall that should stand. An arch stands or falls by where its outermost points are (§1514).
 
 ## 1520. A far propeller's single-speed table is allowed 4 % at an off-design shaft speed (`kn-couple-lod`) (2026-12-25, a test's allowance, gate row W3)
 

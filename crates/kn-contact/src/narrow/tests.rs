@@ -547,14 +547,15 @@ fn faces_laid_together_at_no_distance_meet_along_themselves() {
     }
 }
 
-/// Two equal crates or two equal wedges, one square on the other, a third of a millimetre into each other, laid just so or a
+/// Two equal crates, two with rounded edges or two equal wedges, one square on the other, a third of a millimetre into each other, laid just so or a
 /// millimetre apart, touch by all four corners however they are turned: their outlines lie on one another, and by the last bit of a rounding
 /// one pair in ten was found by three corners or two, or by one of them twice.
 #[test]
 fn equal_crates_square_on_one_another_meet_by_all_four_corners() {
     let crate_ = Shape::cuboid(DVec3::new(0.2, 0.1, 0.06));
     let wedge = Shape::Wedge { half_extents: DVec3::new(0.1, 0.05, 0.03), taper: Meters::new(0.02) };
-    for shape in [crate_, wedge] {
+    let rounded = Shape::RoundBox { half_extents: DVec3::new(0.1, 0.05, 0.03), radius: Meters::new(0.005) };
+    for shape in [crate_, wedge, rounded] {
         for gap in [0.0, -3e-4, 1e-3] {
             for k in 0..500_u32 {
                 let f = f64::from(k);

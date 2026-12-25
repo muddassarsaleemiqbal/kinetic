@@ -80,7 +80,7 @@ Ranked by what the scene gains, how sure that is, and how little it risks. "Us" 
 | 29 | **Even out a tyre's 33 samples.** The pressure under a rolling wheel is steep at one end; with z = z₀(1 − s²) and Gauss's points, a few samples do what 33 do | `kn-tyre` `soft/contact.rs` | 36 to 3.7 µs with idea 1 (counted). Smaller error than now | S20. Session 6 |
 | 30 | **Take a cable's heating out of the electrical solve.** Heat moves in seconds and current at once; the last step's temperature is good enough inside one step (GridLAB-D keeps them apart) | `kn-net-dc` `cable.rs` | 1.2–1.3 times on C (guess) | S10. Session 9 |
 | 31 | **Drop waves much shorter than the hull** when loading it (Crest, "minimum spatial length"). A ripple under a ship pushes both ways | `kn-water-surface` `ocean/frame.rs` | Two of three bands for a ship (guess). Slightly less slam on small parts | AW1. Session 9 |
-| 32 | **Settle on fewer points.** Box3D and Jolt keep 4 points a face, we keep up to 8 (`MAX_POINTS`). §51 left this untried | `kn-contact` | Fewer rows in piles and walls. A polygon's corners past four are lost: less support at the edge | S1, S2. Session 5 |
+| 32 | **Settle on fewer points.** Box3D and Jolt keep 4 points a face, we keep up to 8 (`MAX_POINTS`). §51 left this untried | `kn-contact` | **Counted 2026-12-25 and turned down (§1519).** A pile of 10,000 boxes has no pair past four points; in the collapse, 4 s in, 6.6 % of the points are past four. Dropping them loses a face's support at its edge, and with it the arch of row R3 | S1, S2. Session 5 |
 | 33 | **Solve ground contacts last in a sweep,** as Box3D does, since the ground cannot give | `kn-constraint` colouring | Unknown; a day's trial. Better footing in tall stacks at the same sweeps | S1, S2. Collapse. **Measured 2026-12-25, and it splits the two scenes**: a contact on something still given the highest free colour instead of the lowest takes H-pile from 1.472 to 1.264 ms a step and its worst step from 39.6 to 30.0, and takes G-collapse from 419.7 to 579.2 ms a frame. Not an overflow spill (G uses 26 to 37 of 48 colours, none overflowing). A tidy stack wants the immovable ground solved last; rubble wants the support it is looking for early. Left with H-pile's owner |
 | 34 | **Fold a pressing wheel into its axle's own 6×6** when it neither slips nor lifts (Drake, Pinocchio) | `kn-couple-traction` `rail_rows` | Unknown | S14. Main build |
 | 35 | **Shallow water steps by place:** deep fast cells in small steps, thin slow ones in large (GeoClaw) | `kn-water-surface` | Large only where depths differ much; the bookkeeping at the seams is hard | G1, W. Session 8, later |
@@ -197,8 +197,8 @@ Read: the parts that touch ours, in source. Opened: its documents, papers or a f
 
 ## Where the ideas stand, 2026-12-25 (gate row F5's first half)
 
-Row F5 asks that every idea here have its outcome beside it. Counted today, 18 of the 38 do, in the convention this
-file already uses: the outcome appended in bold to the idea's own row. **Twenty do not**, and they are listed here
+Row F5 asks that every idea here have its outcome beside it. Counted today, 19 of the 38 do, in the convention this
+file already uses: the outcome appended in bold to the idea's own row. **Nineteen do not**, and they are listed here
 by whose scenes they belong to, so that each owner can see what is left rather than read the whole table. Filling
 one in is a line in its row, not a document: what was tried, what it measured, and whether it is on main, turned
 down or still open.
@@ -208,11 +208,10 @@ down or still open.
 | Session 6 | 1 (a tyre's sinkage alone), 2 (step side by side what only reads), 3 (stop asking every shaft), 4 (the wheel-rail ellipse once), 12 (a pressure ratio once), 13 (a cell's impedance once), 29 (with idea 1, on S20) |
 | Session 9 | 19 (carry a straight element's stamp), 30 (on S10), 31 (two of three bands for a ship) |
 | Session 8 | 14 (keep the list of wet cells), 35 (depths that differ much, later) |
-| Session 5 | 32 (fewer rows in piles and walls) |
 | Main build | 34 (on S14) |
 | Person session | 25 (a person's rig rows) |
 | Each owner | 20 (load craft and vehicles side by side) |
 | Nobody, by design | 22 (all, after the rest: the last step of the speed phase), 36, 37, 38 (the larger bets and what we have decided against) |
 
-The eighteen that do have their outcome: 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 18, 21, 23, 24, 26, 27, 28, 33. Of those,
-seven are on main, five were turned down with a measurement beside them, and the rest are recorded as done.
+The nineteen that do have their outcome: 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 18, 21, 23, 24, 26, 27, 28, 32, 33. Of those,
+seven are on main, six were turned down with a measurement beside them, and the rest are recorded as done.

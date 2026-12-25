@@ -90,11 +90,11 @@ pub(super) fn box_face(shape: &Shape, points: impl Iterator<Item = DVec3>) -> Op
     }
 }
 
-/// The six flat faces of a box or a wedge, in its own axes: each one's outward normal and how far along it the face
+/// The six flat faces of a box, rounded or not, or a wedge, in its own axes: each one's outward normal and how far along it the face
 /// stands.
 pub(super) fn faces(shape: &Shape) -> Option<[(DVec3, f64); 6]> {
     match *shape {
-        Shape::Box { half_extents: h } => Some([
+        Shape::Box { half_extents: h } | Shape::RoundBox { half_extents: h, .. } => Some([
             (DVec3::X, h.x),
             (-DVec3::X, h.x),
             (DVec3::Y, h.y),
@@ -121,9 +121,11 @@ pub(super) fn faces(shape: &Shape) -> Option<[(DVec3, f64); 6]> {
     }
 }
 
-/// The eight corners of a box or a wedge, in its own axes.
+/// The eight corners of a box or a wedge, in its own axes; of a rounded box, those of the box within it that its radius goes round
+/// ([`rounded`]).
 pub(super) fn corners(shape: &Shape) -> Option<[DVec3; 8]> {
     let (h, taper, rise) = match *shape {
+        Shape::RoundBox { .. } => (shape.core(), 0.0, 0.0),
         Shape::Box { half_extents } => (half_extents, 0.0, 0.0),
         Shape::Wedge { half_extents, taper } => (half_extents, taper.value(), shape.centroid_rise()),
         _ => return None,
@@ -139,6 +141,11 @@ pub(super) fn corners(shape: &Shape) -> Option<[DVec3; 8]> {
         DVec3::new(narrow, high, -h.z),
         DVec3::new(narrow, high, h.z),
     ])
+}
+
+/// How far a shape's surface stands out from the box that [`corners`] gives, m.
+pub(super) fn rounded(shape: &Shape) -> f64 {
+    if let Shape::RoundBox { radius, .. } = *shape { radius.value() } else { 0.0 }
 }
 
 /// The outward normal of `shape`'s flat face nearest the outward direction `n` (its own axes), if it has one there: a
