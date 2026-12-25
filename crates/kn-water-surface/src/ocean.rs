@@ -20,7 +20,7 @@ mod shoal;
 mod shore;
 
 pub use band::{Band, Frame, Wave};
-pub use frame::{OceanFrame, Surface};
+pub use frame::{OceanFrame, Reader, Surface};
 pub use shoal::Mean;
 pub use shore::{Bed, Fan};
 

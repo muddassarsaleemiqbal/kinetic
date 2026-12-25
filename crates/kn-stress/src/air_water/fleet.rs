@@ -125,7 +125,8 @@ impl Crew for Fleet {
         let (frame, k) = (sea.frame(), sea.wavenumber());
         side_by_side(world, self.boats.par_iter_mut(), |world, boat| {
             let felt = boat.felt;
-            let surface = |p: DVec3| Meters::new(frame.level(p.x, p.z) + felt.at(p));
+            let read = frame.reader();
+            let surface = |p: DVec3| Meters::new(read.level(p.x, p.z) + felt.at(p));
             let mut swell = Swell::under(&boat.hull, world.world(), k, |p| {
                 let here = frame.surface(p.x, p.z);
                 (here.lift, here.velocity)

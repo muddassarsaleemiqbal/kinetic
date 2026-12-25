@@ -26,7 +26,7 @@ pub mod water;
 
 pub use aquifer::{Aquifer, Layer, Over};
 pub use dispersion::{frequency, group_speed, wavenumber};
-pub use ocean::{Band, Bed, Fan, Frame, Mean, Ocean, OceanFrame, Surface, Wave};
+pub use ocean::{Band, Bed, Fan, Frame, Mean, Ocean, OceanFrame, Reader, Surface, Wave};
 pub use riprap::Apron;
 pub use scour::{Hole, Nose, Pier, Raft, Stream};
 pub use spectrum::{SeaState, pierson_moskowitz, pierson_moskowitz_peak, spreading};

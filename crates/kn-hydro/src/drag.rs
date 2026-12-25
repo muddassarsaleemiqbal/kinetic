@@ -14,6 +14,9 @@
 //! cubic on what is left, whose integral is worked out by hand. Friction is read at three points, each two thirds of the way
 //! to a corner, which is right for a speed that is the same all over a face, and pulls back whatever the speed is.
 //!
+//! A shell does not change in its own axes, so what a face that is under water whole makes of each corner's speed is worked out once
+//! ([`Face`]), and the speeds once a corner of the shell and not once a face. Only the faces the surface cuts are integrated afresh.
+//!
 //! A hull under way has its resistance along the keel from §4.2's regression instead. Counted [`ACROSS`] nothing here
 //! acts along the body's x axis: what is left is the cross-flow drag of its drift, its yaw and its roll.
 
@@ -57,21 +60,6 @@ impl Drag {
         self.angular += outer(turn, turn) * c;
     }
 
-    /// [`Drag::add`] along `n` for each point of `spread`: the arm's turn `p × n` is linear in `p`.
-    fn spread(&mut self, spread: &Spread, n: DVec3) {
-        let [square, mixed] = spread.second;
-        let second = DMat3::from_cols(
-            DVec3::new(square.x, mixed.z, mixed.y),
-            DVec3::new(mixed.z, square.y, mixed.x),
-            DVec3::new(mixed.y, mixed.x, square.z),
-        );
-        // `p × n` is `turn · p`.
-        let turn = DMat3::from_cols(DVec3::X.cross(n), DVec3::Y.cross(n), DVec3::Z.cross(n));
-        self.linear += outer(n, n) * spread.sum;
-        self.coupling += outer(n, spread.first.cross(n));
-        self.angular += turn * second * turn.transpose();
-    }
-
     /// The force and the moment that would hold the body at `(v, ω)` against it.
     #[must_use]
     pub fn hold(&self, velocity: DVec3, spin: DVec3) -> (DVec3, DVec3) {
@@ -106,39 +94,128 @@ pub fn drag_at(
     (velocity, spin): (DVec3, DVec3),
     (water, free): (&Water, DVec3),
 ) -> Drag {
-    let mut sum = Drag::NONE;
-    let speed = det::sqrt(velocity.length_squared() + (spin.length() * reach(shell)).powi(2));
+    let reach = shell.reach();
+    let speed = det::sqrt(velocity.length_squared() + (spin.length() * reach).powi(2));
     if speed <= 0.0 {
-        return sum;
+        return Drag::NONE;
     }
     let half = 0.5 * water.density.value();
-    let reynolds = water.density.value() * speed * 2.0 * reach(shell) / water.viscosity.value();
+    let reynolds = water.density.value() * speed * 2.0 * reach / water.viscosity.value();
     let rub = half * friction_line(reynolds);
-    let mut rubbed = Spread::default();
-    for (triangle, depth) in shell.triangles().zip(placed.depths(shell)) {
-        for (v, _) in clip(triangle, depth).into_iter().flatten() {
+    let (mut held, mut rubbed) = (Held::NONE, Spread::default());
+    // It rubs along the face's own plane, less the keel's way, `F (1 − n nᵀ) F`: along the body's own axes, `F²`, for all faces
+    // together, less what that counts across this one.
+    let mut add = |across: DVec3, pressed: &Spread, rubs: &Spread| {
+        held.spread(&pressed.with(half * 0.5 * PLATE, rubs, -rub), across);
+        rubbed = rubbed.with(1.0, rubs, rub);
+    };
+    let past: Vec<DVec3> = shell.vertices().iter().map(|&p| velocity + spin.cross(p)).collect();
+    let of = |i: usize| Some((*shell.vertices().get(i)?, *past.get(i)?));
+    for ((&[a, b, c], depth), face) in shell.corners().iter().zip(placed.depths(shell)).zip(shell.faces()) {
+        if depth.iter().all(|&d| d <= 0.0) {
+            continue;
+        }
+        let (Some((a, ua)), Some((b, ub)), Some((c, uc))) = (of(a), of(b), of(c)) else { continue };
+        if depth.iter().all(|&d| d > 0.0) {
+            let across = face.normal * free;
+            let pressed = face.size([a, b, c], [ua, ub, uc].map(|u| across.dot(u)));
+            add(across, &pressed, &rubs(face.normal, face.area, [a, b, c], [ua, ub, uc]));
+            continue;
+        }
+        for (v, _) in clip([a, b, c], depth).into_iter().flatten() {
             let Some((n, area)) = facing(v) else { continue };
-            let across = n * free;
-            let mut rubs = Spread::default();
-            let [a, b, c] = v;
-            let third = area / 3.0;
-            for p in [a, b, c] {
-                let p = (a + b + c) / 6.0 + p * 0.5;
-                let past = velocity + spin.cross(p);
-                let through = n.dot(past);
-                rubs.add(det::sqrt(det::max(past.length_squared() - through * through, 0.0)) * third, p);
-            }
-            let pressed = Spread::size(v, [a, b, c].map(|p| across.dot(velocity + spin.cross(p))), area);
-            // It rubs along the face's own plane, less the keel's way, `F (1 − n nᵀ) F`: along the body's own axes, `F²`, for
-            // all faces together, less what that counts across this one.
-            sum.spread(&pressed.with(half * 0.5 * PLATE, &rubs, -rub), across);
-            rubbed = rubbed.with(1.0, &rubs, rub);
+            let (across, past) = (n * free, v.map(|p| velocity + spin.cross(p)));
+            add(across, &Spread::size(v, past.map(|u| across.dot(u)), area), &rubs(n, area, v, past));
         }
     }
     for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
-        sum.spread(&rubbed, axis * free);
+        held.spread(&rubbed, axis * free);
     }
-    sum
+    held.drag()
+}
+
+/// The speed along the face `v`, which faces `n`, of what runs past its corners at `past`, over its `area`: read at three points, each
+/// two thirds of the way to a corner.
+fn rubs(n: DVec3, area: f64, v: [DVec3; 3], past: [DVec3; 3]) -> Spread {
+    let sixth = |[a, b, c]: [DVec3; 3]| (a + b + c) / 6.0;
+    let (middle, mean, third) = (sixth(v), sixth(past), area / 3.0);
+    let mut rubs = Spread::default();
+    for (p, u) in v.into_iter().zip(past) {
+        let u = mean + u * 0.5;
+        let through = n.dot(u);
+        rubs.add(det::sqrt(det::max(u.length_squared() - through * through, 0.0)) * third, middle + p * 0.5);
+    }
+    rubs
+}
+
+/// [`Drag`] as it is summed: each of its two symmetric blocks as its diagonal and what is across from `x`, `y` and `z`.
+struct Held {
+    linear: [DVec3; 2],
+    coupling: DMat3,
+    angular: [DVec3; 2],
+}
+
+impl Held {
+    const NONE: Self = Self { linear: [DVec3::ZERO; 2], coupling: DMat3::ZERO, angular: [DVec3::ZERO; 2] };
+
+    /// [`Drag::add`] along `n` for each point of `spread`: the arm's turn `t = p × n` is linear in `p`, so `Σ c t tᵀ` follows from
+    /// `Σ c p pᵀ`.
+    fn spread(&mut self, spread: &Spread, n: DVec3) {
+        // `Σ c x t`, `Σ c y t` and `Σ c z t`.
+        let [square, mixed] = spread.second;
+        let x = DVec3::new(square.x, mixed.z, mixed.y).cross(n);
+        let y = DVec3::new(mixed.z, square.y, mixed.x).cross(n);
+        let z = DVec3::new(mixed.y, mixed.x, square.z).cross(n);
+        self.angular[0] += DVec3::new(y.x * n.z - z.x * n.y, z.y * n.x - x.y * n.z, x.z * n.y - y.z * n.x);
+        self.angular[1] += DVec3::new(z.z * n.x - x.z * n.z, y.z * n.z - z.z * n.y, y.y * n.z - z.y * n.y);
+        self.coupling += outer(n, spread.first.cross(n));
+        let along = n * spread.sum;
+        self.linear[0] += along * n;
+        self.linear[1] += DVec3::new(along.y * n.z, along.z * n.x, along.x * n.y);
+    }
+
+    fn drag(&self) -> Drag {
+        let whole = |[own, mixed]: [DVec3; 2]| {
+            DMat3::from_cols(
+                DVec3::new(own.x, mixed.z, mixed.y),
+                DVec3::new(mixed.z, own.y, mixed.x),
+                DVec3::new(mixed.y, mixed.x, own.z),
+            )
+        };
+        Drag { linear: whole(self.linear), coupling: self.coupling, angular: whole(self.angular) }
+    }
+}
+
+/// A triangle of a shell, in the shell's own axes: which way it faces, its area, and what a speed of one at each corner, falling
+/// straight to nothing at the other two, spreads over it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Face {
+    normal: DVec3,
+    area: f64,
+    corners: [Spread; 3],
+}
+
+impl Face {
+    /// `v`'s; one with no area takes no drag.
+    pub(crate) fn new(v: [DVec3; 3]) -> Self {
+        let (normal, area) = facing(v).unwrap_or((DVec3::ZERO, 0.0));
+        let corners = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|u| Spread::linear(v, u, area));
+        Self { normal, area, corners }
+    }
+
+    /// [`Spread::size`] over the whole of it, its corners at `v`.
+    fn size(&self, v: [DVec3; 3], u: [f64; 3]) -> Spread {
+        let [a, b, c] = u;
+        let way = if a >= 0.0 && b >= 0.0 && c >= 0.0 {
+            1.0
+        } else if a <= 0.0 && b <= 0.0 && c <= 0.0 {
+            -1.0
+        } else {
+            return Spread::size(v, u, self.area);
+        };
+        let [at_a, at_b, at_c] = &self.corners;
+        at_a.with(a * way, at_b, b * way).with(1.0, at_c, c * way)
+    }
 }
 
 /// Which way `v` faces, and its area; none for one with no area.
@@ -215,11 +292,6 @@ impl Spread {
             facing(part).map_or(sum, |(_, area)| sum.with(1.0, &Self::linear(part, u, area), 2.0))
         })
     }
-}
-
-/// The furthest the shell reaches from its origin, m.
-fn reach(shell: &HydroMesh) -> f64 {
-    det::sqrt(shell.vertices().iter().map(|v| v.length_squared()).fold(0.0, det::max))
 }
 
 #[cfg(test)]

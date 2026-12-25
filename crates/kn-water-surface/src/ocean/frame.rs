@@ -2,8 +2,11 @@
 //! horizontal (Gerstner) displacement undone by Newton's method so the height is that of the water that has
 //! moved over the point, not of the water that started there (Tessendorf 2001 §4.4).
 
+use core::cell::Cell as Kept;
+
 use kn_math::{DVec3, det};
 use kn_units::Meters;
+use wide::f64x2;
 
 use super::band::Cell;
 use super::shoal::{Shoaled, shoaled};
@@ -12,9 +15,11 @@ use super::{Frame, Mean};
 
 /// Half the span of the central differences that give the surface's slope, m: half the chop band's cell.
 const SLOPE_STEP: f64 = 0.25;
-/// How many of Newton's passes undo the horizontal displacement. In a Force 8 sea they leave 0.03 mm or less at 99 places in
-/// a hundred, where four of the fixed point's left up to 10 mm.
+/// How many of Newton's passes undo the horizontal displacement at most. In a Force 8 sea they leave 0.1 mm or less at 99 places in
+/// a hundred, and 0.01 mm where each place is looked for from the last ([`Reader`]); four of the fixed point's left up to 10 mm.
 const PASSES: usize = 3;
+/// A step this short, m, is the last: Newton's error goes by the square of it. A choice, held by a test to what [`PASSES`] leave.
+const CLOSE: f64 = 0.03;
 /// How little of its width a patch of water may be left with for Newton's step to be taken: a choice.
 const FOLDING: f64 = 0.2;
 
@@ -82,43 +87,25 @@ impl OceanFrame {
         shoaled(&self.means, self.breaking, bed)
     }
 
-    /// Each band where the water over `(x, z)` started from. The last pass's step is taken within the cells it read, for the
-    /// fields run straight there.
-    fn origin(&self, sea: &Shoaled, (x, z): (f64, f64)) -> [Near<'_>; 2] {
-        let grids = self.bands.each_ref().map(Grid::new);
-        let mut origin = (x, z);
-        let mut near = grids.each_ref().map(|grid| grid.near(origin));
-        for pass in 1..=PASSES {
-            // How far the water from there has come past the point, and how that grows with the place it is from.
-            let (mut off, mut by) = ([origin.0 - x, origin.1 - z], [[1.0, 0.0], [0.0, 1.0]]);
-            for (near, local) in near.iter().zip(&sea.bands) {
-                let [(x, [xx, xz]), (z, [zx, zz])] = near.shift();
-                off = [off[0] + x * local.tilt, off[1] + z * local.tilt];
-                let [[a, b], [c, d]] = by;
-                by = [[a + xx * local.tilt, b + xz * local.tilt], [c + zx * local.tilt, d + zz * local.tilt]];
-            }
-            let ([ox, oz], [[a, b], [c, d]]) = (off, by);
-            // Where the water folds over itself the place is not single: the plain step then.
-            let left = a * d - b * c;
-            let step = if left > FOLDING { ((b * oz - d * ox) / left, (c * ox - a * oz) / left) } else { (-ox, -oz) };
-            origin = (origin.0 + step.0, origin.1 + step.1);
-            near.iter_mut().zip(&grids).for_each(|(near, grid)| {
-                if pass == PASSES || near.within(step) {
-                    near.go(step);
-                } else {
-                    *near = grid.near(origin);
-                }
-            });
-        }
-        near
+    fn grids(&self) -> [Grid<'_>; 2] {
+        self.bands.each_ref().map(Grid::new)
+    }
+
+    /// Reads this sea's height at many places near one another, in the depth it was made for.
+    #[must_use]
+    pub fn reader(&self) -> Reader<'_> {
+        Reader { grids: self.grids(), come: Kept::new((0.0, 0.0)) }
+    }
+
+    /// Each band where the water over `(x, z)` started from.
+    fn origin(&self, sea: &Shoaled, at: (f64, f64)) -> [Near<'_>; 2] {
+        origin(&self.grids(), sea, at, (0.0, 0.0)).0
     }
 
     /// The surface's height over world point `(x, z)` in the depth the sea was made for: [`OceanFrame::surface`]'s, and nothing else.
     #[must_use]
     pub fn level(&self, x: f64, z: f64) -> f64 {
-        let sea = &Shoaled::OPEN;
-        let bands = self.origin(sea, (x, z)).into_iter().zip(&sea.bands);
-        bands.map(|(near, local)| near.blend(|c| c.height) * local.height).fold(0.0, |s, h| s + h) + sea.setup
+        self.reader().level(x, z)
     }
 
     fn surface_in(&self, sea: &Shoaled, at: (f64, f64)) -> Surface {
@@ -164,6 +151,67 @@ impl OceanFrame {
         let [sx, sz] = slope;
         DVec3::new(-sx, 1.0, -sz).normalize_or(DVec3::Y)
     }
+}
+
+/// The sea's height at one place after another. The water over a place has come from about as far as that over the place read before,
+/// so each is looked for from there, which takes a pass less than from the place itself.
+pub struct Reader<'a> {
+    grids: [Grid<'a>; 2],
+    /// How far the water over the last place had come.
+    come: Kept<(f64, f64)>,
+}
+
+impl Reader<'_> {
+    /// The surface's height over world point `(x, z)`.
+    #[must_use]
+    pub fn level(&self, x: f64, z: f64) -> f64 {
+        let sea = &Shoaled::OPEN;
+        let (near, come) = origin(&self.grids, sea, (x, z), self.come.get());
+        self.come.set(come);
+        let bands = near.into_iter().zip(&sea.bands);
+        bands.map(|(near, local)| near.blend(|c| c.height) * local.height).fold(0.0, |s, h| s + h) + sea.setup
+    }
+}
+
+/// Each band of `grids` where the water over `(x, z)` started from, and how far it has come from there, looked for from `come`. The last
+/// pass's step is taken within the cells it read, for the fields run straight there.
+fn origin<'a>(
+    grids: &[Grid<'a>; 2],
+    sea: &Shoaled,
+    (x, z): (f64, f64),
+    come: (f64, f64),
+) -> ([Near<'a>; 2], (f64, f64)) {
+    let mut origin = (x - come.0, z - come.1);
+    let mut near = grids.each_ref().map(|grid| grid.near(origin));
+    for pass in 1..=PASSES {
+        // How far the water from there has come past the point, and how that grows with the place it is from.
+        let mut off = f64x2::from([origin.0 - x, origin.1 - z]);
+        let (mut across, mut along) = (f64x2::from([1.0, 0.0]), f64x2::from([0.0, 1.0]));
+        for (near, local) in near.iter().zip(&sea.bands) {
+            let (shift, by) = near.shift();
+            let tilt = f64x2::splat(local.tilt);
+            off += shift * tilt;
+            across += by[0] * tilt;
+            along += by[1] * tilt;
+        }
+        let ([ox, oz], [a, c], [b, d]) = (off.to_array(), across.to_array(), along.to_array());
+        // Where the water folds over itself the place is not single: the plain step then.
+        let left = a * d - b * c;
+        let step = if left > FOLDING { ((b * oz - d * ox) / left, (c * ox - a * oz) / left) } else { (-ox, -oz) };
+        origin = (origin.0 + step.0, origin.1 + step.1);
+        let last = pass == PASSES || step.0 * step.0 + step.1 * step.1 <= CLOSE * CLOSE;
+        for (near, grid) in near.iter_mut().zip(grids) {
+            if last || near.within(step) {
+                near.go(step);
+            } else {
+                *near = grid.near(origin);
+            }
+        }
+        if last {
+            break;
+        }
+    }
+    (near, (x - origin.0, z - origin.1))
 }
 
 /// The four cells of a band around a point, and each one's weight there.
@@ -228,15 +276,14 @@ impl Near<'_> {
         self.weight = weight(self.part);
     }
 
-    /// The water's shift there, along x and along z, and how each grows a metre along x and a metre along z.
-    fn shift(&self) -> [(f64, [f64; 2]); 2] {
-        let ([a, b, c, d], [wa, wb, wc, wd], [px, pz]) = (self.cells, self.weight, self.part);
-        let along = |a: f64, b: f64, c: f64, d: f64| {
-            let (across, fore) = ((b - a) * (1.0 - pz) + (d - c) * pz, (c - a) * (1.0 - px) + (d - b) * px);
-            (wa * a + wb * b + wc * c + wd * d, [across * self.cells_a_metre, fore * self.cells_a_metre])
-        };
-        let ([ax, az], [bx, bz], [cx, cz], [dx, dz]) = (a.shift, b.shift, c.shift, d.shift);
-        [along(ax, bx, cx, dx), along(az, bz, cz, dz)]
+    /// The water's shift there, along x and along z, and how both grow a metre along x and a metre along z.
+    fn shift(&self) -> (f64x2, [f64x2; 2]) {
+        let [a, b, c, d] = self.cells.map(|cell| f64x2::from(cell.shift));
+        let ([wa, wb, wc, wd], [px, pz]) = (self.weight.map(f64x2::splat), self.part);
+        let [px, qx, pz, qz] = [px, 1.0 - px, pz, 1.0 - pz].map(f64x2::splat);
+        let (across, along) = ((b - a) * qz + (d - c) * pz, (c - a) * qx + (d - b) * px);
+        let scale = f64x2::splat(self.cells_a_metre);
+        (wa * a + wb * b + wc * c + wd * d, [across * scale, along * scale])
     }
 
     /// What `field` is there.
@@ -295,19 +342,23 @@ mod tests {
             }
             near(&frame, at).iter().map(|n| n.blend(|c| c.height)).sum::<f64>()
         };
-        let (mut mine, mut four) = (Vec::new(), Vec::new());
+        let (mut mine, mut four, mut run) = (Vec::new(), Vec::new(), Vec::new());
+        let reader = frame.reader();
         for i in 0..20_000_u32 {
             let (x, z) = (f64::from(i) * 0.731, f64::from(i % 311) * 1.913);
             let there = plain(x, z, 60);
             mine.push((frame.level(x, z) - there).abs());
+            run.push((reader.level(x, z) - there).abs());
             four.push((plain(x, z, 4) - there).abs());
         }
         mine.sort_by(f64::total_cmp);
         four.sort_by(f64::total_cmp);
+        run.sort_by(f64::total_cmp);
         for k in [10_000, 18_000, 19_800, 19_980, 19_999] {
-            println!("{k}: {:.6} m, four plain steps {:.6} m", mine[k], four[k]);
+            println!("{k}: {:.6} m, one after another {:.6} m, four plain steps {:.6} m", mine[k], run[k], four[k]);
         }
-        assert!(mine[19_800] < 1e-3 && mine[19_980] < four[19_980], "{} m", mine[19_800]);
+        assert!(mine[19_800] < 2e-4 && mine[19_980] < four[19_980], "{} m", mine[19_800]);
+        assert!(run[19_800] < 2e-5 && run[19_980] < mine[19_980], "{} m", run[19_800]);
     }
 
     #[test]

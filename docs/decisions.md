@@ -36303,6 +36303,19 @@ A row costs the square of the two or three above it, however many ports there ar
 
 **Result.** Instructions a step: I-vehicle 101.6 to 89.8 million (12 %), A-monster 23.7 to 22.0 (7 %), A-machine 6.02 to 5.81 (3 %). I-vehicle's step on four threads 9.3 to 8.0 ms, its networks 7.4 to 6.0 (the quietest of five in turn on a busy cloud machine).
 
+## 1585. A hull's drag is summed over faces worked out once, and the sea is read along it from the last place read (`kn-hydro` `drag.rs`, `mesh.rs`; `kn-water-surface` `ocean/frame.rs`; `kn-stress` AW1; `docs/roadmap/phase-1-gate.md` F5) (2026-12-25)
+
+**Context.** Scene AW1, a hundred boats in a storm, read afresh for row F5. Of 241 million instructions a frame 22 % found the sea's height at the hulls' corners, 38,000 times a frame, and 17 % the water's drag on their faces.
+
+**Decision.**
+
+1. **The drag.** A shell does not change in its own axes. What a speed at each corner of a face spreads over the whole face, its sum and its first and second moments, is worked out as the shell is built and shared by its copies; the water's speed is found once a corner of the shell and not once a face; and the turning part of a face's drag is two cross products and not two products of matrices. Only a face the surface cuts, or one the water runs both into and away from, is integrated afresh. The shell's volume and reach, asked for every step, are kept with it.
+2. **The sea.** Its height over a place is that of water which has come from metres away, found by Newton's method. The water over the next corner of a hull has come from about as far, so it is looked for from there (`Reader`), and Newton's method stops at a step under 3 cm, whose square is what is left. Most places take two passes for three.
+
+**Checked.** The drag of a block turned every way at every depth, against each wet piece cut into 1,024 and summed as the law reads: within 2e-4. The sea in a Force 8 storm against plain steps taken until they stand still: at 99 places in a hundred within 0.01 mm read one after another, and 0.1 mm read alone, where the three passes left 0.03. New last digits in every scene with a hull.
+
+**Result.** 241 to 210 million instructions a frame (13 %); the water's own time on one thread 28.3 to 25.8 ms (medians of five in turn).
+
 ## 1520. A far propeller's single-speed table is allowed 4 % at an off-design shaft speed (`kn-couple-lod`) (2026-12-25, a test's allowance, gate row W3)
 
 **What this is.** The statistical tier holds a screw as `K_T` and `K_Q` against the advance ratio alone (`compile/screw.rs`), read from the near blade's own elements at one shaft

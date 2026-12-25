@@ -141,7 +141,8 @@ impl Roadstead {
                     let here = sea.surface(p.x, p.z);
                     (here.lift, here.velocity)
                 });
-                let _ = m.boat.load(world, &|p: DVec3| Meters::new(sea.level(p.x, p.z)), swell, dt);
+                let read = sea.reader();
+                let _ = m.boat.load(world, &|p: DVec3| Meters::new(read.level(p.x, p.z)), swell, dt);
                 let body = m.boat.body();
                 blow(world, body, BREEZE.0);
                 let Some(pose) = world.pose(body) else { continue };

@@ -1,11 +1,12 @@
 //! A shell's drag against what a flat plate's coefficient and the ITTC line give by hand.
 
-use kn_math::{DQuat, DVec3};
+use kn_math::{DMat3, DQuat, DVec3};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecondSquared, PascalSeconds};
 
-use super::{ACROSS, PLATE, Spread, WHOLE, drag};
+use super::{ACROSS, Drag, PLATE, Spread, WHOLE, clip, drag, facing};
 use crate::HydroMesh;
 use crate::resist::{Water, friction_line};
+use crate::wet::Placed;
 
 /// Water with next to no viscosity: only the form drag is left.
 const fn water(viscosity: f64) -> Water {
@@ -95,4 +96,73 @@ fn a_faces_moments_are_its_pieces() {
             assert!((*g - w).length() < 2e-3, "{u:?}: {g} against {w}");
         }
     }
+}
+
+/// A block turned every way at every depth, going and spinning every way: each face cut at the surface and its pieces' drag summed one
+/// by one, against [`drag`], which works a face out once and for all and cuts only those the surface crosses.
+#[test]
+fn a_shells_drag_is_its_wet_pieces() {
+    let shell = HydroMesh::block(DVec3::new(-2.0, -0.4, -0.7), DVec3::new(1.5, 0.6, 0.9));
+    let water = water(1e-3);
+    let mut roll = 7_u32;
+    let mut next = || {
+        roll = roll.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        f64::from(roll >> 8) / f64::from(1_u32 << 23) - 1.0
+    };
+    let mut cut = 0;
+    for k in 0..200 {
+        let turned = DQuat::from_xyzw(next(), next(), next(), next()).normalize();
+        let (at, still) = (DVec3::new(3.0, 2.5 * next(), -1.0), |_: DVec3| Meters::ZERO);
+        let (v, w) = (DVec3::new(next(), next(), next()) * 5.0, DVec3::new(next(), next(), next()) * f64::from(k % 3));
+        let free = if k % 2 == 0 { WHOLE } else { ACROSS };
+        let got = drag(&shell, (at, turned), &still, (v, w), (&water, free));
+        let placed = Placed::new(&shell, (at, turned), &still);
+        let reach = shell.reach();
+        let speed = (v.length_squared() + (w.length() * reach).powi(2)).sqrt();
+        let half = 0.5 * water.density.value();
+        let rub = half * friction_line(water.density.value() * speed * 2.0 * reach / water.viscosity.value());
+        let mut want = Drag::NONE;
+        for (triangle, depth) in shell.triangles().zip(placed.depths(&shell)) {
+            cut += usize::from(depth.iter().any(|d| *d > 0.0) && depth.iter().any(|d| *d < 0.0));
+            for (piece, _) in clip(triangle, depth).into_iter().flatten() {
+                let Some((n, area)) = facing(piece) else { continue };
+                let across = n * free;
+                // Friction, at its three points.
+                let [a, b, c] = piece;
+                for p in piece {
+                    let p = (a + b + c) / 6.0 + p * 0.5;
+                    let past = v + w.cross(p);
+                    let along = (past - n * past.dot(n)).length() * area / 3.0 * rub;
+                    want.add(-along, across, p);
+                    for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
+                        want.add(along, axis * free, p);
+                    }
+                }
+                // The push square to it, at the same three points of each of its 1,024 parts, right for a square.
+                let n_parts = 32_u32;
+                let corner =
+                    |i: u32, j: u32| a + ((b - a) * f64::from(i) + (c - a) * f64::from(j)) / f64::from(n_parts);
+                for i in 0..n_parts {
+                    for j in 0..n_parts - i {
+                        let up = [corner(i, j), corner(i + 1, j), corner(i, j + 1)];
+                        let down = [corner(i + 1, j + 1), corner(i, j + 1), corner(i + 1, j)];
+                        for part in [Some(up), (i + j + 1 < n_parts).then_some(down)].into_iter().flatten() {
+                            for p in part {
+                                let p = part.into_iter().sum::<DVec3>() / 6.0 + p * 0.5;
+                                let u = across.dot(v + w.cross(p)).abs();
+                                let c = half * 0.5 * PLATE * u * area / 3.0 / f64::from(n_parts * n_parts);
+                                want.add(c, across, p);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let size = |m: DMat3| m.to_cols_array().iter().map(|x| x * x).sum::<f64>().sqrt();
+        for (g, w) in [(got.linear, want.linear), (got.coupling, want.coupling), (got.angular, want.angular)] {
+            let whole = size(want.linear) * reach.max(1.0).powi(2);
+            assert!(size(g - w) <= 2e-4 * whole + 1e-9, "{k}: {g} against {w}");
+        }
+    }
+    assert!(cut > 500, "{cut}");
 }
