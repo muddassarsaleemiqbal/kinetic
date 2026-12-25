@@ -1,8 +1,6 @@
 //! Bench 4's stations by their keys.
 
-use kn_stress::machines::farm::Sharing;
-
-use super::{Act, Lab, Rig, on, text};
+use super::{Act, Lab, Rig, mowing, on, text};
 
 #[test]
 fn bench_four_steps_a_group_under_load() {

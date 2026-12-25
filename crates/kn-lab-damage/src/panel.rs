@@ -711,7 +711,8 @@ mod tests {
         let crane = Rig::Crane(Box::new(Lifter::new(Load::Magnet).unwrap()));
         let worn = Rig::Worn(Box::new(WornYard::new(false).unwrap()));
         for rig in [crane, worn] {
-            let lab = Lab { rig, ..Lab::new() };
+            let mut lab = Lab::new();
+            lab.rig = rig;
             let out = lines(&lab);
             assert!(out.len() < LINES, "{} lines", out.len());
             assert!(out.last().unwrap().0.contains("F3 panel"));

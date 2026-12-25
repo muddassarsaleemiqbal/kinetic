@@ -169,7 +169,7 @@ mod tests {
                 rig.frame();
                 let lines = readouts::lines(&rig, 25.0);
                 let struck = usize::from(matches!(rig, Rig::Helipad(_)));
-                assert!(lines.len() + struck + 1 <= LINES, "bench {bench}, station {station}: {} lines", lines.len());
+                assert!(lines.len() + struck < LINES, "bench {bench}, station {station}: {} lines", lines.len());
                 assert_ne!(lines[0].1, RED);
             }
         }
