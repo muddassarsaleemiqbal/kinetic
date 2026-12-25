@@ -33746,6 +33746,21 @@ Tried and turned down: asking for the machine with the most work left after ever
 
 **Left.** The arch, and the spinning block's stopping *distance* against a continuum pressure rather than four points, both of which wait for a convex shape. The simultaneity itself is not asserted: the engine's sleep brings both to zero in the same step, so the test would pass for the wrong reason.
 
+## 1453. What the stone arch's gap is not (`kn_physics::tests::exact::a_round_arch_stands_when_it_is_thick_and_falls_when_it_is_thin`; §1419; gate row R3) (2026-12-25)
+
+**Context.** The engine's round arch stands at a thickness of 0.15 of its mean radius and falls at 0.13, where Milankovitch's analysis says 0.1075 and Heyman's 0.106, and gate row R3 asks for 0.115 standing and 0.100 falling. §1419 ruled out friction (a grip of 0.8 and of 5 give the same threshold to the millimetre) and showed the gap is per joint (eight and twelve stones stand at 0.13 where twenty and forty fall), and guessed at the contact manifold: "each joint carries about three contact points where a face meeting a face has four corners". These are the measurements that follow from that guess, all on twenty stones of mean radius 1 m, three seconds at 60 frames a second.
+
+**Decision.** Record what the gap is not, so that nobody spends another evening on these five:
+- **Not the manifold's count.** A settled joint carries four to eight points, 5.4 to 5.8 on average over the twenty-one joints; only the first frame reads about three, before the contacts are all found (several joints hold one point there). The guess in §1419 was the first frame's state.
+- **Not the points' places.** A four-point joint's points sit at local −0.0731 and +0.0768 of a stone whose faces are at −0.0731 and +0.0769: on the faces themselves, spanning the whole thickness. What looks like a 2 mm inset is the wedge's own centroid offset ([`kn_geom::Shape::centroid_rise`], −1.9 mm here), not a margin.
+- **Not the step.** Sixteen substeps at 240 Hz, 3,840 a second against the default 240, moves the threshold only from about 0.147 to about 0.130.
+- **Not the contacts' give.** The crown settles 17 mm in the first six frames and then holds, at every step size, which is the soft contact at 30 Hz compressing each of twenty-one joints by about 0.8 mm. With [`kn_constraint::rows::CONTACT_HERTZ`] at 240 instead of 30 the settle is 0.36 mm, and the threshold still lies between 0.125 and 0.15.
+- **Not the sweeps.** Two hundred and fifty-six sweeps a pass against the default thirty-two changes the fall at 0.135 from 34.04 m to 33.94 m, which is nothing.
+
+**Rejected.** Widening the test's bounds to match the engine, which would hide the gap; and tuning any of the five above to make the row pass, which would be tuning to a test.
+
+**Left.** The gap itself, about a fifth after the step is made fine. What has not been tried: whether a marginal joint chatters between pushing and separating (the classical difficulty with an arch at its limit), and whether the biased pass's push-out at a joint that reads as overlapping feeds the arch outward each step. Both are about what a joint does at the moment it is losing contact, which is where an arch at its limit lives.
+
 ## 1412. The whole part of a float is read from its bits, not searched for bit by bit (`terrain.md` §2.4) (2026-12-24)
 
 The house rules forbid `as`, so `relax/share.rs` found the whole part of a float by trying each of 32 bits in turn
