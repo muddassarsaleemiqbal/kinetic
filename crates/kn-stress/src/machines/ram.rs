@@ -1,7 +1,7 @@
 //! A cylinder in a hydraulic circuit with what hangs on its rod, moving along one line: the work it does on a bench.
 
 use kn_net::fluid::Cylinder;
-use kn_net::{Handle, Network, PortDrive, PortMotion};
+use kn_net::{Handle, Network, PortDrive, PortMotion, PortRates};
 use kn_units::{Meters, MetersPerSecond};
 
 /// A ram: its cylinder, the mass it moves as its rod feels it, and where its rod stands.
@@ -24,8 +24,9 @@ impl Ram {
         PortMotion::Sliding { travel: Meters::new(self.at), rate: MetersPerSecond::new(self.speed) }
     }
 
-    /// Tells the circuit how its rod moves, ahead of the circuit's solve.
+    /// Tells the circuit how its rod moves, ahead of the circuit's solve, and that it moves by its new speed.
     pub(super) fn sense(&self, net: &mut Network<f64>) {
+        net.set_rates(self.cylinder, PortRates::Between(1));
         net.set_motion(self.cylinder, self.motion());
     }
 

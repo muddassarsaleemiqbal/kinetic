@@ -35,5 +35,5 @@ pub(crate) fn coupling_rows(
             Kind::Ball | Kind::Fixed => {}
         }
     }
-    rows.spook(0, g, s.compliance, s.relax * s.step, s.step, bodies);
+    rows.spook(0, g, s.compliance, s.eases(), s.step, bodies);
 }

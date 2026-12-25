@@ -3,6 +3,7 @@
 
 use kn_couple::Joints;
 use kn_implicit::{BodyDesc, CouplingDesc, JointDesc, Kind, Model, RopeDesc, RopeNode, RopePlace, Solver, Spool};
+use kn_net::PortRates;
 use kn_physics::{Export, JointId, JointKind, JointMotion};
 use kn_units::{Meters, MetersPerSecond, Radians, RadiansPerSecond};
 
@@ -143,6 +144,10 @@ impl Joints for View<'_> {
         } else {
             JointMotion::Sliding { travel: Meters::new(q), rate: MetersPerSecond::new(qd) }
         })
+    }
+
+    fn rates(&self, _: JointId) -> PortRates {
+        PortRates::Between(1)
     }
 }
 

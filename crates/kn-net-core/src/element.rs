@@ -350,6 +350,14 @@ pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + ElementSave 
         self.commit(ctx, v);
     }
 
+    /// Whether every flow into it is what it stores: `(what it holds − what it held) / Δt` at each terminal, so that the
+    /// diagonal of its Jacobian is the slope of what it holds over the step (a volume, a cylinder's chambers, an
+    /// accumulator). What a port moves in a part closed by such elements it gets back (`network/shares.rs`). The
+    /// default, `false`, takes all that goes into it for lost.
+    fn stores(&self) -> bool {
+        false
+    }
+
     /// The store it draws on and fills, if it shares one with other elements ([`crate::Network::add_store`]): a tank
     /// whose every line has its own fitting.
     fn store(&self) -> Option<Store> {

@@ -214,6 +214,7 @@ impl World {
             self.profile_split();
         }
         self.scene().clear_rigid_impulses();
+        self.by_ends.clear();
         phase("substeps", || {
             if self.scene().lone_alone() {
                 let n = self.substeps_now;
@@ -229,6 +230,7 @@ impl World {
                 self.scene().lone_steps(n);
             } else {
                 self.general_substeps(refind);
+                self.by_ends.extend_from_slice(&self.lone.end_trees);
             }
         });
     }

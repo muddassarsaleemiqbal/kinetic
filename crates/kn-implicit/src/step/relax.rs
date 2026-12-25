@@ -35,7 +35,7 @@ impl Solver {
         }
         self.give_up_pushes(x);
         let s = self.settings;
-        let ups = 1.0 / (1.0 + 4.0 * s.relax);
+        let ups = 1.0 / (1.0 + 4.0 * s.eases() / s.step);
         let mut dx = core::mem::take(&mut self.scratch.dx);
         dx.clear();
         dx.resize(self.pattern.unknowns, 0.0);

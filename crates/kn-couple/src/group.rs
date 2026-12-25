@@ -214,7 +214,7 @@ fn rows(g: &PortGroup, seats: &[(usize, JointId)]) -> Option<Rows> {
         .collect();
     // Each row's target `J r + Y x`: its rows' impulse over a substep is then the nodes' potentials at the rates
     // solved at, less their fall with the joints' motion from those rates, `h (x − Z (J q̇ − J r))`.
-    let potential = |t: usize| g.potentials.get(t).copied().unwrap_or(f64::NAN);
+    let potential = |t: usize| g.pushes.get(t).copied().unwrap_or(f64::NAN);
     let targets: Vec<f64> = kept
         .iter()
         .enumerate()

@@ -61,7 +61,7 @@ pub struct Lone {
     /// Whether each tree is one of them: asked some ten times a row a substep.
     pub(crate) is_general: Vec<bool>,
     /// Those of them whose joints this substep moves by their end rates (`substep.rs`, `Scene::mark_by_end_rate`), sorted.
-    pub(crate) end_trees: Vec<usize>,
+    pub end_trees: Vec<usize>,
     /// Simple 2-body point-to-point ropes solved inside the packed solver.
     pub(crate) ropes: Vec<super::ropes::LoneRope>,
     /// Ropes left to the general solver (multi-span, drums/sheaves, or touching general trees).

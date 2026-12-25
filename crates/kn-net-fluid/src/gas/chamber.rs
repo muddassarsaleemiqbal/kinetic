@@ -134,6 +134,10 @@ impl Element<f64> for BrakeChamber {
         true
     }
 
+    fn stores(&self) -> bool {
+        true
+    }
+
     fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let p = at(v, 0);
         let area = self.diaphragm.area.value();

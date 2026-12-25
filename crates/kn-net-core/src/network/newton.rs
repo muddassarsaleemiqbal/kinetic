@@ -154,6 +154,7 @@ impl<S: Scalar> Network<S> {
         }
         self.motion_rhs = self.components.iter().map(|c| vec![S::ZERO; c.nodes.len()]).collect();
         self.motion_dirty = vec![false; self.components.len()];
+        self.new_parts();
         self.built = true;
         true
     }

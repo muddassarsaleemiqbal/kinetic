@@ -102,6 +102,10 @@ impl Element<f64> for Volume {
         true
     }
 
+    fn stores(&self) -> bool {
+        true
+    }
+
     fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let (now, slope) = self.held(at(v, 0));
         let dt = ctx.dt.value();

@@ -68,6 +68,14 @@ impl Cylinder {
         }
     }
 
+    /// With its cap end's and rod end's oil at these pressures as it starts: a ram that carries its load from the first step, where one
+    /// that starts empty of pressure lets it drop on its oil. Its nodes' potentials are the caller's to set.
+    #[must_use]
+    pub fn charged(mut self, pressures: [Pascals; 2]) -> Self {
+        self.previous = pressures.map(Pascals::value);
+        self
+    }
+
     /// Sets the share of its oil that is bubbles of air, taken at the atmosphere's pressure ([`AirInOil`](crate::AirInOil)). They come and go
     /// with the oil that carries them, so its pressures stay.
     pub fn set_air(&mut self, share: f64) {
@@ -165,6 +173,10 @@ impl Element<f64> for Cylinder {
     }
 
     fn nonlinear(&self) -> bool {
+        true
+    }
+
+    fn stores(&self) -> bool {
         true
     }
 

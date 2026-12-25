@@ -37,6 +37,27 @@ fn the_crane_reads_the_same_at_four_times_the_rate() {
     assert!(apart.load < FIVE, "{apart:?}");
 }
 
+/// Put down on its struts, it rocks as long at both: how fast its bodies go on the mean over its first second.
+#[test]
+fn the_crane_rocks_as_long_at_four_times_the_rate() {
+    let goes = |finer: u32| {
+        let mut crane = build(Kind::Machine, 1, 1);
+        crane.make_finer(finer);
+        let (mut sum, mut count) = (0.0, 0.0);
+        for _ in 0..240 * finer {
+            crane.step();
+            for v in crane.readings().speeds {
+                sum += v * v;
+                count += 1.0;
+            }
+        }
+        f64::sqrt(sum / count)
+    };
+    let (coarse, fine) = rayon::join(|| goes(1), || goes(4));
+    println!("{coarse:.4} m/s at 240 steps a second, {fine:.4} at 960");
+    assert!((coarse / fine - 1.0).abs() < 0.1, "{coarse:.4} m/s at 240 steps a second, {fine:.4} at 960");
+}
+
 /// Standing, their chains come to rest: while those still fall about, no two rates agree on a link.
 #[test]
 fn the_pickups_read_the_same_at_four_times_the_rate() {

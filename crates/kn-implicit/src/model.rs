@@ -198,6 +198,22 @@ pub struct Settings {
     pub sleep: bool,
 }
 
+/// The step the machines are made for, s: a finer one's rigid rows ease as slowly as its.
+const MADE_FOR: f64 = 1.0 / 240.0;
+
+impl Settings {
+    /// A rigid row's and a contact's damping time, s: `relax` steps, and never less than that many of 240 a second.
+    ///
+    /// Rigid rows give a little ([`Settings::compliance`]), and on that give a crane's boom of thirty metres swings at some
+    /// nine cycles a second, its root's three meganewton metres turning each joint of it by 3·10⁻⁵ rad. What damps
+    /// that swing is this time. Counted in steps alone it made the same crane rock four times as long at 960 steps a
+    /// second as at 240 (`docs/decisions.md` §1516): the step decided it.
+    #[must_use]
+    pub fn eases(&self) -> f64 {
+        self.relax * self.step.max(MADE_FOR)
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {

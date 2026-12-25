@@ -218,6 +218,9 @@ pub struct World {
     /// The trees that sit out the part of a step being made (`world/machine/parted.rs`); `None` between steps.
     #[serde(skip)]
     pub(crate) sitting: Option<Vec<bool>>,
+    /// The trees whose joints the last step moved by the rates its substeps ended with ([`World::moved_by_ends`]), sorted.
+    #[serde(default)]
+    pub(crate) by_ends: Vec<usize>,
     /// What was found for those who asked since the last step (`asked.rs`): no part of the world's state.
     #[serde(skip)]
     pub(crate) asked: super::asked::Asked,

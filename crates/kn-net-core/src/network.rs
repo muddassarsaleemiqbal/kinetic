@@ -9,6 +9,7 @@ mod newton;
 mod ports;
 mod response;
 mod save;
+mod shares;
 mod substep;
 
 use crate::Scalar;
@@ -17,6 +18,7 @@ use component::{Around, Component};
 pub use group::PortGroup;
 use kn_sparse::SolveError;
 use kn_units::{RadiansPerSecond, Seconds};
+pub use shares::PortRates;
 
 /// Elements committed by one task at least: a lamp's commit is a few hundred nanoseconds, so a task is tens of
 /// microseconds (512 left a harness's commit on a few threads; the AC-grid spike, `kinetic-research/spikes/elec`).
@@ -242,6 +244,8 @@ pub struct Network<S: Scalar> {
     pub(crate) refused: bool,
     /// In the linear step, every node's potential at the solve's start: where the storing elements were linearised.
     pub(crate) x_start: Vec<S>,
+    /// What of each port's push is stored over the step, and the potentials it began with (`network/shares.rs`).
+    pub(crate) shares: shares::Shares<S>,
     /// Each store's contents and capacity ([`Network::add_store`]).
     pub(crate) stores: Vec<(f64, f64)>,
     /// Elements handed out to change since the last solve, each with its stamp before (`network/latency.rs`), and
@@ -305,6 +309,7 @@ impl<S: Scalar> Network<S> {
             imbalance: 0.0,
             refused: false,
             x_start: Vec::new(),
+            shares: shares::Shares::new(),
             stores: Vec::new(),
             touches: Vec::new(),
             touched: Vec::new(),
@@ -633,11 +638,13 @@ impl<S: Scalar> Network<S> {
                 c.newton = false;
             }
         }
+        self.begin_shares();
         let mut report = kn_math::profile::phase("net: solve's newton", || self.newton())?;
         self.mark_ready();
         if !report.converged {
             self.substep_unconverged(false, &mut report);
         }
+        kn_math::profile::phase("net: find_shares", || self.find_shares());
         kn_math::profile::phase("net: linearise_ports", || self.linearise_ports());
         kn_math::profile::phase("net: group_ports", || self.group_ports());
         self.report = report;
@@ -663,6 +670,7 @@ impl<S: Scalar> Network<S> {
         kn_math::profile::phase("net: element commits", || self.commit_elements(COMMITS_PER_TASK));
         self.work_ports();
         self.keep_lines();
+        self.end_shares();
         kn_math::profile::phase("net: move_stores", || self.move_stores());
         if !self.settings.linear && kn_math::profile::ENABLED {
             self.profile_counts();

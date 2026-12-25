@@ -55,7 +55,11 @@ fn jack(world: &mut World, c: &mut Coupled<f64>, x: f64, rod: f64, bottle: Node)
     let slider = world.add_joint(base, load, &slider).ok()?;
     let [cap, annulus] = [(); 2].map(|()| c.net.node(Domain::Hydraulic));
     let size = [bore, rod, stroke].map(Meters::new);
-    let cylinder = c.net.add(Cylinder::new(cap, annulus, size[0], size[1], size[2], HYDRAULIC_OIL));
+    // It carries its load as it starts.
+    let bears = Pascals::new(LOAD * super::GRAVITY / (0.25 * core::f64::consts::PI * bore * bore));
+    let cylinder = Cylinder::new(cap, annulus, size[0], size[1], size[2], HYDRAULIC_OIL);
+    let cylinder = c.net.add(cylinder.charged([bears, Pascals::ZERO]));
+    c.net.set_potential(cap, bears.value());
     c.link(slider, cylinder);
     c.net.add(Orifice::new(bottle, cap, SquareMeters::new(THROTTLE), HYDRAULIC_OIL));
     c.net.add(Orifice::new(annulus, Node::REFERENCE, SquareMeters::new(2e-4), HYDRAULIC_OIL));

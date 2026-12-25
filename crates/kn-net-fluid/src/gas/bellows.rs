@@ -167,6 +167,10 @@ impl Element<f64> for AirSpring {
         true
     }
 
+    fn stores(&self) -> bool {
+        true
+    }
+
     fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let dt = ctx.dt.value();
         let volume = self.spec.volume_at(self.start + self.rate * dt);

@@ -104,6 +104,10 @@ impl Element<f64> for DiscPiston {
         true
     }
 
+    fn stores(&self) -> bool {
+        true
+    }
+
     fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let (now, slope) = self.oil(at(v, 0));
         let dt = ctx.dt.value();

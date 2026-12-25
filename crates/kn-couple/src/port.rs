@@ -5,7 +5,7 @@
 //! implicitly; after the world steps, the port is told the joint's new position and its mean rate over the step,
 //! and the network commits.
 
-use kn_net_core::{Element, Handle, Network, PortDrive, PortMotion, Scalar};
+use kn_net_core::{Element, Handle, Network, PortDrive, PortMotion, PortRates, Scalar};
 use kn_physics::{Drive, JointId, JointMotion, World};
 use kn_units::{Meters, MetersPerSecond, NewtonMeterSecondsPerRadian, NewtonMeters, NewtonSecondsPerMeter, Newtons};
 use kn_units::{Radians, RadiansPerSecond};
@@ -15,11 +15,17 @@ use kn_units::{Radians, RadiansPerSecond};
 pub trait Joints {
     /// The joint's free motion, if it has one.
     fn motion(&self, joint: JointId) -> Option<JointMotion>;
+    /// Where it keeps the joint's rate.
+    fn rates(&self, joint: JointId) -> PortRates;
 }
 
 impl Joints for World {
     fn motion(&self, joint: JointId) -> Option<JointMotion> {
         self.joint_motion(joint)
+    }
+
+    fn rates(&self, joint: JointId) -> PortRates {
+        self.moved_by_ends(joint).map_or(PortRates::AtEnds, PortRates::Between)
     }
 }
 
@@ -68,6 +74,7 @@ impl Port {
         if let Some((motion, at)) = Self::motion(world, self.joint) {
             self.at = at;
             net.set_motion(h, motion);
+            net.set_rates(h, world.rates(self.joint));
         }
     }
 

@@ -14,7 +14,7 @@ pub use kn_net_ac as ac;
 pub use kn_net_control as control;
 pub use kn_net_core::{
     Branch, Ctx, Domain, Element, Handle, Limit, Network, Node, Norton, NortonEquivalent, PortDrive, PortKind,
-    PortMotion, Report, Scalar, Settings, SolveError, Store,
+    PortMotion, PortRates, Report, Scalar, Settings, SolveError, Store,
 };
 pub use kn_net_dc as dc;
 pub use kn_net_fluid as fluid;

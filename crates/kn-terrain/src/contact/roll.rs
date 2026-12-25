@@ -36,7 +36,7 @@ pub fn rolled_edits(
     let ([east, low, south], ..) = axes;
     let breadth = Meters::new(width.value().min(length.value()));
     let reach = Meters::new(length.value() + 2.0 * AHEAD * CELL.value());
-    if ground.is_bare([east, south], Meters::new(0.5 * reach.value().hypot(width.value()))) {
+    if ground.is_bare([east, south], Meters::new(0.5 * libm::hypot(reach.value(), width.value()))) {
         return Vec::new();
     }
     let half = 0.5 * length.value();

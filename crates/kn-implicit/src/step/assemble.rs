@@ -49,7 +49,7 @@ pub(crate) struct Footing {
 impl Footing {
     pub(crate) fn new(b: &Body, s: &Settings) -> Self {
         let h = s.step;
-        let ups = 1.0 / (1.0 + 4.0 * s.relax);
+        let ups = 1.0 / (1.0 + 4.0 * s.eases() / h);
         // Keep ground contact stiffness well-conditioned across mass scales (<= 0.1 mm static deflection under body
         // weight, never stiffer than `s.contact_compliance`), preventing redundant contacts on light jointed links
         // from fighting.

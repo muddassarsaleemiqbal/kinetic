@@ -37,9 +37,12 @@ pub struct PortGroup {
     /// The part's impedance between its rows' nodes, `Z` (row-major, rows by rows): each node's change in potential
     /// per unit of flow injected at each, the step's own `G⁻¹` there.
     pub impedance: Vec<f64>,
-    /// Each row's node's potential at the solve (Pa, V), `x_t`: with `Jᵀ x` it is what the rows push the ports with
-    /// at the rates they were solved at, so the multibody solver can carry it as their impulse.
+    /// Each row's node's potential at the solve (Pa, V), at the step's end.
     pub potentials: Vec<f64>,
+    /// The potentials the rows push the ports with over the step, at the rates they were solved at: with `Jᵀ x` the
+    /// multibody solver carries that push as their impulse. The step's end's, but where what the ports move is stored
+    /// (`network/shares.rs`).
+    pub pushes: Vec<f64>,
     /// Each row's node in the network (its index, as [`crate::Node`] numbers them).
     pub nodes: Vec<usize>,
     /// Its part.
@@ -162,9 +165,11 @@ impl<S: Scalar> Network<S> {
         let impedance = impedance(c, &nodes)?;
         let potentials = nodes.iter().map(|&t| c.x.get(t).map_or(0.0, |x| x.parts()[0])).collect();
         let ports = seats.iter().map(|s| (s.element, s.rate)).collect();
-        let nodes =
+        let ends = nodes.iter().map(|&t| c.x.get(t).copied().unwrap_or(S::ZERO)).collect::<Vec<S>>();
+        let nodes: Vec<usize> =
             nodes.iter().map(|&t| t.checked_sub(1).and_then(|k| c.nodes.get(k)).copied()).collect::<Option<_>>()?;
-        Some(PortGroup { ports, rows, impedance, potentials, nodes, component: part })
+        let pushes = nodes.iter().zip(ends).map(|(&n, end)| self.shares.push(n).unwrap_or(end).parts()[0]).collect();
+        Some(PortGroup { ports, rows, impedance, potentials, pushes, nodes, component: part })
     }
 
     /// Whether each solve finds its parts' groups ([`Network::port_groups`]): off until asked for, as only a caller

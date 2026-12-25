@@ -116,6 +116,10 @@ impl Element<f64> for Receiver {
         self.walls != Walls::Isothermal
     }
 
+    fn stores(&self) -> bool {
+        true
+    }
+
     fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let (m, g) = self.flow(at(v, 0), ctx.dt.value());
         shunt(flows, jac, 1, 0, m, g);

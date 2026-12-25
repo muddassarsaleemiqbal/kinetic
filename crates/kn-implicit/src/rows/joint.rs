@@ -184,7 +184,7 @@ pub(crate) fn joint_rows(
     rows: &mut Rows,
 ) -> Option<(usize, f64)> {
     let h = s.step;
-    let hold = Spook::new(s.compliance, s.relax * h, h);
+    let hold = Spook::new(s.compliance, s.eases(), h);
     let at = |i: usize| bodies.get(i).map_or((DVec3::ZERO, DVec3::ZERO, DVec3::ZERO), |b| (b.x, b.v, b.w));
     let ((xa, va, wa), (xb, vb, wb)) = (at(j.a), at(j.b));
     let slots = [rows.slot(j.a), rows.slot(j.b)];

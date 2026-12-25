@@ -6,7 +6,10 @@ use kn_rope::Anchor;
 use kn_units::{KilogramsPerMeter, Meters, Newtons, Seconds};
 
 use super::machine::hang;
-use crate::{BodyDesc, BodyId, JointId, MachineRefusal, Material, Pose, RopeDesc, RowSide, Settings, Shape, World};
+use crate::{
+    BodyDesc, BodyId, JointDesc, JointId, JointKind, MachineRefusal, Material, Member, Pose, RopeDesc, RowSide,
+    Section, Settings, Shape, World,
+};
 
 fn floor() -> World {
     let mut world = World::new(Settings::default());
@@ -139,4 +142,61 @@ fn a_row_that_comes_and_goes_leaves_the_other_machines_their_solver() {
     }
     let went = edited.pose(pushed).unwrap().position.x - left.pose(still).unwrap().position.x;
     assert!(went > 0.3, "the row pushed its crate {went} m");
+}
+
+/// A 27 kg ram at 5 m/s meets the end of a bar that a 20 mm weld holds to a wall, 30 m from everything else: the weld and the two bodies.
+fn rammed(world: &mut World) -> (JointId, [BodyId; 2]) {
+    let far = DVec3::X * 30.0;
+    let wall = BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.4)), Material::CONCRETE, Pose::at(far));
+    let wall = world.add_body(&wall).unwrap();
+    let bar = Shape::cuboid(DVec3::new(0.1, 0.025, 0.025));
+    let bar = world.add_body(&BodyDesc::dynamic(bar, Material::STEEL, Pose::at(far + DVec3::X * 0.5))).unwrap();
+    let side = Meters::new(0.02);
+    let member = Member { section: Section::Rectangle { y: side, z: side }, material: Material::STEEL };
+    let weld = JointDesc::new(JointKind::Fixed, DVec3::X * 0.4, DVec3::X * -0.1, DVec3::X).with_member(member);
+    let weld = world.add_joint(wall, bar, &weld).unwrap();
+    let at = Pose::at(far + DVec3::new(0.62, 0.3, 0.0));
+    let mut ram = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.15)), Material::STEEL, at);
+    ram.velocity = DVec3::Y * -5.0;
+    (weld, [bar, world.add_body(&ram).unwrap()])
+}
+
+/// A break takes its step again for what it can reach alone. The bar's weld keeps it on the world's own solver, and as the step ends the
+/// machines beside it, on theirs, stand and go as they do in a world without it, their joints' loads too, and it as it does by itself.
+#[test]
+fn a_break_leaves_the_machines_beside_it_their_step() {
+    let told = |world: &World, bodies: &[BodyId]| -> Vec<DVec3> {
+        bodies.iter().flat_map(|&b| [world.pose(b).unwrap().position, world.velocity(b).unwrap().0]).collect()
+    };
+    // The step the weld broke in, or `steps`; and where the machines are after it and what they bear, then the bar and the ram.
+    let goes = |others: bool, struck: bool, steps: u32| {
+        let mut world = floor();
+        let others = others.then(|| {
+            // By themselves they have the hung crate for company on the other solver.
+            if !struck {
+                hung(&mut world, DVec3::new(-12.0, -2.0, 0.0));
+            }
+            machines(&mut world)
+        });
+        let struck = struck.then(|| rammed(&mut world));
+        world.set_machine_solver(true);
+        let broke = |world: &World| struck.is_some_and(|(weld, _)| world.is_broken(weld));
+        let took = (1..=steps).find(|_| {
+            world.step();
+            broke(&world)
+        });
+        assert_eq!(took.is_some(), struck.is_some(), "the weld breaks");
+        let rest = others.map_or(Vec::new(), |(joints, bodies)| {
+            let bears = joints.into_iter().filter_map(|j| world.joint_load(j)).flat_map(|l| [l.force, l.moment]);
+            bears.chain(told(&world, &bodies)).collect()
+        });
+        (took.unwrap_or(steps), rest, told(&world, struck.as_ref().map_or(&[], |(_, s)| s)))
+    };
+    let (at, others, struck) = goes(true, true, 120);
+    let ((_, left, _), (alone_at, _, alone)) = (goes(true, false, at), goes(false, true, 120));
+    assert_eq!(at, alone_at, "the step it breaks in");
+    for (with, by_itself) in others.iter().chain(&struck).zip(left.iter().chain(&alone)) {
+        let apart = (*with - *by_itself).length();
+        assert!(apart < 1e-12 * (1.0 + with.length()), "{with} beside the others, {by_itself} without, at step {at}");
+    }
 }

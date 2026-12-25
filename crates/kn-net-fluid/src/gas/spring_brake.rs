@@ -186,6 +186,10 @@ impl Element<f64> for SpringBrake {
         true
     }
 
+    fn stores(&self) -> bool {
+        true
+    }
+
     fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let p = [at(v, 0), at(v, 1)];
         let volumes = self.volumes(&self.stand(p));

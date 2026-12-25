@@ -162,6 +162,7 @@ impl World {
             machine: None,
             before: None,
             sitting: None,
+            by_ends: Vec::new(),
             asked: super::asked::Asked::default(),
         }
     }

@@ -30,5 +30,5 @@ pub use element::{
     PortMotion, Store,
 };
 pub use kn_sparse::{Scalar, SolveError};
-pub use network::{Network, PortGroup, Report, Settings};
+pub use network::{Network, PortGroup, PortRates, Report, Settings};
 pub use norton::{Norton, NortonEquivalent};

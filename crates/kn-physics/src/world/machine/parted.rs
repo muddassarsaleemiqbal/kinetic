@@ -11,6 +11,7 @@
 use kn_body::Place;
 
 use super::{Built, World};
+use crate::JointId;
 
 /// The trees of the machines that have made a step while the rest makes it.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -19,6 +20,9 @@ pub(super) struct Aside {
     trees: Vec<usize>,
     /// The length of the machines' last substep, s, and of the rest's which their impulses are kept over; none before the first such step.
     lengths: Option<(f64, f64)>,
+    /// How many substeps the machines took.
+    #[serde(default)]
+    substeps: usize,
 }
 
 impl World {
@@ -37,11 +41,11 @@ impl World {
             self.impulse_step = own;
         }
         self.machine_substeps(built);
-        let h = self.impulse_step;
+        let (h, substeps) = (self.impulse_step, self.substeps_now);
         (self.impulse_step, self.substeps_now, self.contact_scale) = was;
         self.rise(&rest);
         self.sit_out(&machines);
-        Aside { trees: machines, lengths: Some((h, h)) }
+        Aside { trees: machines, lengths: Some((h, h)), substeps }
     }
 
     /// The machines and the rest awake together again as the step ends.
@@ -61,6 +65,24 @@ impl World {
             }
         }
         self.machine = Some(machine);
+    }
+
+    /// Whether the last step moved the joint by the rate that each part of it ended with, `x₁ = x₀ + h v₁`, and in how many parts;
+    /// `None` where it went by the mean of its rates at the step's two ends, as a free motion does. The machine solver moves its
+    /// joints so in every substep, and the world's own those of a tree that a compliant coupling drives. Who pushes a joint by what its
+    /// motion stores asks this, to push at the middle of the step (`kn-couple`).
+    #[must_use]
+    pub fn moved_by_ends(&self, joint: JointId) -> Option<usize> {
+        let kn_articulation::JointPlace::Tree { tree, .. } = self.joints.get(self.joint_at(joint))?.place else {
+            return None;
+        };
+        let machine = self.machine.as_deref();
+        if let Some(built) = machine.and_then(|m| m.built.as_ref())
+            && built.seats.tree.get(tree).copied().flatten().is_some()
+        {
+            return Some(machine.filter(|m| !m.stepped).map_or(self.substeps_now, |m| m.aside.substeps));
+        }
+        self.by_ends.binary_search(&tree).ok().map(|_| self.substeps_now)
     }
 
     /// Every impulse, the machines' too, has been brought to a substep of `h`.

@@ -5,7 +5,7 @@
 //! push goes to the world as a row that falls with the rate as the network says it will ([`Aired::push`]), the world steps, and
 //! the network is told where the spring came to ([`Aired::finish`]) and commits.
 
-use kn_net_core::{Handle, Network, PortDrive, PortMotion};
+use kn_net_core::{Handle, Network, PortDrive, PortMotion, PortRates};
 use kn_net_fluid::{AirSpring, LevellingValve};
 use kn_physics::{ExternalRowId, JointError, World};
 use kn_units::{Meters, MetersPerSecond, Newtons, Seconds};
@@ -70,6 +70,7 @@ impl Aired {
         let Some((travel, rate)) = self.height(world) else { return false };
         self.from = travel.value();
         net.set_motion(self.spring, PortMotion::Sliding { travel, rate });
+        net.set_rates(self.spring, PortRates::AtEnds);
         if let Some((valve, kept)) = self.valve
             && let Some(valve) = net.get_mut(valve)
         {

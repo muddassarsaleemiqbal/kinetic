@@ -7,7 +7,7 @@ use core::f64::consts::PI;
 use kn_couple_terrain::{BedLoad, Floor};
 use kn_math::{DQuat, DVec3};
 use kn_net::fluid::{Check, HYDRAULIC_OIL, Orifice, Pump, Relief, Telescopic, Volume};
-use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
+use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion, PortRates};
 use kn_physics::{
     Assembly, BodyDesc, BodyId, Drive, JointId, JointKind, JointMotion, Material, Part, Pose, Shape, World,
 };
@@ -178,6 +178,7 @@ impl Bed {
         let (angle, rate) = self.motion(world);
         let (long, arm) = ram(angle);
         self.oil.set_motion(self.ram, sliding(long, arm * rate));
+        self.oil.set_rates(self.ram, PortRates::AtEnds);
         self.begun = self.oil.solve(world.settings().step).is_ok();
         self.was = long;
         if let Some(PortDrive::Force { force, damping }) = self.oil.drive(self.ram) {

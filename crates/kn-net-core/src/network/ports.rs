@@ -13,6 +13,7 @@ use kn_units::{NewtonMeterSecondsPerRadian, NewtonMeters, NewtonSecondsPerMeter,
 
 use rayon::prelude::*;
 
+use super::shares::Shares;
 use super::{Network, PortLine, PortRhs};
 use crate::Scalar;
 use crate::element::{Ctx, Element, Handle, PortDrive, PortKind, PortMotion};
@@ -89,6 +90,8 @@ struct Scratch<S: Scalar> {
     /// Its terminals as its component's local nodes (where it has no component), and their potentials.
     terms: Vec<usize>,
     v: Vec<S>,
+    /// The potentials it pushes with over the step.
+    push: Vec<S>,
     /// Its terminal flows at its rate and nudged, and their Jacobian (unused).
     f0: Vec<S>,
     f1: Vec<S>,
@@ -108,6 +111,7 @@ struct Around<'a, S: Scalar> {
     components: &'a [super::component::Component<S>],
     last_points: &'a [Point],
     secant: bool,
+    shares: &'a Shares<S>,
 }
 
 /// Element `index`'s line (and its kept point, under the secant line), found with its own component's factorisation:
@@ -137,7 +141,13 @@ fn line_of<S: Scalar>(
     w.v.clear();
     w.v.extend(terms.iter().map(|&k| part.and_then(|c| c.x.get(k)).copied().unwrap_or(S::ZERO)));
     let (rate, position) = e.motion();
-    let effort = e.effort(ctx, &w.v);
+    // What it pushes with over the step, where its nodes store what it moves (`network/shares.rs`).
+    w.push.clear();
+    w.push.extend(terms.iter().zip(&w.v).map(|(&t, &end)| {
+        let node = t.checked_sub(1).and_then(|k| part?.nodes.get(k));
+        node.and_then(|&n| around.shares.push(n)).unwrap_or(end)
+    }));
+    let effort = e.effort(ctx, &w.push);
     let delta = 1e-3 * kn_math::det::max(rate.abs(), 1.0);
     for buf in [&mut w.f0, &mut w.f1] {
         buf.clear();
@@ -161,7 +171,7 @@ fn line_of<S: Scalar>(
     let mut at = w.at.iter();
     w.moved.clear();
     w.moved.extend(
-        terms.iter().zip(&w.v).map(|(&t, &vi)| if t == 0 { vi } else { vi + at.next().map_or(S::ZERO, |a| a.1) }),
+        terms.iter().zip(&w.push).map(|(&t, &vi)| if t == 0 { vi } else { vi + at.next().map_or(S::ZERO, |a| a.1) }),
     );
     e.set_motion(rate + delta, position);
     let pushed = e.effort(ctx, &w.moved);
@@ -258,6 +268,7 @@ impl<S: Scalar> Network<S> {
             components: &self.components,
             last_points: &self.last_points,
             secant: self.settings.secant,
+            shares: &self.shares,
         };
         let (moved, served) = (&self.moved, &served);
         let found: Vec<(PortLine<S>, Option<Point>)> = if !self.settings.parallel || count <= NUDGES_PER_TASK {

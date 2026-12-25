@@ -43,7 +43,11 @@ fn ram(gap: f64, drained: bool) -> Ram {
     let ends = [(); 2].map(|()| c.net.node(Domain::Hydraulic));
     let [cap, annulus] = ends;
     let size = [0.1, 0.056, 1.0].map(Meters::new);
-    let cylinder = c.net.add(Cylinder::new(cap, annulus, size[0], size[1], size[2], HYDRAULIC_OIL));
+    // Drained, it starts with its load on its oil; shut, with none of its oil pressed.
+    let bears = Pascals::new(if drained { 2_000.0 * 9.806_65 / CAP } else { 0.0 });
+    let cylinder = Cylinder::new(cap, annulus, size[0], size[1], size[2], HYDRAULIC_OIL);
+    let cylinder = c.net.add(cylinder.charged([bears, Pascals::ZERO]));
+    c.net.set_potential(cap, bears.value());
     c.link(slider, cylinder);
     if drained {
         c.net.add(Orifice::new(annulus, Node::REFERENCE, SquareMeters::new(2e-4), HYDRAULIC_OIL));
@@ -97,7 +101,8 @@ fn a_worn_piston_lets_a_load_sink_where_its_rod_end_drains() {
     assert!((more / archard - 1.0).abs() < 1e-2, "{more} m against {archard}");
 
     let mut shut = ram(2e-5, false);
-    shut.run(3.0);
+    // Dropped on its oil it rings, until what leaks past has taken it.
+    shut.run(8.0);
     let cylinder = shut.stage.nets[0].net.get(shut.cylinder).unwrap();
     // The oil both chambers hold is the oil they were built with, 0.5 m out at no pressure: what the rod took of their
     // room is what 79.6 bar squeezed it by.
