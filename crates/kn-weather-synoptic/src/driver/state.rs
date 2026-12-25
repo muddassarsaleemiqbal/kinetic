@@ -24,7 +24,7 @@ const FLOOR: f64 = 92_000.0;
 const FLOOR_EASE: f64 = 500.0;
 
 /// The sub-steps run before the game's time 0, so the first day already has its weather: ten days, longer than any
-/// system lives.
+/// low lives, which take six at most. A slow high can take 22, and the few that would be older than ten are left out.
 const SPIN_UP: u64 = 1_440;
 
 /// The prevailing westerly's pressure gradient, Pa/m toward the north: −ρ f u for 5 m/s at 50° N.

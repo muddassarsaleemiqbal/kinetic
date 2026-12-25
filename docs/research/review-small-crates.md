@@ -1,9 +1,9 @@
-# A fresh review of twenty-one small crates (quality gate row W3)
+# A fresh review of twenty-two small crates (quality gate row W3)
 
 Static review at 12e2142b by a session that wrote none of them (session 5), reading the code against the sources it cites and working the
 limits by hand. Locations are under each crate's `src/`.
 
-**Nine small faults, all mended, and seventeen notes.** The rest agrees with its sources. An air conditioner's coil gained heat as its frost thawed; a relay had two reset times of another
+**Nine small faults, all mended, and eighteen notes.** The rest agrees with its sources. An air conditioner's coil gained heat as its frost thawed; a relay had two reset times of another
 standard; a weld already broken said that it had broken before a time skip began; in very clear air the light doubled in the last minutes before sunset; a panel in the shade of a building still got the bright ring round the
 sun; a shut, holed room lifted out of the sea never drained; air that bubbled from one shut room into the next was lost; the size a hot fleck must have to light a fire missed one of the two tests it is drawn through; and a powder extinguisher's gas forgot the air's own pressure.
 
@@ -189,3 +189,11 @@ Two faults, both mended:
 - **A powder extinguisher's gas** was kept as the pressure its gauge shows times its room. A gas keeps `p V` over nothing: emptied, its gauge stands at 3.3 bar and not 4.0, and a slow leak brings it to the air's pressure and no lower. Its jet is set again to empty it in the same 15 s.
 
 Worked again by hand and right: Rothermel's sums with their ten fuel beds, Albini's green fuel and Anderson's ellipse; Alpert's jet under a ceiling and the soot that goes with its warmth; Van Wagner's crown and Schroeder's brands; Kinney and Graham's blast; the sealed room's hydrogen and its 6.8 bar; the dust's flame from its two figures, and its panels by EN 14491; Babrauskas's pools; the room's oxygen; the thick solid's warming; EN 1993-1-2's steel; the sparks' drag and cooling.
+
+## kn-weather-synoptic
+
+**1. Note — the spin-up is shorter than the slowest highs live.** `driver/state.rs` ran ten days before time 0, "longer than any system lives". A low takes six at most; a high of 1,400 km at 3 m/s takes 22, and some four in ten highs over ten. So the world's first days have a
+few old highs too few. The words are put right and the number left: every world's weather hangs on it.
+
+Checked and right: the seasons' and the soil's waves and the sea's slab (fifty days behind the air); the breeze; the births' chance and the three gradients they are held to; the fronts' two normals and where one runs up on the other; the meander's integral; the floor that stacked lows ease onto; Bourgouin's
+areas in closed form; Stull's, Bolton's and Kunkel's fits; Marshall and Palmer's `π N₀ / Λ³`; Smith and Barstad's two delays, cell by cell, and the föhn; Queney's transform and its sign up the slope and down the lee; the valley's cold pool; the reports' groups, their steps and Beaufort's bounds.
