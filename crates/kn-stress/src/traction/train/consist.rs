@@ -120,15 +120,15 @@ impl Train {
 
     /// One 60 fps frame: four steps, timed.
     pub fn frame(&mut self) -> Split {
-        kn_physics::wide(|| {
-            let mut split = Split::default();
-            for _ in 0..4 {
-                let s = self.step();
-                split.traction += s.traction;
-                split.total += s.total;
-            }
-            split
-        })
+        // Not all of it on the pool's threads: the world's step then takes the threads that suit it and keeps them awake
+        // (`kn_physics`, `pool.rs`), which it cannot do for a caller that has chosen them.
+        let mut split = Split::default();
+        for _ in 0..4 {
+            let s = self.step();
+            split.traction += s.traction;
+            split.total += s.total;
+        }
+        split
     }
 
     /// One step, timed.

@@ -106,15 +106,15 @@ impl Burden for World {
     }
 }
 
-/// One thing to be put on the world.
+/// One thing to be put on the world. The matrices stand apart: a list of notes is copied over and over, and most are of rows.
 #[derive(Clone, Debug)]
 enum Note {
     Force(BodyId, DVec3, DVec3),
-    Damping(BodyId, BodyDamping),
-    Drag(BodyId, BodyDamping),
-    Added(BodyId, AddedInertia),
+    Damping(BodyId, Box<BodyDamping>),
+    Drag(BodyId, Box<BodyDamping>),
+    Added(BodyId, Box<AddedInertia>),
     Drive(JointId, Drive),
-    Payload(BodyId, Payload, DVec3),
+    Payload(BodyId, Box<(Payload, DVec3)>),
     Row(ExternalRowId, ExternalKind),
     /// A row's sides as the world keeps them: how many of [`Notes::sides`], which are far longer than any other note, are its; none where it refuses them.
     Sides(ExternalRowId, Option<usize>),
@@ -170,7 +170,7 @@ impl<'w> Notebook<'w> {
         self.held.notes.push(note);
     }
 
-    /// An empty one over `world` with room for `notes` of them, for who knows about how many come: a note is some hundreds of bytes, and
+    /// An empty one over `world` with room for `notes` of them, for who knows about how many come: a note is some eighty bytes, and
     /// a list that grows copies them all.
     #[must_use]
     pub fn with_room(world: &'w World, notes: usize) -> Self {
@@ -231,22 +231,22 @@ impl Burden for Notebook<'_> {
     }
     // One the world will refuse is noted too: it counts it ([`World::refused`]).
     fn set_body_damping(&mut self, body: BodyId, damping: BodyDamping) -> bool {
-        self.note(Note::Damping(body, damping));
+        self.note(Note::Damping(body, Box::new(damping)));
         self.takes(body, damping.is_valid())
     }
     fn set_body_drag(&mut self, body: BodyId, drag: BodyDamping) -> bool {
-        self.note(Note::Drag(body, drag));
+        self.note(Note::Drag(body, Box::new(drag)));
         self.takes(body, drag.is_valid())
     }
     fn set_added_inertia(&mut self, body: BodyId, added: AddedInertia) -> bool {
-        self.note(Note::Added(body, added));
+        self.note(Note::Added(body, Box::new(added)));
         self.takes(body, added.is_valid())
     }
     fn set_joint_drive(&mut self, joint: JointId, drive: Drive) {
         self.note(Note::Drive(joint, drive));
     }
     fn set_body_payload(&mut self, body: BodyId, payload: Payload, entry: DVec3) -> bool {
-        self.note(Note::Payload(body, payload, entry));
+        self.note(Note::Payload(body, Box::new((payload, entry))));
         self.takes(body, payload.is_valid() && entry.is_finite())
     }
     fn set_external_row(&mut self, row: ExternalRowId, kind: ExternalKind) -> bool {
@@ -314,27 +314,28 @@ impl Notes {
 impl World {
     /// Puts on the world what a [`Notebook`] holds, in the order it was written.
     pub fn take(&mut self, notes: Notes) {
-        let mut noted = notes.sides.into_iter();
+        let mut noted = &notes.sides[..];
         for note in notes.notes {
             self.put_on(note, &mut noted);
         }
     }
 
     /// Puts one note on the world, its row's sides the next of `noted`.
-    fn put_on(&mut self, note: Note, noted: &mut impl Iterator<Item = ExternalSide>) {
+    fn put_on(&mut self, note: Note, noted: &mut &[ExternalSide]) {
         match note {
             Note::Force(body, force, point) => self.apply_force(body, force, point),
             Note::Damping(body, damping) => {
-                let _ = self.set_body_damping(body, damping);
+                let _ = self.set_body_damping(body, *damping);
             }
             Note::Drag(body, drag) => {
-                let _ = self.set_body_drag(body, drag);
+                let _ = self.set_body_drag(body, *drag);
             }
             Note::Added(body, added) => {
-                let _ = self.set_added_inertia(body, added);
+                let _ = self.set_added_inertia(body, *added);
             }
             Note::Drive(joint, drive) => self.set_joint_drive(joint, drive),
-            Note::Payload(body, payload, entry) => {
+            Note::Payload(body, load) => {
+                let (payload, entry) = *load;
                 let _ = self.set_body_payload(body, payload, entry);
             }
             Note::Row(row, kind) => {
@@ -357,6 +358,12 @@ impl World {
 }
 
 /// The next `count` of `noted` as a row's sides: the world keeps them from the first place on.
-fn next_sides(count: usize, noted: &mut impl Iterator<Item = ExternalSide>) -> Sides {
-    core::array::from_fn(|i| if i < count { noted.next() } else { None })
+fn next_sides(count: usize, noted: &mut &[ExternalSide]) -> Sides {
+    let (its, rest) = noted.split_at_checked(count).unwrap_or((noted, &[]));
+    *noted = rest;
+    let mut sides = [None; 3];
+    for (kept, side) in sides.iter_mut().zip(its) {
+        *kept = Some(*side);
+    }
+    sides
 }

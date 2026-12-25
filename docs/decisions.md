@@ -38149,3 +38149,15 @@ cores, so the share there should be larger.
 
 What this does not do is make the solver itself parallel. M4's remaining 12.8 ms is still mostly one thread's
 work, and the machines' own budget (0.8 ms) is a long way below 6.6.
+## 1559. The train's world takes its own threads, and a note is less than half as long (`kn-stress` `traction/train/consist.rs`, `kn-physics` `world/notes.rs`; speed list S14) (2026-12-25)
+
+C3's frame took as long on four threads as on one: 10.1 ms whole, its wheelsets 5.0 to 3.2 ms and the world's step 5.1 to 6.9. The frame ran
+whole inside `kn_physics::wide`, and in a pool its caller chose the step neither picks its threads nor keeps them awake (`world/pool.rs`),
+so each of its short loops woke them anew. A frame is a plain loop now, and the wheelsets go side by side by their own clock as before.
+Tried beside it: letting the clock choose one thread or all for the step too, which was no faster than that.
+
+What a wheelset sets is written down some twenty notes at a time (`Notebook`), and each was over 200 bytes for the sake of the few that carry a
+body's damping, added inertia or payload. Those stand in a box of their own, so that a note is as long as a row's law; and a row's sides are
+read from the list they stand in rather than drawn from an iterator that hands them over one by one.
+
+C3 8.83 to 7.91 ms a frame (120 frames after 40, three runs of each in turn, four threads), the same hash on one thread and on four, as before.

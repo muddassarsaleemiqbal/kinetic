@@ -139,7 +139,7 @@ impl World {
         wake: &impl Fn(usize),
     ) -> (Asked, Vec<Note>) {
         let (mut asked, mut left) = (Asked::default(), Vec::new());
-        let mut noted = notes.sides.into_iter();
+        let mut noted = &notes.sides[..];
         for note in notes.notes {
             let (row, fine) = match note {
                 Note::Row(row, _) | Note::Sides(row, _) | Note::Friction([row, _], ..) => (self.row_at(row), true),
@@ -235,7 +235,7 @@ impl World {
             self.lone.resident = false;
         }
         asked.lines.into_iter().for_each(|row| self.measure_line(row));
-        asked.rest.into_iter().for_each(|note| self.put_on(note, &mut core::iter::empty()));
+        asked.rest.into_iter().for_each(|note| self.put_on(note, &mut &[][..]));
     }
 }
 

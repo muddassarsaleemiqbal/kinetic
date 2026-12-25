@@ -186,8 +186,9 @@ impl Wheelset {
         // rolled: a coach's sway at 200 km/h turns a sixth of a radian a step.
         let (going, rolling) = (velocity.dot(u.lateral) * dt, spin.cross(toward_left).dot(u.up) * dt);
         let wheel = |side: f64, offset: f64| {
-            let [now, soon] = [offset, offset + side * (going + near * rolling)].map(|o| places(rails.table, o));
-            [0, 1].map(|k: usize| {
+            let now = places(rails.table, offset);
+            let soon = places(rails.table, offset + side * (going + near * rolling));
+            core::array::from_fn(|k| {
                 let (place, own) = now.get(k).copied().flatten()?;
                 let radius = soon.get(k).copied().flatten().map_or(own, |(_, radius)| radius);
                 Some(touch(side, offset, place, radius))

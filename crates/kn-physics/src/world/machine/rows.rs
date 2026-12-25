@@ -47,11 +47,12 @@ impl World {
         let h = solver.step_length();
         rows.clear();
         let at = |i: usize| seats.row.get(i).copied().flatten().map_or(0, |r| r.1);
-        let lent = |e: &ExternalEntry| External {
-            sides: e.sides.map(|s| s.and_then(|s| self.lent_side(seats, &s))),
-            law: self.law_on(e, h, at),
-            partner: e.partner.map(at),
-            was: was(e, h),
+        let lent = |e: &ExternalEntry| {
+            let mut sides = [None; 3];
+            for (lent, side) in sides.iter_mut().zip(&e.sides) {
+                *lent = side.as_ref().and_then(|side| self.lent_side(seats, side));
+            }
+            External { sides, law: self.law_on(e, h, at), partner: e.partner.map(at), was: was(e, h) }
         };
         // One place in the list for each of `own`: a row's partner and its normal are named by theirs.
         let each = own.par_iter().with_min_len(ROWS);
