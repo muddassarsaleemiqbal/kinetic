@@ -3,7 +3,7 @@
 Written by `tools/plan/estimates.py` from the source's own words, not by hand: a constant is here because its doc comment calls it
 an estimate, and leaves this list when it gets a source. For the quality gate's row R9 (`docs/roadmap/phase-1-gate.md`; decision §1449).
 
-681 constants and 196 more numbers inside functions and structures, in 55 crates. An estimate is a number no source we could read gives for the
+686 constants and 196 more numbers inside functions and structures, in 55 crates. An estimate is a number no source we could read gives for the
 thing itself: a typical value from experience of like parts, or one fitted to how a thing is known to behave. Labs and stress scenes are left out,
 since their numbers are choices of a scene.
 
@@ -345,6 +345,7 @@ with one of them moved: what they show is as good as the estimate, and no better
 | Number | Value | What it is | Tests that fail with a quarter more of it, or a fifth less |
 |---|---|---|---|
 | `DRIVER`, `airbag.rs` | `Self { volume: 0.060, depth: Meters::new(0.30), face: SquareMeters::new(0.20), gas: …` | A driver's, in a steering wheel: 60 L, 0.30 m deep, 45 g of gas at 600 K, two vents of 35 mm (sizes of the class; estimates). | not moved yet |
+| `AWAY`, `along.rs` | `10` | After how many steps of the world with no posture asked for what was laid out is left where it is (estimate: they were doing something else). | not moved yet |
 | `WEBBING`, `belt.rs` | `Meters::new(1.2)` | The webbing's free length from anchor to occupant, each (estimate, `docs/decisions.md` §421). | not moved yet |
 | `DAMPING`, `belt.rs` | `1.0e3` | The webbing's damping, N·s/m (estimate, §421). | not moved yet |
 | `COMFORT`, `belt.rs` | `0.01` | The slack a comfort reel leaves at the chest, m, and how fast it winds in, m/s: estimates. | not moved yet |
@@ -536,7 +537,8 @@ with one of them moved: what they show is as good as the estimate, and no better
 | `SHIFT_LEAST`, `step/swing.rs` | `0.2` | The least time the weight takes to shift onto the front foot after a capture step, s (estimate, §361). | not moved yet |
 | `SHIFTED`, `step/swing.rs` | `0.02` | How near the stance foot's quiet-stance point the capture point must come before the rear foot closes up, m (estimate, §361). | not moved yet |
 | `LONGEST_SHIFT`, `step/swing.rs` | `1.0` | The longest the weight may take to shift before the rear foot closes up anyway, s (estimate, §361). | not moved yet |
-| `LEADS`, `stoop.rs` | `0.12` | How much of an arm is left over once the trunk is bent, m, and the most the trunk bends, rad (estimates). How far a hand leads the tool it is driving, m: the arm reaches for where the tool is going, not where it is, and the grip carries it along (an estimate, §1116). | not moved yet |
+| `LEADS`, `stoop.rs` | `0.12` | How far a hand leads the tool it is driving, m: the arm reaches for where the tool is going, not where it is, and the grip carries it along (an estimate, §1116). | not moved yet |
+| `SPARE`, `stoop.rs` | `0.04` | How much of an arm is left over once the trunk is bent, m, and the most the trunk bends, rad (estimates). | not moved yet |
 | `BACK`, `stoop.rs` | `0.4` | How far the back bends before the hips do, how far they do at most, rad, and how fast, rad/s (estimates). | not moved yet |
 | `TURNS_AT`, `stoop.rs` | `6.0` | How fast a joint of an arm at work is turned at most, rad/s: about what a quick reach turns the elbow at (an estimate). | not moved yet |
 | `STIFFER`, `stoop.rs` | `4.0` | How much stiffer an arm is held with a tool in its hand (an estimate: a kilogram beyond the wrist where the hand is half of one). | not moved yet |
@@ -544,6 +546,7 @@ with one of them moved: what they show is as good as the estimate, and no better
 | `DAMPING`, `stop.rs` | `200.0` | Its damping, N·m·s/rad (estimate: about two fifths of critical on half the body's inertia about the ankle, some 37 kg·m²). | not moved yet |
 | `BENT`, `stop.rs` | `10.0 * core::f64::consts::PI / 180.0` | How much further the ankle dorsiflexes with the knee bent and the gastrocnemius slack than with it straight, rad (estimate, 10°: the knee-bent, weight-bearing lunge measure of ankle dorsiflexion reads well past the knee-straight one; | not moved yet |
 | `SLACK_KNEE`, `stop.rs` | `60.0 * core::f64::consts::PI / 180.0` | The knee's flexion by which the gastrocnemius is slack and the ankle has all of [`BENT`], rad (estimate, 60°). | not moved yet |
+| `REMEMBERS`, `support.rs` | `0.15` | How long the support is taken to go on as it did once no foot bears on it, s: a two-footed hop's flight, 0.1 s at the longest seen (estimate, §1509). | not moved yet |
 | `FLOATS`, `swim.rs` | `0.6` | How deep it stands over the lowest of someone who has gone over in it for them to swim, m, and the cosine of the trunk's tilt from which they have gone over (estimates, §960). | not moved yet |
 | `SHOAL`, `swim.rs` | `1.30` | How deep it stands over a swimmer's feet, upright and on the bottom, for them to stand there, m (estimate, §960). | not moved yet |
 | `SETS_OFF`, `swim.rs` | `0.1` | The speed asked over which the swimmer swims along instead of treading water, m/s (estimate, §960). | not moved yet |
@@ -572,6 +575,14 @@ with one of them moved: what they show is as good as the estimate, and no better
 | `DOWN_RATE`, `walk/lift.rs` | `1.0` | The fastest it shrinks walking down, m/s, and how fast its rate may change there, m/s² (estimates, §800). | not moved yet |
 | `LEAN_MOST`, `walk/lift.rs` | `0.35` | The most it leans, rad: 20° (estimate, §441). | not moved yet |
 | `LEAN_RATE`, `walk/lift.rs` | `0.5` | How fast the lean changes, rad/s (estimate, §441). | not moved yet |
+| `LEVEL`, `walk/line.rs` | `0.05` | The rise over a step's run from which the feet go where the ground has them (estimate). | not moved yet |
+| `SAME`, `walk/line.rs` | `0.99966` | The cosine of the turn from which a walk is on another line: a degree and a half (estimate). | not moved yet |
+| `PACE_FROM`, `walk/pace.rs` | `2` | The footfalls after which the walk's own speed is read for its pace (estimate, §503). | not moved yet |
+| `PACE_TIME`, `walk/pace.rs` | `1.0` | The time over which the walk's own speed is low-passed, s: about two steps (estimate, §503). | not moved yet |
+| `PACE_GAIN`, `walk/pace.rs` | `3.0` | How much faster the cadence is set than asked, over the shortfall of the walk's own speed (estimate, §503). | not moved yet |
+| `PACE_MOST`, `walk/pace.rs` | `1.4` | The fastest the cadence is set, over the speed asked (estimate, §503). | not moved yet |
+| `PACE_FASTEST`, `walk/pace.rs` | `1.45` | The fastest the cadence is set by the pace, m/s (estimate, §503): past it the boost tipped the walk over (asked 1.5 m/s, the cadence at 1.1 of it, fell; with no boost the walk reaches 1.31 m/s there and stands). | not moved yet |
+| `PACE_LEVEL_WET`, `walk/pace.rs` | `0.02` | The same in water: level ground only (estimate, §503). | not moved yet |
 | `STILL`, `walk/spot.rs` | `0.1` | How still, m/s, the body is before the first foot lifts (estimate, §582), and how long both feet stand between one step and the next, s (searched, §582). | not moved yet |
 | `OFF`, `walk/spot.rs` | `0.03` | How far inside a foot the capture point has come before that foot lifts, m (estimate, §582). | not moved yet |
 | `MIDDLE`, `walk/spot.rs` | `0.03` | How near the middle between its feet across the facing the body is as the standing law takes over, m (estimate, §582). | not moved yet |
@@ -615,12 +626,6 @@ with one of them moved: what they show is as good as the estimate, and no better
 | `ALONG_FULL`, `walk.rs` | `0.5` | The share from which it follows it at [`ALONG_GAIN`] (estimate, §428). | not moved yet |
 | `ALONG_GAIN`, `walk.rs` | `0.7` | The share of the capture point's call on the step's length that is taken (estimate, §428). | not moved yet |
 | `STEEPEST_SHORTENED`, `walk.rs` | `0.25` | The steepest rise the shortening follows (estimate, §428). | not moved yet |
-| `PACE_FROM`, `walk.rs` | `2` | The footfalls after which the walk's own speed is read for its pace (estimate, §503). | not moved yet |
-| `PACE_TIME`, `walk.rs` | `1.0` | The time over which the walk's own speed is low-passed, s: about two steps (estimate, §503). | not moved yet |
-| `PACE_GAIN`, `walk.rs` | `3.0` | How much faster the cadence is set than asked, over the shortfall of the walk's own speed (estimate, §503). | not moved yet |
-| `PACE_MOST`, `walk.rs` | `1.4` | The fastest the cadence is set, over the speed asked (estimate, §503). | not moved yet |
-| `PACE_FASTEST`, `walk.rs` | `1.45` | The fastest the cadence is set by the pace, m/s (estimate, §503): past it the boost tipped the walk over (asked 1.5 m/s, the cadence at 1.1 of it, fell; with no boost the walk reaches 1.31 m/s there and stands). | not moved yet |
-| `PACE_LEVEL_WET`, `walk.rs` | `0.02` | The same in water: level ground only (estimate, §503). | not moved yet |
 | `BESIDE`, `walk.rs` | `0.3` | How far to each side of the body the ground is read for the foot to set off with, m, and the rise over its run from which one side counts as uphill (estimates, §1221). | not moved yet |
 | `AHEAD`, `walk.rs` | `0.6` | How far ahead the slope is read for it, m (estimate, §960). | not moved yet |
 | `DOWN`, `walk.rs` | `0.55` | The height of the centre of mass under which a walker has fallen, over its standing height (estimate, §960). | not moved yet |
