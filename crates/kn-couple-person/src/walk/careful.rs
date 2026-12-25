@@ -9,6 +9,7 @@
 //! What nobody could see takes their feet from under them, as it does anyone's.
 
 use kn_math::{DVec3, det};
+use kn_person_balance::lipm::G;
 use kn_person_motion::gait::plan::Ground;
 use kn_physics::World;
 use kn_units::MetersPerSecond;
@@ -27,6 +28,9 @@ const APART: f64 = 0.2;
 /// How still, m/s, and how near the middle between the feet across the way, m, the body is before they walk on (tried, §966):
 /// set off any sooner, one walk in twenty-four drifted off to a side and fell.
 const CALM: (f64, f64) = (0.04, 0.015);
+/// The share of the ground's hold that a wind takes from which nobody steps on over ice (tried, §1593: of 96 who cross ice of 0.1, 3 fall
+/// at a seventh of it, 5 m/s, for half a minute, 8 at 0.28 and 46 at 0.42, and none who stand and wait).
+const BLOWN: f64 = 0.25;
 
 impl Person {
     /// Whether the ground is as slick as ice is.
@@ -58,13 +62,19 @@ impl Person {
             && self.ankles(world).is_none_or(|mid| (c - mid).dot(across).abs() < CALM.1)
     }
 
+    /// Whether what they lean against, a wind, takes more than [`BLOWN`] of what the ground holds them with.
+    fn is_blown(&self) -> bool {
+        self.support.feed.length() > BLOWN * self.footing() * G
+    }
+
     /// Where someone asked to go toward `asked` at `speed` steps to instead of walking there; done with it, where they bring
-    /// their feet side by side, for no walk sets off well from a long stance; none off the ice.
+    /// their feet side by side, for no walk sets off well from a long stance; none off the ice. In a wind that takes
+    /// too much of their grip ([`BLOWN`]) they go no farther over it and stand.
     pub(super) fn treads_on(&self, world: &World, asked: DVec3, speed: MetersPerSecond) -> Option<DVec3> {
         if !self.soles.careful {
             return None;
         }
-        let onward = if speed.value() > 0.0 && self.on_ice() { ONWARD } else { 0.0 };
+        let onward = if speed.value() > 0.0 && self.on_ice() && !self.is_blown() { ONWARD } else { 0.0 };
         self.ankles(world).map(|mid| mid + asked * onward)
     }
 }

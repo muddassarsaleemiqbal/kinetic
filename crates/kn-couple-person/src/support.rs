@@ -29,6 +29,9 @@ pub(crate) struct Support {
     pub(crate) velocity: DVec3,
     /// The acceleration fed forward, horizontal, world.
     pub(crate) feed: DVec3,
+    /// The share of it that is the support's own, no wind's and no drag's.
+    #[serde(default)]
+    pub(crate) own: DVec3,
     /// The feed-forward's lean along the heading last step, `a_ff / ω²`, m.
     pub(crate) shift: f64,
     /// The same across the heading, m.
@@ -88,6 +91,7 @@ impl Person {
         let drag = core::mem::take(&mut self.support.drag);
         let gated = self.support.gate.push(world.steps(), flat, Seconds::new(dt.value()));
         self.support.pulling = gated.length() > PULLS;
+        self.support.own = gated;
         self.support.feed = gated + drag;
         self.support.velocity = now.map_or(DVec3::ZERO, |(_, v)| v);
         self.support.last = now;

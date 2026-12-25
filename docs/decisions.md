@@ -38313,3 +38313,21 @@ by itself, and to stop it dead would show.
 reads 9.9 MPa at 240 Hz, 12.2 at 120 and 13.4 at 60. The weld at the boom's foot is then counted 4.6 times as tired as at 240 Hz, and 3.2 times with the mean of two steps'
 pressures. The peak falls to 9.4 MPa at 480 Hz and 9.2 at 960: the oil and what it pushes are first order in the step between them,
 and at 240 Hz that is 7 % too high. A second-order hand-over would mend both.
+
+## 1593. Over ice in a wind: a standing step whose foot slides is given up, nobody steps on where the wind takes a quarter of the hold, and a wind no longer keeps them from a step aside (`lunge/phase.rs`, `walk/careful.rs`, `stand.rs`) (2026-12-25)
+
+**The gap.** The tests of ice in a wind ended after 10 s. Walked for longer (`LaneKind::Icy`, 3 m of ice of 0.1, 96 starts), all 96 fell within 30 s against 10 m/s, and 28 within a minute against 5. Three causes, each seen in the forces under the feet:
+
+- A careful step pushes the body over the front foot off the rear one. The rear one slides back at 0.1 to 0.4 m/s as it does, the feet come apart, the hips go down with the leg that has to reach (§1364), and they sink down between their feet.
+- One that has not got the body over its front foot after 3 s lifted the rear foot all the same and fell back over it.
+- Those who stand take a step aside when their capture point is past the outer foot (§1221), but only on a support that keeps still, and that was read off the acceleration fed forward, which has a wind's lean in it (§1290). So in any wind at all nobody took one.
+
+**Decision.** A standing step is given up, and they stand as they are and set out anew, once its rear foot has slid 40 mm, or once its time is over with the body not yet across. On ice nobody steps on while what they lean against takes more than a quarter of what the ground holds them with; they stand and wait. The step aside asks for the support's own acceleration, and counts the capture point from the lean's own place.
+
+**Found.** Falls of 96, before and after: 5 m/s for a minute 28 and 6, 10 m/s for 30 s 96 and 0 (they stand with one foot on the ice), 0 and 0 in still air. Going on in 7 m/s 8 fall and in 8.5 46; with the quarter 0 and 0. At 0.1 and with 0.75 of it asked for, 10 m/s leaves 0.015 g to walk with.
+
+**Turned down.** Asking more of the grip: the foot slides at 0.1 as it is. Giving a step up after 20 mm: 4 fall for 6, and a third fewer get across.
+
+**Left.** Six of 96 in 5 m/s, most where the ice ends.
+
+**Tests.** `ice_is_crossed_in_a_gentle_wind_and_not_in_a_fresh_one`.

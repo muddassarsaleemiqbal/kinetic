@@ -307,13 +307,15 @@ impl Person {
         else {
             return false;
         };
-        if self.support.feed.length() > STILL || self.brace_across.abs() > 0.0 {
+        // The support's own: with a wind's lean in it nobody in any wind took a step to the side (§1593).
+        if self.support.own.length() > STILL || self.brace_across.abs() > 0.0 {
             return false;
         }
         let across = DVec3::Y.cross(heading);
         let (com, vel) = self.centre_above_ankles(world);
         let omega = kn_person_balance::lipm::omega(self.gravity(world), com.y - mid.y);
-        let out = (com - mid + (vel - self.support.velocity) / omega).dot(across);
+        let leans = self.support.feed / (omega * omega);
+        let out = (com - mid + (vel - self.support.velocity) / omega - leans).dot(across);
         let side = SIDE_REACH * Stance::of(&self.layout).sole_width.value();
         let (l, r) = ((l - mid).dot(across), (r - mid).dot(across));
         out > det::max(l, r) + side || out < det::min(l, r) - side

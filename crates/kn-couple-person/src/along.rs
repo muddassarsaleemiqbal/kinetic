@@ -52,6 +52,7 @@ impl Moved {
         Lunge {
             foot: self.on(l.foot),
             from: self.on(l.from),
+            rear: self.on(l.rear),
             at: self.on(l.at),
             path: l.path.map(|p| p.moved(|at| self.on(at), self.by.y)),
             wrists: l.wrists.map(|w| w.map(|w| self.on(w))),

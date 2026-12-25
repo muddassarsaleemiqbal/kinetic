@@ -29,6 +29,7 @@ impl Person {
             front,
             foot,
             from: c,
+            rear: self.ankle(world, Leg::of(1 - front).ankle).unwrap_or(foot),
             at: c,
             going: v - self.support.velocity,
             lean,

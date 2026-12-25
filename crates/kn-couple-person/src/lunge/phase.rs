@@ -30,6 +30,9 @@ const STANDS: [f64; 3] = [0.05, 0.1, 0.05];
 /// the other, light, would be dragged by its leg as the standing law straightens it.
 const CENTRED: f64 = 0.04;
 
+/// How far the rear foot of a standing step slides back before the step is given up, m (tried at 0.02, 0.04 and 0.08, §1593).
+const SLIDES: f64 = 0.04;
+
 impl Person {
     /// `lunge` as the next step of the world finds it, the front and rear ankles at `(fa, ra)` and the centre of mass's
     /// height standing up at `top`; none once the standing law takes over.
@@ -56,6 +59,7 @@ impl Person {
                     phase: Phase::Both,
                     foot,
                     from: c,
+                    rear: ra,
                     at: c,
                     going: v - self.support.velocity,
                     path: None,
@@ -68,9 +72,18 @@ impl Person {
             Phase::Both if lunge.kind.is_standing_step() && self.past_both_feet(world, &lunge, heading, (fa, ra)) => {
                 None
             }
+            // Nor is one gone on with whose rear foot slides away from under it (§1593).
+            Phase::Both if lunge.kind.is_standing_step() && flat(ra - lunge.rear).length() > SLIDES => None,
             Phase::Both => {
-                if !self.carried_over(world, &lunge, heading, fa) && lunge.t <= LONGEST {
-                    return Some(lunge);
+                if !self.carried_over(world, &lunge, heading, fa) {
+                    if lunge.t <= LONGEST {
+                        return Some(lunge);
+                    }
+                    // A standing step that never got the body over its front foot is given up: they stand as they are, and step again.
+                    // The rear foot lifted all the same, they fell back over it (§1593).
+                    if lunge.kind.is_standing_step() {
+                        return None;
+                    }
                 }
                 let path = lunge.path.unwrap_or_else(|| {
                     let ground = |x: f64, z: f64| self.lunge_ground((lunge.kind, lunge.foot), DVec3::new(x, 0.0, z));

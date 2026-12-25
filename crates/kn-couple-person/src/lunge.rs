@@ -104,6 +104,9 @@ pub(crate) struct Lunge {
     pub(crate) wrists: [Option<DVec3>; 2],
     /// A standing step's place for the ankle of the foot that goes, world, or in a rise the foot's first place while it steps.
     pub(crate) place: Option<DVec3>,
+    /// The rear ankle as the weight began to pass.
+    #[serde(default)]
+    pub(crate) rear: DVec3,
     /// Seconds in the phase [`Phase::Both`].
     pub(crate) t: f64,
     /// Seconds in the phase [`Phase::Beside`].
