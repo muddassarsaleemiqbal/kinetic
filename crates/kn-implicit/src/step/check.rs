@@ -21,8 +21,7 @@ pub(super) const STOP_SLOP: f64 = 1e-6;
 
 /// Row `r`'s rate at the new velocities `vel`.
 fn rate(rows: &Rows, r: usize, vel: &[(DVec3, DVec3)]) -> f64 {
-    let Some(row) = rows.jac.get(r) else { return 0.0 };
-    row.iter().zip(&rows.bodies).take(rows.nb).filter_map(|(j, &i)| vel.get(i).map(|&(v, w)| dot6(j, v, w))).sum()
+    rows.row(r).filter_map(|(j, i)| vel.get(i).map(|&(v, w)| dot6(j, v, w))).sum()
 }
 
 /// Updates one contact's active-set state; returns `(active_set_changed, matrix_block_changed)`.

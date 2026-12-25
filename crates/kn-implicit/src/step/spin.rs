@@ -78,7 +78,7 @@ impl Turning {
         if !beside.is_finite() {
             return None;
         }
-        let (held, _) = gyroscopic(b, axle);
+        let (held, _) = gyroscopic((b, &b.world_inertia()), axle);
         let aims = b.w + back * ((b.ext_torque - held) * h) + odd * borne;
         Some(Self { inertia, aims, last: borne, follows: follows(&(inertia * odd), beside) })
     }
@@ -94,8 +94,8 @@ impl Turning {
 /// `ω × I ω` for one that is on no axle, whose speed stays as it is in the world while it turns. One on an axle takes its
 /// spin round with it (`motion::carried`), so its speed changes by `r × ω` as well, `r` the turn of its axle: `I (r × ω)` more.
 /// For a round rotor the two make `r × I_s ω_s`.
-fn gyroscopic(b: &Body, axle: Option<DVec3>) -> (DVec3, DMat3) {
-    let inertia = b.world_inertia();
+fn gyroscopic((b, inertia): (&Body, &DMat3), axle: Option<DVec3>) -> (DVec3, DMat3) {
+    let inertia = *inertia;
     let held = inertia * b.w;
     let (torque, slope) = (b.w.cross(held), skew(b.w) * inertia - skew(held));
     let Some(axle) = axle else { return (torque, slope) };
@@ -116,8 +116,9 @@ fn halves((b, axle): (&Body, Option<DVec3>), h: f64) -> Option<(DMat3, DMat3, DM
     if b.extra_mass > 0.0 || plain((b, axle), &b.inertia) {
         return None;
     }
-    let a = b.world_inertia() + gyroscopic(b, axle).1 * (0.5 * h);
-    if !firm(&(a - b.world_inertia() * 0.5)) {
+    let inertia = b.world_inertia();
+    let a = inertia + gyroscopic((b, &inertia), axle).1 * (0.5 * h);
+    if !firm(&(a - inertia * 0.5)) {
         return None;
     }
     let back = a.inverse();
@@ -168,13 +169,19 @@ fn round(m: &DMat3) -> bool {
 }
 
 /// The angular velocity after the gyroscopic term `G` over `h`, implicitly: one Newton step on `I (ω − ω₀) + h G(ω) = 0`
-/// (Catto, "Numerical Methods", GDC 2015).
-pub(super) fn damped((b, axle): (&Body, Option<DVec3>), h: f64) -> DVec3 {
-    let axle = axle.filter(|_| !calm(b.w, h));
+/// (Catto, "Numerical Methods", GDC 2015). `inertia` is the body's in the world's axes, where it is known.
+pub(super) fn damped((b, axle): (&Body, Option<DVec3>), inertia: Option<DMat3>, h: f64) -> DVec3 {
+    let calm = calm(b.w, h);
+    let axle = axle.filter(|_| !calm);
     if plain((b, axle), &(b.inertia + b.extra_inertia)) {
         return b.w;
     }
-    let (torque, slope) = gyroscopic(b, axle);
-    let a = if calm(b.w, h) { b.world_inertia() } else { b.world_inertia() + slope * h };
+    let inertia = inertia.unwrap_or_else(|| b.world_inertia());
+    let (torque, a) = if calm {
+        (b.w.cross(inertia * b.w), inertia)
+    } else {
+        let (torque, slope) = gyroscopic((b, &inertia), axle);
+        (torque, inertia + slope * h)
+    };
     if a.determinant().abs() > 0.0 { b.w - a.inverse() * (torque * h) } else { b.w }
 }

@@ -1,6 +1,8 @@
 //! The solver: built once from a model (welds merged, joints and ropes as row groups, the factor's pattern found),
 //! then stepped (`step`), with the reads a caller needs between steps.
 
+mod reactions;
+
 use kn_geom::Shape;
 use kn_math::{DMat3, DQuat, DVec3};
 
@@ -12,26 +14,9 @@ use crate::layout;
 use crate::model::{BodyDesc, Kind, Model, Settings};
 use crate::pair::PairState;
 use crate::rope::{Node, Rope, Span};
-use crate::rows::{BODIES, Contact, Frames, Joint, Joints, Rows, State, Surface, Unit};
+use crate::rows::{BODIES, Contact, Frames, Joint, Joints, Rows, Surface, Unit};
 
-/// One reaction load acting on a body (world frame): its point of application, force (N), and moment (N·m).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ReactionLoad {
-    /// World point of application, m.
-    pub at: DVec3,
-    /// World force on the body, N.
-    pub force: DVec3,
-    /// World moment on the body about `at`, N·m.
-    pub moment: DVec3,
-}
-
-/// Pre-built per-body adjacency index of joints, ground contacts, and pair contacts for O(degree) reaction queries.
-#[derive(Clone, Debug, Default)]
-pub struct ReactionIndex {
-    pub(crate) joints: Vec<Vec<usize>>,
-    pub(crate) ground: Vec<Vec<usize>>,
-    pub(crate) pairs: Vec<Vec<usize>>,
-}
+pub use reactions::{ReactionIndex, ReactionLoad};
 
 /// What a row group is.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
@@ -83,6 +68,9 @@ pub struct Stats {
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Scratch {
     pub free: Vec<(DVec3, DVec3)>,
+    /// Each body's inertia in the world's axes as the step begins, for those in the system (zero for the others).
+    #[serde(skip)]
+    pub inertia: Vec<DMat3>,
     pub x: Vec<f64>,
     pub dx: Vec<f64>,
     pub vel: Vec<(DVec3, DVec3)>,
@@ -155,6 +143,9 @@ pub struct Solver {
     pub(crate) drives: Vec<Option<(usize, f64)>>,
     /// By row group: whether the last active-set check changed it, so the next pass fills it again.
     pub(crate) dirty: Vec<bool>,
+    /// The moving bodies' groups, which come before the rows'; and whether those and the pattern are laid out for them as they are.
+    pub(crate) groups: usize,
+    pub(crate) laid: bool,
     pub(crate) pattern: Pattern,
     pub(crate) factor: Factor,
     pub(crate) scratch: Scratch,
@@ -209,6 +200,7 @@ impl Solver {
                 q_hold: 0.0,
                 turned: false,
                 group: 0,
+                freed: false,
                 force: DVec3::ZERO,
                 reaction_at: DVec3::ZERO,
                 reaction_force: DVec3::ZERO,
@@ -217,9 +209,8 @@ impl Solver {
             j.reaction_at = j.anchor_world(&bodies);
             let (raw, _) = j.measure(&bodies);
             j.zero = if d.start.is_finite() { d.start - raw } else { 0.0 };
-            j.q = raw + j.zero;
+            (j.q, j.q_hold) = (raw + j.zero, raw + j.zero);
             j.qd = j.measure(&bodies).1;
-            j.q_hold = j.q;
             if j.friction > 0.0 && j.qd.abs() > 1e-6 {
                 j.fric = if j.qd > 0.0 { -1 } else { 1 };
             }
@@ -267,6 +258,8 @@ impl Solver {
             rows: Vec::new(),
             drives: Vec::new(),
             dirty: Vec::new(),
+            groups: 0,
+            laid: false,
             pattern: Pattern::default(),
             factor: Factor::new(&Pattern::default(), Vec::new()),
             scratch: Scratch::default(),
@@ -325,12 +318,26 @@ impl Solver {
                 })
             })
             .collect();
-        self.lay_out_rows(groups);
+        (self.groups, self.laid) = (groups, false);
+    }
+
+    /// Lays the row groups out where the step needs others than there are: for what was made or joined since the last one, and for a
+    /// joint that something has begun to lead along its free motion.
+    pub(crate) fn settle_rows(&mut self) {
+        for j in self.joints.iter_mut().filter(|j| !j.freed && j.led()) {
+            j.freed = true;
+            self.laid &= !matches!(j.kind, Kind::Hinge | Kind::Slider);
+        }
+        if !self.laid {
+            self.lay_out_rows();
+        }
     }
 
     /// The row groups (joints, couplings, the ropes' spans as their paths stand) after the `groups` moving bodies, and
     /// the factor's pattern; laid out again when a rope's path changes (`rope/path.rs`), its bodies' groups kept.
-    pub(crate) fn lay_out_rows(&mut self, groups: usize) {
+    pub(crate) fn lay_out_rows(&mut self) {
+        self.laid = true;
+        let groups = self.groups;
         let mut dims = vec![6; groups];
         let spans: usize = self.ropes.iter().map(|r| r.spans.len()).sum();
         let mut rows = Vec::with_capacity(self.joints.len() + self.couplings.len() + spans + self.units.len());
@@ -469,11 +476,6 @@ impl Solver {
                 0.5 * b.mass * b.v.length_squared() + 0.5 * w.dot(b.inertia * w) - b.mass * g.dot(b.x)
             })
             .sum()
-    }
-
-    /// The moving bodies' groups in the system.
-    pub(crate) fn body_groups(&self) -> usize {
-        self.pattern.dims.len() - self.rows.len()
     }
 
     /// Rope `rope` between its ends, m, unstretched: the free lengths of the spans on its path and the arcs on its
@@ -630,83 +632,6 @@ impl Solver {
         self.members.push(Member { group: g, at: DVec3::ZERO, rot: desc.rotation });
         self.group_of.push(None);
         idx
-    }
-
-    /// Builds an adjacency index of active joints, ground contacts, and pair contacts per solver body.
-    #[must_use]
-    pub fn reaction_index(&self) -> ReactionIndex {
-        let n = self.bodies.len();
-        let mut joints = vec![Vec::new(); n];
-        for (ji, j) in self.joints.iter().enumerate() {
-            if let Some(list) = joints.get_mut(j.a) {
-                list.push(ji);
-            }
-            if let Some(list) = joints.get_mut(j.b) {
-                list.push(ji);
-            }
-        }
-        let mut ground = vec![Vec::new(); n];
-        for (ci, c) in self.contacts.iter().enumerate() {
-            if c.state != State::Off
-                && let Some(list) = ground.get_mut(c.body)
-            {
-                list.push(ci);
-            }
-        }
-        let mut pairs = vec![Vec::new(); n];
-        for (pi, p) in self.pairs.contacts.iter().enumerate() {
-            if p.body_a != usize::MAX
-                && let Some(list) = pairs.get_mut(p.body_a)
-            {
-                list.push(pi);
-            }
-            if let Some(list) = pairs.get_mut(p.body_b) {
-                list.push(pi);
-            }
-        }
-        ReactionIndex { joints, ground, pairs }
-    }
-
-    /// Collects all joint and contact reaction loads acting on model body `body` using `index`.
-    pub fn indexed_loads(&self, index: &ReactionIndex, body: usize, out: &mut Vec<ReactionLoad>) {
-        out.clear();
-        let Some(&m) = self.members.get(body) else { return };
-        let g = m.group;
-        let h = self.settings.step;
-        if h <= 0.0 {
-            return;
-        }
-        for &ji in index.joints.get(g).into_iter().flatten() {
-            let Some(j) = self.joints.get(ji) else { continue };
-            if j.reaction_force == DVec3::ZERO && j.reaction_moment == DVec3::ZERO {
-                continue;
-            }
-            let sign = if j.b == g { 1.0 } else { -1.0 };
-            out.push(ReactionLoad {
-                at: j.reaction_at,
-                force: j.reaction_force * sign,
-                moment: j.reaction_moment * sign,
-            });
-        }
-        for &ci in index.ground.get(g).into_iter().flatten() {
-            let Some(c) = self.contacts.get(ci) else { continue };
-            let force = DVec3::new(c.impulse[1], c.impulse[0], c.impulse[2]) / h;
-            if force != DVec3::ZERO {
-                out.push(ReactionLoad { at: c.point, force, moment: DVec3::ZERO });
-            }
-        }
-        for &pi in index.pairs.get(g).into_iter().flatten() {
-            let Some(p) = self.pairs.contacts.get(pi) else { continue };
-            let f_on_b = (p.normal * p.impulse[0] + p.t1 * p.impulse[1] + p.t2 * p.impulse[2]) / h;
-            if f_on_b == DVec3::ZERO {
-                continue;
-            }
-            if p.body_b == g {
-                out.push(ReactionLoad { at: p.point_b, force: f_on_b, moment: DVec3::ZERO });
-            } else {
-                out.push(ReactionLoad { at: p.point_a, force: -f_on_b, moment: DVec3::ZERO });
-            }
-        }
     }
 }
 

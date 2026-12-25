@@ -55,7 +55,7 @@ impl Solver {
     /// slides, what was asked of it while it sticks, none while the joint stands on a stop.
     #[must_use]
     pub fn friction_borne(&self, joint: usize) -> f64 {
-        let Some(j) = self.joint(joint).filter(|j| j.friction > 0.0 && j.limit == 0) else { return 0.0 };
+        let Some(j) = self.joint(joint).filter(|j| j.freed && j.friction > 0.0 && j.limit == 0) else { return 0.0 };
         if j.fric != 0 {
             return j.friction;
         }

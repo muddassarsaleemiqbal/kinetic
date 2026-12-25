@@ -22,12 +22,14 @@ pub(crate) enum Late {
     Apply(usize, usize),
 }
 
-/// Work a thread can do alone: whole subtrees, their columns in elimination order, their slots ending at `end`
-/// and the products of their updates into the top ending at `cross_end` (each starting at the share before's end).
+/// Work a thread can do alone: whole subtrees, their columns in elimination order, their slots ending at `end`, their
+/// unknowns at `unknowns` and the products of their updates into the top at `cross_end` (each starting at the share
+/// before's end).
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Share {
     pub columns: Vec<usize>,
     pub end: usize,
+    pub unknowns: usize,
     pub cross_end: usize,
 }
 
@@ -137,27 +139,33 @@ impl Pattern {
     }
 
     /// Renumbers the slots: each share's columns' slots in turn (a column's diagonal, then its entries), then the
-    /// top's; and records each share's range.
+    /// top's, and the unknowns the same way; and records each share's range.
     fn renumber(&mut self, shares: &[Vec<usize>], top: &[usize]) {
         let mut perm = vec![usize::MAX; self.slots];
-        let mut next = 0;
-        let place = |p: &Self, k: usize, perm: &mut [usize], next: &mut usize| {
-            perm[p.diag[p.order[k]]] = *next;
+        let (mut next, mut unknowns) = (0, 0);
+        let mut place = |p: &mut Self, k: usize, perm: &mut [usize], next: &mut usize| {
+            let g = p.order[k];
+            p.offset[g] = unknowns;
+            unknowns += p.dims[g];
+            perm[p.diag[g]] = *next;
             *next += 1;
             for &(_, slot) in &p.col[p.col_start[k]..p.col_start[k + 1]] {
                 perm[slot] = *next;
                 *next += 1;
             }
+            unknowns
         };
         for cols in shares {
+            let mut last = 0;
             for &k in cols {
-                place(self, k, &mut perm, &mut next);
+                last = place(self, k, &mut perm, &mut next);
             }
-            self.shares.push(Share { columns: cols.clone(), end: next, cross_end: 0 });
+            self.shares.push(Share { columns: cols.clone(), end: next, unknowns: last, cross_end: 0 });
         }
         for &k in top {
             place(self, k, &mut perm, &mut next);
         }
+        self.top = top.to_vec();
         let map = |s: usize| perm.get(s).copied().unwrap_or(usize::MAX);
         for d in &mut self.diag {
             *d = map(*d);

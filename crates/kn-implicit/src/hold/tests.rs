@@ -1,4 +1,4 @@
-//! A brake put on a weighted arm and eased off, and a sprung slide that turns back.
+//! A brake put on a weighted arm and eased off, a sprung slide that turns back, and pins that nothing leads until something does.
 
 use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
@@ -106,4 +106,42 @@ fn a_slide_that_turns_back_is_not_held_past_its_friction() {
     // At rest within the 0.1 mm either side of its spring's rest that its friction holds.
     let (at, rate) = s.joint_motion(0);
     assert!(rate.abs() < 1e-6 && at.abs() < 1e-4 * 1.01, "{at} m, {rate} m/s");
+}
+
+/// A pin that nothing holds, slows or drives has no row for its turning. A chain of three swings bit for bit as one whose pins have
+/// it from the start, before one of them is driven and after.
+#[test]
+fn a_pin_without_its_idle_row_swings_as_with_it() {
+    let turned = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+    let mut model = Model { bodies: vec![body(0.0, DVec3::ZERO, true)], ..Model::default() };
+    for k in 0..3_u32 {
+        model.bodies.push(body(4.0, DVec3::new(f64::from(k) + 0.5, 0.0, 0.0), false));
+        let [parent, child] = [k, k + 1].map(|i| usize::try_from(i).unwrap());
+        model.joints.push(JointDesc {
+            parent,
+            child,
+            kind: Kind::Hinge,
+            anchor_parent: DVec3::X * if k == 0 { 0.0 } else { 0.5 },
+            frame_parent: turned,
+            anchor_child: DVec3::X * -0.5,
+            frame_child: turned,
+            stiffness: 0.0,
+            damping: 0.0,
+            friction: 0.0,
+            limits: None,
+            start: 0.0,
+        });
+    }
+    let [mut bare, mut whole] = [Solver::new(&model, Settings::default()), Solver::new(&model, Settings::default())];
+    whole.joints.iter_mut().for_each(|j| j.freed = true);
+    for (steps, rows) in [(100, 15), (100, 16)] {
+        for s in [&mut bare, &mut whole] {
+            s.set_drive(1, if rows == 16 { 30.0 } else { 0.0 }, 0.0);
+            (0..steps).for_each(|_| s.step());
+        }
+        assert_eq!((bare.size().0, whole.size().0), (18 + rows, 36));
+        for i in 1..4 {
+            assert_eq!(bare.body_state(i), whole.body_state(i), "body {i} with {rows} rows");
+        }
+    }
 }

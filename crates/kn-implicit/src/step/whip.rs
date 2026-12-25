@@ -8,6 +8,7 @@
 
 use kn_math::DVec3;
 
+use crate::body::Body;
 use crate::motion::{Motion, split};
 use crate::rows::bends;
 use crate::solver::Solver;
@@ -23,6 +24,13 @@ impl Solver {
     /// Has the joints' rows in `x` hold for the bodies' turns as they come out.
     pub(super) fn follow_whips(&mut self, x: &mut [f64]) {
         let h = self.settings.step;
+        // Without its spin a body has turned no further from what was reckoned with than with it: where that is little enough for every
+        // body, no joint need be looked at.
+        let little = |(b, i): (&Body, usize)| (self.velocity(i, x).1 - b.w).length() * h < 0.999 * TURNED;
+        let whole = |i: usize| self.group_of.get(i).copied().flatten().is_some();
+        if self.bodies.iter().zip(0..).filter(|&(_, i)| whole(i)).all(little) {
+            return;
+        }
         let mut reckoned: Vec<DVec3> = Vec::new();
         let mut last = f64::INFINITY;
         let mut kept: Vec<f64> = Vec::new();

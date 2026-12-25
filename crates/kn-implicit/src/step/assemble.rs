@@ -6,13 +6,14 @@
 )]
 
 use kn_math::DVec3;
+use rayon::prelude::*;
 
 use crate::body::Body;
 use crate::model::Settings;
 use crate::rows::{Contact, Frames, Rows, State, coupling_rows, joint_rows};
 use crate::solver::{Owner, Solver};
 use crate::step::steady::{carry_on, stiffen};
-use crate::step::{Fast, find};
+use crate::step::{APIECE, Fast, WIDE, find};
 
 /// One of a contact's rows this pass: a unit axis of the world, its two turning arms about the body's centre (the
 /// Jacobian's other three numbers are zero, so nothing is multiplied by them), its `Σ` and its right side.
@@ -132,9 +133,7 @@ impl Solver {
             fast,
             ..
         } = self;
-        let s = *settings;
-        let h = s.step;
-        let g = s.gravity;
+        let (s, h, g) = (*settings, settings.step, settings.gravity);
         // No clearing of the whole matrix: every block assembly accumulates into (a body's diagonal) is zeroed below
         // before it is, and every other entry is written outright, the same entries each time (a row group's
         // diagonal and its Jacobian blocks), so the rest stays zero from the factor's making.
@@ -157,9 +156,7 @@ impl Solver {
             );
             stiffen(bodies, (joints, &scratch.frames), ropes, group_of, (pattern, factor), &mut scratch.stiffen_k, h);
             carry_on(bodies, group_of, (scratch, pattern), x);
-            for (at, c) in drags.iter().filter_map(|(body, c)| Some((pattern.diag[group_of[*body]?], c))) {
-                factor.a[at].iter_mut().zip(c.as_flattened()).for_each(|(to, c)| *to += h * c);
-            }
+            drag(drags, group_of, pattern, factor, h);
             scratch
                 .base_diag
                 .iter_mut()
@@ -171,18 +168,26 @@ impl Solver {
         fold_contacts(contacts, bodies, free, group_of, pattern, factor, x, &s, again, &scratch.body_dirty);
         fold_units(units, group_of, pattern, factor, x, (again, &scratch.body_dirty));
         rub_rims(ropes, bodies, group_of, pattern, x, h);
+        let make = |group: &mut Rows, owner: Owner| {
+            fill(group, owner, (joints, &scratch.frames, fast), couplings, (ropes, units), bodies, &s)
+        };
+        // Made by many threads they are gone through once more to be laid out, so on one each is laid as it is made.
+        let apart = rows.len() >= WIDE && rayon::current_num_threads() > 1;
+        if apart {
+            let all = rows.par_iter_mut().zip(&mut *drives).zip(&*dirty).with_min_len(APIECE);
+            all.filter(|(_, dirty)| !again || **dirty).for_each(|(((group, owner), drive), _)| {
+                *drive = make(group, *owner);
+            });
+        }
         let first = pattern.dims.len() - rows.len();
         let mut e = 0;
         for (k, (group, owner)) in rows.iter_mut().enumerate() {
             let refill = !again || dirty[k];
-            if again && refill {
-                factor.touch(pattern.diag[first + k]);
-                for &(at, _) in &pattern.edge[e..e + group_edges(group, group_of)] {
-                    factor.touch(at);
-                }
+            if refill && !apart {
+                drives[k] = make(group, *owner);
             }
-            if refill {
-                drives[k] = fill(group, *owner, (joints, &scratch.frames, fast), couplings, (ropes, units), bodies, &s);
+            if again && refill {
+                touch_group(factor, pattern, first + k, &pattern.edge[e..e + group_edges(group, group_of)]);
             }
             let drive = drives[k];
             let gk = first + k;
@@ -202,7 +207,7 @@ impl Solver {
                 if let Some((fr, force)) = drive {
                     let ob = pattern.offset[gb];
                     for c in 0..6 {
-                        x[ob + c] += h * force * group.jac[fr][slot][c];
+                        x[ob + c] += h * force * group.jac[slot][fr][c];
                     }
                 }
                 if let Owner::External(u) = *owner {
@@ -214,10 +219,31 @@ impl Solver {
     }
 }
 
+/// Notes that row group `g`'s blocks, its diagonal and its `edges`, are about to be written.
+fn touch_group(factor: &mut crate::kkt::Factor, pattern: &crate::kkt::Pattern, g: usize, edges: &[(usize, bool)]) {
+    factor.touch(pattern.diag[g]);
+    for &(at, _) in edges {
+        factor.touch(at);
+    }
+}
+
+/// What something round a body slows it with as it moves, over a step of `h`, in its block.
+fn drag(
+    drags: &[(usize, [[f64; 6]; 6])],
+    group_of: &[Option<usize>],
+    pattern: &crate::kkt::Pattern,
+    factor: &mut crate::kkt::Factor,
+    h: f64,
+) {
+    for (at, c) in drags.iter().filter_map(|(body, c)| Some((pattern.diag[group_of[*body]?], c))) {
+        factor.a[at].iter_mut().zip(c.as_flattened()).for_each(|(to, c)| *to += h * c);
+    }
+}
+
 /// Writes the rows of `group` on its body `slot` into their block, by rows or, `transposed`, by columns.
 fn lay_edge(blk: &mut [f64; 36], group: &Rows, slot: usize, transposed: bool) {
-    for (r, row) in group.jac.iter().enumerate().take(group.n) {
-        for (c, &v) in row[slot].iter().enumerate() {
+    for (r, row) in group.jac[slot].iter().enumerate().take(group.n) {
+        for (c, &v) in row.iter().enumerate() {
             blk[if transposed { c * 6 + r } else { r * 6 + c }] = v;
         }
     }
@@ -257,7 +283,7 @@ fn fill_bodies(
         let blk = &mut factor.a[pattern.diag[g_idx]];
         *blk = [0.0; 36];
         let m_tot = b.total_mass();
-        let iw = find(fast, i).and_then(|f| f.turning).map_or_else(|| b.world_inertia(), |t| t.inertia);
+        let iw = find(fast, i).and_then(|f| f.turning).map_or_else(|| scratch.inertia[i], |t| t.inertia);
         for k in 0..3 {
             blk[k * 6 + k] = m_tot;
             for c in 0..3 {

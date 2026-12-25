@@ -1,5 +1,4 @@
-//! The numeric block `LDLᵀ`, right-looking over the pattern's columns or split across threads by subtrees, and its
-//! solve; and a partial re-factorisation that redoes only the columns on the elimination-tree paths of the blocks a
+//! The numeric block `LDLᵀ`, right-looking over the pattern's columns or split across threads by subtrees; and a partial re-factorisation that redoes only the columns on the elimination-tree paths of the blocks a
 //! pass changed (a change to column `k` reaches only `k` and its ancestors: Liu, "The role of elimination trees in sparse factorization",
 //! SIAM J. Matrix Anal. Appl. 11(1), 1990; Davis and Hager, "Multiple-rank modifications of a sparse Cholesky
 //! factorization", SIAM J. Matrix Anal. Appl. 22(4), 2001).
@@ -30,7 +29,7 @@ pub(crate) struct Factor {
     /// runs, a slot whose column is not yet scaled holds its working block instead: the assembled one less the updates
     /// so far, scaled in place when its column comes (§78).
     #[serde(with = "kn_save::array::vec")]
-    vals: Vec<Block>,
+    pub(super) vals: Vec<Block>,
     /// The products of the shares' updates into the top, made side by side and subtracted in order after.
     #[serde(with = "kn_save::array::vec")]
     cross: Vec<Block>,
@@ -43,12 +42,12 @@ pub(crate) struct Factor {
     /// Pivots raised to the floor in the last factorisation.
     pub raised: usize,
     /// The last kept solve's right side and its forward half (`y`), by unknown ([`Factor::solve_kept`]).
-    kept_rhs: Vec<f64>,
-    kept_fwd: Vec<f64>,
+    pub(super) kept_rhs: Vec<f64>,
+    pub(super) kept_fwd: Vec<f64>,
     /// By position: whether its kept forward value is out of date, its column redone since the last kept solve.
-    stale: Vec<bool>,
+    pub(super) stale: Vec<bool>,
     /// Whether `kept_rhs` and `kept_fwd` belong to the factor as it stands, but for the columns `stale` holds.
-    kept: bool,
+    pub(super) kept: bool,
 }
 
 /// The smallest pivot a diagonal block's Cholesky keeps.
@@ -168,110 +167,6 @@ impl Factor {
         }
     }
 
-    /// Solves the factorised system in place: `x` holds the right side, by each group's unknowns. The factor is
-    /// `M S Mᵀ`, `M` block lower with the diagonals' Cholesky factors `L_kk` and the column blocks `s_k Y_jk`, `S` each
-    /// group's sign: so forward `y_k = L_kk⁻¹ (b_k − Σ M_kc y_c)`, then back `x_k = L_kk⁻ᵀ s_k (y_k − Σ Y_jkᵀ x_j)`
-    /// (George and Liu, 1981, §5.2; the signs as for a quasi-definite matrix, Vanderbei, "Symmetric quasidefinite
-    /// matrices", SIAM J. Optim. 5(1), 1995).
-    pub(crate) fn solve(&self, p: &Pattern, x: &mut [f64]) {
-        self.forward_all(p, x);
-        self.backward_all(p, x);
-    }
-
-    /// [`Factor::solve`], keeping its right side and forward half for the next pass. After a partial
-    /// re-factorisation, a column whose path to the root nothing changed, neither its blocks (`stale`, from
-    /// [`Factor::refactor`]) nor the right side below it, has the same forward value as before: its subtree alone
-    /// decides it (Liu 1990). Only the other columns are made again, each from its right side less its row's blocks
-    /// times their columns' values in elimination order, the same subtractions in the same order as the whole
-    /// forward solve makes them, so the result is the whole solve's bit for bit. The back half is always whole.
-    pub(crate) fn solve_kept(&mut self, p: &Pattern, x: &mut [f64]) {
-        let reuse = self.kept
-            && self.kept_rhs.len() == x.len()
-            && self.kept_fwd.len() == x.len()
-            && self.stale.len() == p.order.len();
-        if reuse {
-            self.forward_again(p, x);
-        } else {
-            self.kept_rhs.clear();
-            self.kept_rhs.extend_from_slice(x);
-            self.forward_all(p, x);
-            self.kept_fwd.clear();
-            self.kept_fwd.extend_from_slice(x);
-            self.kept = true;
-        }
-        self.stale.fill(false);
-        self.backward_all(p, x);
-    }
-
-    /// The forward half over every column: `y_k = L_kk⁻¹ (b_k − Σ M_kc y_c)`, each column's values pushed down
-    /// into the later rows as it is done.
-    fn forward_all(&self, p: &Pattern, x: &mut [f64]) {
-        for (k, c) in p.columns.iter().enumerate() {
-            let (o, d, s) = (at(c.offset), at(c.dims), self.sign[at(c.group)]);
-            let own = &mut x[o..o + d];
-            dense::forward(&self.vals[at(c.diag)], d, own);
-            let mut tmp = [0.0; 6];
-            for (t, &v) in tmp.iter_mut().zip(&*own) {
-                *t = s * v;
-            }
-            for b in &p.below[p.col_start[k]..p.col_start[k + 1]] {
-                let (oj, dj) = (at(b.offset), at(b.dims));
-                dense::sub_ax(&mut x[oj..oj + dj], &self.vals[at(b.slot)], d, &tmp);
-            }
-        }
-    }
-
-    /// The forward half from the kept one: the redone columns, and every column on the path from a row whose right
-    /// side changed, made again row by row; the rest copied.
-    fn forward_again(&mut self, p: &Pattern, x: &mut [f64]) {
-        for (k, &g) in p.order.iter().enumerate() {
-            let (o, d) = (p.offset[g], p.dims[g]);
-            if self.kept_rhs[o..o + d].iter().zip(&x[o..o + d]).any(|(a, b)| a.to_bits() != b.to_bits()) {
-                let mut at = k;
-                while at != usize::MAX && !self.stale[at] {
-                    self.stale[at] = true;
-                    at = p.parent[at];
-                }
-            }
-        }
-        self.kept_rhs.copy_from_slice(x);
-        let mut tmp = [0.0; 6];
-        for (k, &g) in p.order.iter().enumerate() {
-            let (o, d) = (p.offset[g], p.dims[g]);
-            if !self.stale[k] {
-                x[o..o + d].copy_from_slice(&self.kept_fwd[o..o + d]);
-                continue;
-            }
-            for (&(c, _), b) in p.row[p.row_start[k]..p.row_start[k + 1]].iter().zip(&p.left[p.row_start[k]..]) {
-                let (oc, dc, slot, sc) = (at(b.offset), at(b.dims), at(b.slot), self.sign[p.order[c]]);
-                for (t, &v) in tmp[..dc].iter_mut().zip(&self.kept_fwd[oc..oc + dc]) {
-                    *t = sc * v;
-                }
-                dense::sub_ax(&mut x[o..o + d], &self.vals[slot], dc, &tmp);
-            }
-            dense::forward(&self.vals[p.diag[g]], d, &mut x[o..o + d]);
-            self.kept_fwd[o..o + d].copy_from_slice(&x[o..o + d]);
-        }
-    }
-
-    /// The back half over every column: `x_k = L_kk⁻ᵀ s_k (y_k − Σ Y_jkᵀ x_j)`.
-    fn backward_all(&self, p: &Pattern, x: &mut [f64]) {
-        for (k, c) in p.columns.iter().enumerate().rev() {
-            let (o, d, s) = (at(c.offset), at(c.dims), self.sign[at(c.group)]);
-            let mut tmp = [0.0; 6];
-            tmp[..d].copy_from_slice(&x[o..o + d]);
-            for b in &p.below[p.col_start[k]..p.col_start[k + 1]] {
-                let (oj, dj) = (at(b.offset), at(b.dims));
-                dense::sub_atx(&mut tmp, &self.vals[at(b.slot)], d, &x[oj..oj + dj]);
-            }
-            for t in &mut tmp {
-                *t *= s;
-            }
-            dense::backward(&self.vals[at(c.diag)], d, &mut tmp);
-            x[o..o + d].copy_from_slice(&tmp[..d]);
-        }
-    }
-
     /// Notes that assembly is about to write slot `slot`'s block, keeping it as it is (once a slot between
     /// factorisations); only noted blocks are looked at for changes. Nothing while nothing is saved.
     pub(crate) fn touch(&mut self, slot: usize) {
@@ -356,7 +251,7 @@ fn share_work(p: &Pattern, a: &[Block], sign: &[f64], share: &Share, part: &mut 
 
 /// A narrow index as the slices take it.
 #[inline(always)]
-fn at(x: u32) -> usize {
+pub(super) fn at(x: u32) -> usize {
     usize::try_from(x).unwrap_or(usize::MAX)
 }
 

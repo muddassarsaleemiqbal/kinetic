@@ -44,6 +44,8 @@ pub(crate) struct Joint {
     pub turned: bool,
     /// Its row group.
     pub group: usize,
+    /// Whether that has a row for its free motion ([`Joint::rows`]); once something has asked for one it keeps it.
+    pub freed: bool,
     /// What share each of its bodies is of all that hangs together on that side of it (`layout.rs`).
     pub carries: [f64; 2],
     /// The force its anchor rows put on body `b` last tick (on `a` the opposite), world, N.
@@ -90,13 +92,21 @@ impl Frames {
 }
 
 impl Joint {
-    /// How many rows its group has.
+    /// How many rows its group has: a hinge or a slider that nothing holds, slows or drives along its free motion has none for that. It
+    /// would be a row that is off, and the elimination would go through it all the same.
     pub(crate) fn rows(&self) -> usize {
         match self.kind {
+            Kind::Hinge | Kind::Slider if !self.freed => 5,
             Kind::Hinge | Kind::Slider | Kind::Fixed => 6,
             Kind::Ball if self.stiffness > 0.0 || self.damping > 0.0 => 6,
             Kind::Ball => 3,
         }
+    }
+
+    /// Whether something holds, slows or drives it along its free motion.
+    pub(crate) fn led(&self) -> bool {
+        self.limits.is_some()
+            || [self.stiffness, self.damping, self.friction, self.drive, self.drive_damping].iter().any(|&x| x != 0.0)
     }
 
     /// Its child anchor position in world coordinates.
@@ -162,12 +172,11 @@ impl Pen<'_> {
     /// velocities. Each number is a sum from zero, as [`Rows::add`] makes it (a plain write would keep a `−0`).
     fn row(&mut self, r: usize, lin: DVec3, ang_a: DVec3, ang_b: DVec3) -> f64 {
         let Self { rows, slots, vel } = self;
-        let Some(row) = rows.jac.get_mut(r) else { return 0.0 };
         let mut rates = [None; 2];
         for ((lin, ang), ((slot, &(v, w)), rate)) in
             [(-lin, -ang_a), (lin, ang_b)].into_iter().zip(slots.iter().zip(vel.iter()).zip(&mut rates))
         {
-            let Some((at, j)) = slot.and_then(|s| row.get_mut(s).map(|j| (s, j))) else { continue };
+            let Some((at, j)) = slot.and_then(|s| rows.jac.get_mut(s)?.get_mut(r).map(|j| (s, j))) else { continue };
             *j = [lin.x, lin.y, lin.z, ang.x, ang.y, ang.z].map(|x| 0.0 + x);
             *rate = Some((at, dot6(j, v, w)));
         }
@@ -267,7 +276,7 @@ pub(crate) fn joint_rows(
             return None;
         }
     }
-    free_row(j, f, (s, bodies), &hold, &mut pen, r)
+    if pen.rows.n > r { free_row(j, f, (s, bodies), &hold, &mut pen, r) } else { None }
 }
 
 /// The spring's row of a joint along or about `axis` with a damping of `c` and a drive that falls by `fall`, stable at any stiffness.

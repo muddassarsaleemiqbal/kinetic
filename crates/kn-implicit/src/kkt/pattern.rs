@@ -42,7 +42,7 @@ pub(crate) struct Update {
 pub(crate) struct Pattern {
     /// Each group's size (6 for a body, its rows for a row group), by group.
     pub dims: Vec<usize>,
-    /// Each group's first unknown, by group.
+    /// Each group's first unknown, by group: a share's come together, the shares' in turn, and the top's last.
     pub offset: Vec<usize>,
     /// The groups in elimination order.
     pub order: Vec<usize>,
@@ -82,6 +82,8 @@ pub(crate) struct Pattern {
     pub fresh: Vec<usize>,
     /// Whole subtrees that threads factorise side by side (empty for one thread), slots renumbered to lie together.
     pub shares: Vec<Share>,
+    /// The positions of the columns above every share, in elimination order.
+    pub top: Vec<usize>,
     /// The top's factorisation after the shares': each top column's scaling and every update into a top slot, from
     /// a share's column or the top's, in a whole factorisation's order.
     pub late: Vec<Late>,

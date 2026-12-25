@@ -124,6 +124,10 @@ impl Solver {
 
     /// Seats new units in the system as it stands, or lays it out again where they join other bodies than the last did.
     fn seat_units(&mut self) {
+        if !self.laid {
+            self.lay_out();
+            return;
+        }
         let groups = self.unit_groups();
         let first = self.rows.iter().position(|(_, o)| matches!(o, Owner::External(_))).unwrap_or(self.rows.len());
         let had = self.rows.get(first..).unwrap_or(&[]);

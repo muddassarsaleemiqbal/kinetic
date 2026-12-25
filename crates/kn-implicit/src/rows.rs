@@ -34,8 +34,9 @@ pub(crate) struct Rows {
     pub nb: usize,
     /// Its rows.
     pub n: usize,
-    /// Each row's Jacobian on each body: linear then angular, world.
-    pub jac: [[[f64; 6]; BODIES]; ROWS],
+    /// The rows' Jacobians on each body: linear then angular, world. Body by body, so that a joint's lie together at the start, a
+    /// third of the whole, and nothing of the rest is read on the way through a machine's rows.
+    pub jac: [[[f64; 6]; ROWS]; BODIES],
     /// Each row's `Σ`.
     pub sigma: [f64; ROWS],
     /// Each row's right side.
@@ -53,7 +54,7 @@ impl Rows {
             bodies: b,
             nb: bodies.len().min(BODIES),
             n,
-            jac: [[[0.0; 6]; BODIES]; ROWS],
+            jac: [[[0.0; 6]; ROWS]; BODIES],
             sigma: [OFF; ROWS],
             rhs: [0.0; ROWS],
         }
@@ -63,8 +64,8 @@ impl Rows {
     pub(crate) fn clear(&mut self) {
         // Only its own rows' slots of the bodies it joins: nothing writes the other slots (`add` finds a slot among
         // them) or the rows past `n` (every feature fills the rows it was made with), so they stay as `new` left them.
-        for row in self.jac.iter_mut().take(self.n) {
-            for j in row.iter_mut().take(self.nb) {
+        for rows in self.jac.iter_mut().take(self.nb) {
+            for j in rows.iter_mut().take(self.n) {
                 *j = [0.0; 6];
             }
         }
@@ -82,7 +83,7 @@ impl Rows {
     /// Adds `lin, ang` to row `r`'s Jacobian on body `i` (nothing for a body the group does not join).
     pub(crate) fn add(&mut self, r: usize, i: usize, lin: DVec3, ang: DVec3) {
         let Some(s) = self.slot(i) else { return };
-        if let Some(j) = self.jac.get_mut(r).and_then(|row| row.get_mut(s)) {
+        if let Some(j) = self.jac.get_mut(s).and_then(|rows| rows.get_mut(r)) {
             let [a, b, c, d, e, f] = j;
             *a += lin.x;
             *b += lin.y;
@@ -93,15 +94,14 @@ impl Rows {
         }
     }
 
+    /// Row `r`'s Jacobian on each of the bodies it joins, with that body.
+    pub(crate) fn row(&self, r: usize) -> impl Iterator<Item = (&[f64; 6], usize)> {
+        self.jac.iter().zip(&self.bodies).take(self.nb).filter_map(move |(rows, &i)| rows.get(r).map(|j| (j, i)))
+    }
+
     /// Row `r`'s rate `G v` at the bodies' velocities.
     pub(crate) fn rate(&self, r: usize, bodies: &[Body]) -> f64 {
-        let Some(row) = self.jac.get(r) else { return 0.0 };
-        row.iter()
-            .zip(&self.bodies)
-            .take(self.nb)
-            .filter_map(|(j, &i)| bodies.get(i).map(|b| (j, b)))
-            .map(|(j, b)| dot6(j, b.v, b.w))
-            .sum()
+        self.row(r).filter_map(|(j, i)| bodies.get(i).map(|b| (j, b))).map(|(j, b)| dot6(j, b.v, b.w)).sum()
     }
 
     /// Row `r` as SPOOK's row of compliance `eps` and damping time `tau` at violation `g`, step `h`.

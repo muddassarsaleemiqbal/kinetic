@@ -287,7 +287,7 @@ impl Unit {
         for r in 0..rows.n {
             let on = r < self.on.line.n;
             for slot in 0..rows.nb {
-                rows.jac[r][slot] = if on { self.mixed(r, slot) } else { [0.0; 6] };
+                rows.jac[slot][r] = if on { self.mixed(r, slot) } else { [0.0; 6] };
             }
             let (sigma, rhs) = if on { (self.on.line.sigma[r], self.on.line.rhs[r]) } else { (OFF, 0.0) };
             rows.set(r, sigma, rhs);

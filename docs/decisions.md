@@ -37320,3 +37320,17 @@ tick's, is exact and needs no new bookkeeping inside the world.
 Left to whoever owns the weather, with the numbers above. Not built here: a missed stir leaves a patch's water, frost
 or snow standing where it should have moved, which is a wrong answer in the thing the whole terrain rests on, and that
 wants the time to do properly rather than the end of a long day. Reverted whole; nothing of it is on main.
+## 1555. A big machine's rows and solves go to every thread, a joint's numbers lie together, and an idle pin has no idle row (`kn-implicit` `kkt/solve.rs`, `step/assemble.rs`, `rows.rs`, `rows/joint.rs`; gate row F5, speed list S9 and S11) (2026-12-25)
+
+**The gap.** A-monster is one frame of 1,086 bodies in 1,424 joints on the machine solver, and ran at the same speed on one thread as on four: only its factorisation was split. A look with fresh eyes found four things, none of which changes a bit of any result.
+
+- **Rows and solves on one thread.** They are now filled side by side, and a solve goes by the shares the factorisation has: before the elimination tree's top on the way forward, after it on the way back (George, Heath, Liu & Ng, 1989). The unknowns are laid share by share for it, so each thread has a stretch of its own. What the top takes from the shares it takes itself, row by row in elimination order, so every sum is one thread's, term for term.
+- **A row group's Jacobians lay row by row over six bodies' room.** A joint joins two, so a third of what was read was used. They lie body by body now.
+- **A pin that nothing leads had a row for its turning, switched off.** The elimination went through it all the same. 642 of A-monster's 644 pins are such; they have five rows now, and get the sixth, for good, in the step after something holds, slows or drives them. As a solver's rows were laid out when it was made and again when its tyres' or grabs' rows were given it, they are now laid out once, when it steps.
+- **Work done twice.** A body's inertia was turned into the world's axes three times a step, and every joint's two ends were looked at for a whip (`step/whip.rs`) where a bound on each body says at once that there is none.
+
+**Turned down.** Sharing out smaller machines. On four threads the rows of a crane's 298 groups cost it 4 to 8 % more than on one, and those of a train's 642 a tenth of its physics: the threads sleep between, and waking them takes longer than the work. So rows, loads and places go to several threads from 1,000 groups or joints up, and solves from 1,500 columns. Filling all rows first and then laying them out, on one thread: they are read from memory twice, which cost all that the rest had won.
+
+**Measured** (cloud Xeon 2.1 GHz, 4 threads, runs in turn, 60 frames after 60). A-monster 9.9 to 8.7 ms a frame (five of each), its physics 7.0 to 6.2; B-fleet 12.0 to 11.6 (five); I-vehicle's physics 3.27 to 3.16 (three); A-machine 3.03 to 2.99 (five). Every one of them, and F-everything, comes to the same hash.
+
+**Tests.** The factor split in three solves bit for bit as the whole one, by the shares in turn and side by side (`kkt/tests.rs`); a chain whose pins have no idle row swings bit for bit as one whose pins have it, before one of them is driven and after (`hold/tests.rs`).
