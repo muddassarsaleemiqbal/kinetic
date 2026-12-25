@@ -9567,6 +9567,7 @@ the precession within that substep, of a body already far past what the substep 
 **What it changes.** Scenes A to I and the eleven saves are bit for bit as before. In the fuzzer's 200 seeds the set
 that fails is the same as on main before it: seed 100756 whole still faults at step 60, through nine of its links
 together. Seed 100376 now faults at step 196 on main with or without this rule, after §159.
+
 ## 161. A rut's memory is read back through the soil that carried it, and T2's vehicles get flotation wheels (2026-12-17)
 
 **Why.** Run for longer than §146's 90 frames, T2 went wrong: from about 3.7 s its vehicles on the loam half pitched,
@@ -16156,6 +16157,7 @@ mouth, sometimes quoted from EN ISO 12402-3's performance tests, was not verifie
 **Decision.** The test keeps the design's criterion: the mouth above the water, the reference face up, no swimming.
 No freeboard figure is added until the standard's own clause is read; when it is, the test takes its figure, and
 the jacket's place and the body's float posture are the parts to revisit. Nothing in the code changes.
+
 ## 381. C2's dozer: a 40 t crawler on its own tracks pushes T3's heap (2026-12-18)
 
 **Decision.** C2's first half (`tyres-tracks-rail.md` §6.1) is in `kn-stress` (`traction::dozer`, bench
@@ -24434,6 +24436,7 @@ for good; the boost is now 1.4 times the motor's own drop at rated current, as a
 
 **Left.** Saturation of the leakage and the main field. The share of the losses that is the drag and the start of the stator's
 share are estimates, chosen on these motors.
+
 ## 711. A person fallen on their back rolls over and gets up, whichever way they face (`kn-couple-person` `roll.rs`, `getup.rs`, `lunge/`, `kn-person-balance` `fall/machine.rs`; PER-02 (c)) (2026-12-22)
 
 **Before.** A body lying face up held its brace until the stand-clear prompt (§401). One that fell forward and aside, or
@@ -24549,6 +24552,7 @@ pull, `T₀ ± F / 2`, where a chain's slack run keeps its tension.
 
 Also: a battery is linear within a step again. Its resistance follows its charge and which way its current ran at the last step's end;
 reading the way at each evaluation made it nonlinear to solvers that take it for linear.
+
 ## 683. A slack, worn chain skips on its sprocket (`kn-track` `running/mesh.rs`, `kn-couple-traction` `guides/teeth.rs`; `tracks.md` §3.1) (2026-12-22)
 
 A track's sprocket pulled it with any force, however slack and worn the chain (§650's "Not built"). Now each tooth it is wrapped on takes its
@@ -24559,6 +24563,7 @@ much at 3 %; past the tips it passes nothing. `Guides::teeth` gives the most to 
 - **No friction on the flanks**, on the safe side: with it a tooth holds more.
 - A chain set as its maker asks does not skip even worn out; it takes a slack one too, as `tracks.md` has it under a heavy push.
 - **Not built:** the knock of each skipped tooth, and the sprocket's own wear.
+
 ## 684. Lying barrels, and the weight of what sloshes (`kn-storage` `tank/lying.rs`, `kn-couple-machines` `carried_tank.rs`; `machines-storage.md` §5) (2026-12-22)
 
 Only box tanks were built (§189), and a tank's modes pushed on it without their liquid's weight going with them: a banked half-full tanker
@@ -25163,6 +25168,7 @@ engine's goes red at full load, near 730 °C (the test's sums by hand). Behind a
 one it would blacken by some 4 % an hour. **Left.** The turbine still reads the gas as it leaves the cylinders, since its maps
 were fitted with the manifold's loss in them. Drawing the glow is the renderer's (`look-light-camera.md`). The manifold's size and
 its surfaces are estimates.
+
 ## 780. The machines that drive and dig live on their engines' own circuits (`kn-couple-machines` `engine_room.rs`; `machines-engines.md` §3 to §5) (2026-12-22)
 
 §609 built an engine's cooling, oil, fuel, filter and exhaust line, and only a bench had them: a dump truck's engine was always warm and
@@ -25180,6 +25186,7 @@ Tested: the loaded truck backs to its tip and home as before and burns 254 g/kWh
 and more, here at part load); its line cut, it dies and stops short; its save goes on bit for bit. **Estimate:** the six draws twice the
 4.5 L's air. Not built: the circuits of the farm fleets' and
 the wheel loaders' engines, which wait for the speed phase: they stand in scenes by the hundred.
+
 ## 781. Intake runners tuned by their length, and cams that move (`kn-engine` `air/runners.rs`; `machines-engines.md` §2.2) (2026-12-22)
 
 An engine filled alike at every speed (§217 left the tuning out). Now a cylinder's filling comes from its pipe and valves: the runner's air is
@@ -25198,6 +25205,7 @@ Tested: over four pipes the fullest speed is within 18 % of Engelman's `f = a/2�
 4,300 rpm against 149 at 1,500, and a moving cam and a flap to a short pipe give 7 % more at the bottom and 4 % at 6,500; the bottom's goes when the
 oil's pressure does. Left out: the pipe's waves while the valve is shut, and one cylinder's pull
 on the next one's.
+
 ## 782. An air-cooled engine, and the mower that has one (`kn-couple-machines` `air_cooled.rs`, `kn-stress` `machines/mower.rs`; `machines-engines.md` §5) (2026-12-22)
 
 §243 left the air-cooled engine's fan out. `AirCooled` is the fins, the oil in its sump and a fan on the flywheel that works against a
@@ -25334,6 +25342,7 @@ pins' heat capacity and loss. **Left:** its mains side is a figure in watts, not
 A nozzle's body is pushed back by `ρ Q v`, and what the jet lands on takes what it still carries. It falls on its way and slows
 as the air tears it, by an **estimated** 1,600 diameters to a natural log, which puts a 38 mm monitor's jet down some 50 m off. A 2,000 L/min
 one pushes its cart with 980 N. A burst hose is this jet on the hose's last body. **Left:** no scene has a monitor yet.
+
 ## 720. A screw works behind a hull, near the surface, in a nozzle or a tunnel, and a foul bottom drags (plan 1.23)
 
 - **Behind the hull:** the wake fraction and thrust deduction are Holtrop and Mennen's for twin screws and for one at an open stern (1982), `kn_hydro::behind`, from the hull's own particulars. Their single-screw formula for a full stern is left out: it needs an aperture, a skeg and a stern coefficient that a built box has not got, and gives any number for a box. Both fade as a hull rises onto the plane.
@@ -25758,6 +25767,7 @@ travels, so its load turns the carrier back and the whole car's springs act a li
 grows at, times how far aside a radian of lean moves the load, read off the tyre's crown at its standing press.
 
 **Effect.** Bounce and pitch are 1.0 and 1.4 % slow (1.3 and 1.8 before) and it rides 0.03 mm off, for 0.12.
+
 ## 810. The world's members can be I-beams and boxes, and an I twists by warping (`kn-structure` `member/steel.rs`; `damage-wear-structure.md` §2.2, §3.1) (2026-12-22)
 
 §406 built rolled profiles and a warping cantilever, and no member of the world could be one: `Section` was a solid bar, a rod or a round tube, so
@@ -25860,6 +25870,7 @@ The belt that turns the water pump, the fan and the alternator was a switch, on 
 - Its life goes by hours, halved for every 10 K over 90 °C and tenfold faster with oil on it (all estimates).
 
 **Shown** on bench 4's car: `N` parts it, `X` puts a new belt on, and again a new head.
+
 ## 762. One daylight for every lab (`docs/new-lab.md`, `look-light.md`) (2026-12-22)
 
 **Context.** Each lab lit itself: ten copies of a sun with its own key, fill, exposure and sky, half of them too dark in the shade and the rest washed out, so the same paint was another
@@ -25963,6 +25974,7 @@ and peat pressed 200 mm 16 mm.
 millimetre or two, and in a bog a wheel would get back about 6 % of its rolling resistance, less than the spread between the two
 muskegs. **Rejected:** a spring in every contact's row for that; it would cost every wheel on every soil a stiffer row. **Left:** clay,
 loam, silt, gravel and crushed rock, for which the report has nothing.
+
 ## 758. A bucket takes up loose soil, pushes harder the fuller it is, runs over when it is full, and stands on its lip (`terrain.md` §4.2 A) (2026-12-22)
 
 A lip cut only the bank. Drawn through its own spoil a bucket met nothing and came out empty; the soil in it never made more hard to force in; and it held a block of any
@@ -26075,6 +26087,7 @@ down standing; of the six falls, five are on slopes steeper than 1 in 4.6. `walk
 
 **Left.** Stairs down (§801). Slopes past 1 in 4.5 at a brisk walk, where people sidle or
 scramble.
+
 ## 783. A plough's lift can follow the pull of its links (`kn-stress` `traction/plough/hitch.rs`; `terrain.md` §7.1; the audit's G15) (2026-12-22)
 
 The mounted plough's lift held a place in the tractor's frame. Now it can hold a pull (`Holds::Pull`), as Ferguson's draft control did.
@@ -26475,6 +26488,7 @@ uplift, no loss. At 300: 115.8, 33.6, 49.8 to 199.9 N, no loss, and 66.4 mm of u
 and the pantograph drops by itself (the catalogue's automatic dropping device).
 
 **Shown** on machines bench 2's fifth station: a 400 t express of 8.8 MW. A new line takes 270 km/h with no arcs; an old one at 10 kN, whose waves run at 348 km/h, does not.
+
 ## 840. A spalled bearing is loose (`damage-wear-wear-faults.md` §2.4) (2026-12-22)
 
 A worn rolling bearing dragged, warmed and seized, but its rings never came loose, though the fault list said "has play when rocked".
@@ -26793,6 +26807,7 @@ a tenth of it. A hose's swelling is given too, 0.6 % of its volume a hundred bar
 
 **One test moved.** That hose's own volume put the splitter's return pressure with a small solenoid valve just under its unloading valve's 45 bar, where it stood
 just over. The test now asks what the small valve plainly shows: three times the pressure of its lever's valve on the way back, and a slower ram.
+
 ## 765. An anchor holds by its bed and the length of its chain (`docs/catalogue/marine.md`, `anchor`) (2026-12-22)
 
 **Context.** Boats could be towed, holed and rocked, and nothing held one where it lay.
@@ -26913,6 +26928,7 @@ a third in half a millimetre.
 **Short of the mark.** At half and a quarter of the step the damped coach hunts gently at 300, so its critical speed there is under Dusza's; the yaw dampers' 200 kN·s/m
 and their mounts are what the model hangs on, and only that paper gives them. At 350 km/h the normal step still throws it off, where half a step holds it: a train past 320 wants the
 finer step.
+
 ## 920. A gritter spreads its salt as it goes, on the road and on a bridge (`weather-precip.md` §2.4) (2026-12-22)
 
 Salt was strewn by a call for one patch of ground, by nobody, and a bridge's deck could not be salted at all.
@@ -26992,6 +27008,7 @@ back-flashover from an earthed pole, and the check list (W-o) for boats and airc
 wire over the town.
 
 **Left.** The boats and the helicopters of the sea scenes are not yet struck by their own storm; the metal blades of the light helicopter only pit.
+
 ## 910. Dry ground raises dust, and any lab can draw what hangs in the air (`air-water.md` §3.1, `air-water-atmosphere.md` §5.1) (2026-12-22)
 
 **Context.** The design has a helicopter over dry dirt kick up its own brownout and wheels raise the plume that loads an engine's air filter. Nothing lifted a grain, and nothing could draw a cloud.
@@ -27024,6 +27041,7 @@ So in a braced fall the neck now keeps all its strength and tips the head from t
 240, nobody's head strikes; thrown back harder (3.3 m/s and more) it does, and puts them out.
 
 **Left.** Between a scratch and HIC 1,000 nothing dazes. A person at a wheel who goes out is let go of by whoever holds their hands there; one on a ladder lets go and falls. The crush force is reported and fells nobody.
+
 ## 924. What a tree weighs, bears and sways like (`world-buildings-vegetation.md` §2.4) (2026-12-22)
 
 A tree was in the design and in no crate: a car went through a wood as through air. `kn-tree` holds its mechanics and nothing of the solver.
@@ -27480,6 +27498,7 @@ through at nine tenths of its speed.
 
 **Tests.** `a_slice_bears_on_a_face_that_curves_up`; `c4_a_tractor_pulls_its_plough_steadily_against_its_draft`, now 200 ± 5 mm deep;
 `draft_control_takes_the_plough_through_clay_that_stops_it_held`.
+
 ## 931. Ice on a lake (`weather-precip.md` §2.4, `air-water-hydro.md` §2.1) (2026-12-22)
 
 Rivers and lakes never froze. `kn_weather_surface::LakeIce` is one lake's water, ice, snow and slush.
@@ -27858,6 +27877,7 @@ unchanged: a filter holds up nothing until it is nearly shut.
 **Left out.** The machine stands level on this bench, so nothing sloshes and the pick-up never uncovers on a slope,
 which is the common way a low tank starves an engine. No drain tap on the filter's bowl, no rain through a bad cap, and
 no roll-over ball.
+
 ## 912. A boat takes the ground as the tide leaves her (`air-water-hydro.md` §9) (2026-12-22)
 
 **Context.** The sea shoaled and broke on a beach (§665) and wetted the sand under it (§666), and nothing could be left on that sand: a hull knew the water or a hard floor.
@@ -27959,6 +27979,7 @@ bench 2's twelfth station flies it, and `Enter` brings it down onto the water an
 forebody leaves, and a transom's drag of their own held the aeroplane at 5.6 m/s.
 
 **Left.** The afterbody's rubbing where the forebody's wake climbs back up to it, spray through the propeller, and the air drag of the floats.
+
 ## 950. When a hillside slides (`terrain.md` §3.10) (2026-12-22)
 
 - **`kn_terrain_soil::Hillside`** is soil of one depth on firm ground, far longer than it is deep, so each metre of it stands or slides by itself (Skempton and DeLory 1957). What holds it is its cohesion, its roots' and its friction under the weight that the water in it does not lift.
@@ -28244,6 +28265,7 @@ across a long crank, no lights or cab load, and no charge warning lamp. The batt
   is shrunk under a fiftieth. A belt's pulleys are 0.72 of its width, their bars 1.24 and its marks 1.5, so that no two of them have a side in one plane from afar.
 
 **Left.** What stands for a machine as a plain box (the ideal machines of the terrain lab's bench 6, the machines lab's bench 6) waits for Phase 2's models (#159).
+
 ## 992. A river digs its bed away round a pier (`air-water-hydro.md` §2.5) (2026-12-23)
 
 - **How deep:** `kn_water_surface::{Pier, Stream, Hole}` use the US highway authority's rule (HEC-18, 5th ed., 2012, eq. 7.1), with its limits of 2.4 and 3.0 pier widths. A round-nosed pier 1.2 m wide in 4 m of water at 2.5 m/s gets a hole of 2.71 m.
@@ -28363,6 +28385,7 @@ The same car with the same tonnage behind is safe at any speed it may drive, or 
 and no springs. Darling, Tilley and Gao (2009) measured the same order on a trailer whose load and axle they could move: yaw inertia, the load on the nose and the axle's place matter most, the mass alone little.
 
 **Left.** No stabiliser (friction at the ball) and no electronic braking of the car against the swing, no breakaway cable on this one, and no driver who steers against it. The trucks have no ball: a truck and its semi-trailer is the monster scenes'.
+
 ## 1002. A boat's drive leg (`docs/catalogue/marine.md`, `drive_leg`) (2026-12-23)
 
 **Decision.** `kn_drivetrain::leg` holds what puts a leg in gear and what lets it slip. Its dogs have the time their gap takes to pass to drop in (Bóka et al. 2010): at an idle they go in at the first try, and at speed they go in with a blow of
@@ -28723,6 +28746,7 @@ order rather than wandering as a player does. A wandering check belongs with the
   them, and they hold 75 kN pulled: the first try, a kerb on the right, tore the wheel out of the driver's hands and bent nothing.
 - **The driver** slows to 20 km/h after the blow, or the model of a driver that follows a line weaves at 60 without end.
 - Traction lab, bench 2, T round to it, [ and ] its speed. The kerb's stiffness against tyre and rim is an estimate.
+
 ## 1028. A live axle on its leaf springs (Dec 23, 2026)
 
 `PLAN.md` §8 asks for axle wind-up; `suspension-steering.md` lists the live axle on leaves. The pickup's rear wheels hung each by itself.
@@ -28774,6 +28798,7 @@ which lands straight on ENG-01's brake efficiencies. Woschni's own paper, SAE 67
 cannot settle it here; whoever buys or borrows that paper should settle it and say so in this decision. Until then
 the figure is what Heywood prints, and the uncertainty is worth remembering when an engine's efficiency is a point
 or two off.
+
 ## 1009. A slide that dams a stream (`terrain.md` §3.12) (2026-12-23)
 
 **Decision.** The terrain lab's bench 13 puts §950's landslide over a stream. It comes to lie across it, the bed below falls dry, and a lake rises behind. Nothing is made for the dam: the slide lays its soil down loose, the shallow water of `air-water-hydro.md` §2.4 stands against it
@@ -29013,6 +29038,7 @@ in the same file. Both now have one, and SciPy agrees on all eight readings.
 arithmetic that is already written out beside the case; the fourth is a load-sensing pump with two compensators,
 where a model would have to copy our own design decisions rather than a published law, and would agree with us for
 the wrong reason.
+
 ## 1070. A front corner on its real links, on a rig (Dec 23, 2026)
 
 `PLAN.md` §17.6a: "wheels and links are real bodies, giving bump steer, toe change, anti-dive". `lod::Car` and the crane had such links; nothing showed or
@@ -29028,6 +29054,7 @@ checked what their geometry does, and the traction lab's cars slide their wheels
 - **Not done:** the bench cars keep their guides. Their tests need the understeer and lane change figures that those are tuned to, and full links on each
   would change every one of them; the reduced tree (§554) is how far cars get such geometry.
 - The stiffness of the bushes and the play are estimates of a pickup's.
+
 ## 1071. A tipper across a slope (Dec 23, 2026)
 
 `terrain.md` §6.5: "the moving CoM of the sliding load drives the real rollover hazard of tipping on a slope". The bed on its ram (§1026) stood on a frame bolted down.
@@ -29040,6 +29067,7 @@ checked what their geometry does, and the traction lab's cars slide their wheels
   reaches its stay; a stiff lorry would stand to 25°. On 20° sand is out at 20° of bed, and it stands. The lab opens on 20° with clay.
 - **Not modelled:** the frame is stiff in torsion, where a real one twists and leaves the rear springs to hold the load alone; the load lies in the
   middle; and the ground is hard. Each makes a real lorry fall sooner, so the slope it stands on here is no advice.
+
 ## 1072. A steering column that folds (Dec 23, 2026)
 
 `suspension-steering.md`, `steering_column`: "collapse in a crash". The crash sled (damage lab, bench 2) had a dash and no steering wheel.
@@ -29079,6 +29107,7 @@ the test, so a failure can be run again exactly.
 
 **Why both sweeps.** The ordered one says which key broke it; the random one finds what only a combination breaks.
 Neither is the network fuzzer, which works at the solver's own level.
+
 ## 1080. Banks that slip on a round surface (`terrain.md` §3.13) (2026-12-23)
 
 - **`kn_terrain_soil::Bank`** looks for the worst circle by Bishop's simplified method of slices (*Géotechnique* 5(1), 1955): among toes, heads and depths, and closer round the best five times over. It gives Taylor's stability numbers (1937) within 1.5 % for five slopes, and 0.982 for the Australian computer society's first example (Giam and Donald 1989), whose published figure by this method is 0.99.
@@ -29146,6 +29175,7 @@ long, which the flicker film found (air-water bench 2, station 13). Belts' marks
 
 **Decision.** A marked drum wears one of four shared meshes, its mark whole, two thirds, a third and none, by how far it turns between two pictures: whole to a radian, gone by two (60 and 120 rad/s, a car's wheel at 75 and 150 km/h). A slowed
 clock brings it back. Swapping between shared meshes keeps the drums drawn together and in their places, and a drum that says no rate goes by how far it turned in the last beat.
+
 ## 1015. A telehandler (`docs/catalogue/coverage-machines.md`) (2026-12-23)
 
 **Decision.** `kn_stress::machines::telehandler` is a 4 t machine of 14 m, from bodies, joints and rams: a boom of three sections, the third on leaf chains that take it as far out of the second as the ram takes that out of the first; forks that a slave cylinder keeps level;
@@ -29360,6 +29390,7 @@ freezes at its port, three grams of ice shuts it, and a mild day thaws it in fiv
 **Left out.** No antifreeze in the line and no dryer, which are how it is really cured; the ice is the same at
 every tool on the line rather than worse at the far one; and the wrench, whose exhaust is already drawn cold, does
 not ice.
+
 ## 1086. Sparks, and the fine fuel they light (`damage-wear-impacts.md` §7) (2026-12-23)
 
 - **A fleck of hot metal lights fine fuel only if it is both hot and large.** `kn_fire::sparks::lights_at` is a hyperbola in the fleck's size, `T = 25 + (553 + 1044 / d) × wetter`, in °C and millimetres, fitted to the two ends of J. L. Urban's drop tests (PhD thesis, Berkeley, 2017): nothing of 2 mm lit powdered cellulose at 1,100 °C, and 11 mm lit it from about 600 °C. Between them it gives 752 °C at 6 mm.
@@ -29546,6 +29577,7 @@ place flicker.
   oil ahead and not back, and the machine pulls to the left. Asked for full speed the pump has no more to give, and
   both tracks are slower.
 - **Rejected:** one leak for the whole joint. Which passage leaks into which is what a fitter finds it by.
+
 ## 1075. The car's brakes are pipes of fluid, and the faults in them are the ones brakes have (damage-wear-wear-faults.md §2.2; machines lab bench 4's car) (2026-12-23)
 
 - **What:** the car's pedal pushed on a formula for its line. It now pushes a tandem master cylinder
@@ -29567,6 +29599,7 @@ place flicker.
   km/h) are chosen for a fluid some minutes behind its disc, as drivers find it after a pass, not from a test.
 - **Left:** its wheels are one shaft on this bench, so half the brakes do not pull it to a side: they are a pair across,
   which hardly does.
+
 ## 1076. A ball joint run dry lets the wheel fold, on the corner's own links (damage-wear-wear-faults.md §2.4; traction lab bench 7, L) (2026-12-23)
 
 - **What:** the ball under bench 7's knuckle is a `kn_couple_damage::WornStud`, which no machine had. `L` tears its boot 36,000
@@ -29577,6 +29610,7 @@ place flicker.
   other balls keep a sound one's preload, 12 N·m, so that it comes to rest.
 - **Estimates:** 6 kN on the ball and 20 rad of turning a kilometre are the class's, not a measurement; 36,000 km is what they give for that wear.
 - **Left:** the bench's cars and trucks stand on simpler suspensions; theirs has no ball to lose.
+
 ## 1077. A torque converter's speed ratio goes by which way its pump turns (kn_drivetrain::converter; found by the machines lab's random keys) (2026-12-23)
 
 - **What was wrong:** the speed ratio was `ω_t / |ω_p|`. With the pump turning backward under a turbine going forward faster than it, the ratio
@@ -29816,6 +29850,7 @@ nylon, stays. `Enter` hooks nylon on the first's too.
 drifts at 0.3 m/s, 0.6 knots; the drag device data base has boats of 3 to 80 tonnes on 24 ft ones at 0.2 to 0.6 knots.
 
 **Left.** A canopy that collapses, surfaces or spins, and the trip line.
+
 ## 1142. A load of soil lands as the mound it falls into (`kn-terrain-world` `parcel/flight.rs`; `terrain.md` §6.5)
 
 **Wrong.** Soil let go at once flies as one parcel, and a parcel landed whole on one cell of 0.125 m. The 800 kg of clay that terrain lab bench 10 shakes out of a bucket
@@ -29853,6 +29888,7 @@ cone is wide, so a load that falls into a trench does not lie on the bank. A clo
 **Rejected.** A unilateral contact between cup and ball: two 25 mm spheres at 240 Hz would chatter where a trailer rides for hours.
 
 **Left.** The jockey wheel, which would keep that nose up, a worn cup that lifts off though it is latched, and the battery and switch that do the cable's work on electric brakes.
+
 ## 1150. Stone laid round a bridge's pier (`air-water-hydro.md` §2.5) (2026-12-23)
 
 `kn_water_surface::riprap` is the US highway authority's own rule for it, Design Guideline 11 of HEC-23 (Lagasse and others, 3rd ed., 2009, out of NCHRP Report 593), since that is what such an apron is built to.
@@ -30079,6 +30115,7 @@ at 1.17 kJ. Without the finer split the same blow ended a step of 8 and was take
 hinge more than half a turn from where the projection began is now taken back and taken again eased, as one that opens the loop is. Every loop it was not needed for goes as before.
 
 **Checked.** The three seeds and the linkage hold and are tests now. 300 random machines, seeds 100000 to 100396, 200000 to 200396 and 400000 to 400396 by fours, all of which hold (without the mend, 899 of 900 did).
+
 ## 1091. A cable drum left wound (`docs/catalogue/electrical.md`, `reel`, `cable`) (2026-12-23)
 
 **Context.** `kn_net::dc::Cable` heats by `I²R` and gives it all to one node. A 50 m extension drum left wound is the commonest way a cable in this game would catch fire, and nothing modelled it.
@@ -30109,6 +30146,7 @@ cut-out in its spindle opens; at 3.1 A wound it stays at 37, which is the quarte
 **Rejected.** A capacity that rises straight with the speed: it takes up too softly and never shows why a worn spring makes a saw creep at idle.
 
 **Left.** The shoes' own wear, a spring that has lost its set, and the drum turning blue.
+
 ## 1152. Rain on snow takes a slope down that the snow alone would not (`weather-precip.md` §2.3) (2026-12-23)
 
 `kn_weather_surface::Slab::rains`, beside §990's snow. Rain is the other way a slope goes, and it works from both ends at once.
@@ -30136,6 +30174,7 @@ The weather lab's two slopes went on standing once the storm's had come down. No
 **Rejected.** A rigid column with a lumped stiffness: it gives Michaud's slow-closing rise but not the wave, so it cannot show why a long main is no worse than a short one when the valve is slammed, nor the parting of the column.
 
 **Left.** Pump trip and reverse flow through a check valve, surge towers, several pipes meeting, and the main's own movement in its trench.
+
 ## 1154. Snow that comes off a cab's roof onto the windscreen (`weather-precip.md` §4) (2026-12-23)
 
 §1005's snow slides off a cab when the brakes go on, and §1006's windscreen takes what falls from the sky. The two now meet: `Screen::covers` lays snow on the glass from somewhere other than the weather, which is how a driver is blinded in the real world.
@@ -30448,6 +30487,7 @@ followed a hand sum of the weights raised within 1 %: the machines were right, a
 load up reads one lift 5 % under to 4 % over by how it happens to rock (§1272: eight runs started a few millimetres apart); standing still it was within 2 %.
 
 **Tests.** `the_loader_fills_the_truck_over_its_side`, `it_tips_its_gravel_and_wet_clay_hangs_on_longer`.
+
 ## 1096. The carburettor's ice, on the scooter (`docs/design/air-water-aero.md` §2.6; §1094's list of laws no scene uses) (2026-12-23)
 
 **Context.** `kn_couple_machines::Carburettor` was built and checked against flight-test limits, and then stood in no scene: nothing in the game had a carburettor whose throttle a person works. The scooter's 150 cm³ single is exactly that, and it is on the machines lab's bench 4 already.
@@ -30488,6 +30528,7 @@ cure.
 **What is left standing.** A short through a real cable, milliohms, goes through the solver as it did and still
 blows its fuse. The fuse's arc keeps its corner at the hold-off voltage, since nothing shown here needs it moved.
 The gigohm at the top of the range stays: that is an insulation resistance, and a real one.
+
 ## 1156. The drift a wall, a hedge or a snow fence traps (`weather-precip.md` §2.2) (2026-12-23)
 
 The drifting (§561) lays snow in the lee of what stands over the ground in the height map, so a wall, a hedge or a snow fence, which
@@ -30522,6 +30563,7 @@ the hedge catches comes from the open country upwind, which is where the wind's 
 The hedge is drawn as a dark green row 0.4 m thick across the whole field, at its own height and not the field's stretched one, so
 that the drift has a cause the player can see, and the bench's panel now reads out how deep the snow lies against it and how full it
 is. The thickness is a drawing choice, not a thing the physics knows: the law goes by height and openness alone.
+
 ## 1097. The choker hitch (`kn_couple_rigging::choker`; `docs/catalogue/lifting.md`, `sling`; PLAN's "slings into slings"; §835's "Left out") (2026-12-23)
 
 **Context.** §835 built what lifting gear loses by how it is used and left the choker out, saying a rope's own friction would give it. Nothing gave it, and the plan asks for slings into slings.
@@ -30697,6 +30739,7 @@ holding her; over her side.
 **Decision.** `CoolingPath` had no machine either. The wind tunnel's radiator (air-water lab, bench 1) now is one: a condenser ahead of the radiator and a fan on a viscous clutch behind both, in the heat network. Enter: the engine hard; the cooler on too; neither. The truck that fords keeps its one core with water on it, which the path does not know.
 
 **Checked.** 9 kW from the condenser warm the air between the cores by 5.0 K, which is `Q / (ṁ c)`, and the coolant by 4.6 K: the rest is made up by the fan, whose clutch grips a little more.
+
 ## 1143. Clods that land together roll down the heap (`kn_terrain_world::parcel`; after §1142)
 
 **Found.** §1142 lands one large load as a cone. The flicker film of terrain lab bench 10 still caught a column of clay for two frames: a
@@ -30709,6 +30752,7 @@ a crumb on a wall's top does not go over its edge.
 
 **Rejected.** Adding up what lands in a step and laying one cone for each cell: clods of the next step fell on the cone's top again, and two
 neighbouring cells' cones added up to twice the slope.
+
 ## 1144. A locomotive that drives itself, points that a machine throws, and a buffer stop that slides (`kn_stress::traction::bench` `rail/shunt.rs`; `rail.md` §5.1, §6.1, §6.2, §7)
 
 **Missing.** `Motored`, `SlipControl`, `PointMachine`, `BufferStop` and `Buffered` were built and tested, and no scene had any of them: bench 5's locomotive is
@@ -30782,6 +30826,7 @@ struck trees in the field are split and not burnt.
 
 The two were added after the felled ones so that the wood's own trees keep their places in its list, and the bench's panel
 reads out the sap boiled, the steam's pressure and what each tree was left with.
+
 ## 1098. The slewing ring that wears, on the crane and the digger (`kn_wear::slew`; PLAN's "slewing rings and drums are real geared joints"; `damage-wear-wear-faults.md` §2.5) (2026-12-23)
 
 **Context.** Both the 50 t crane and the 20 t excavator turn their houses on one big bearing, and until now that bearing was a plain hinge with a bounded drive row on it: nothing in it could wear, so the ring never tilted, its teeth never lashed and its bolts never worked. A fitter checks three things on a used ring, and all three change what the machine can do: the tilting play a dial gauge reads at the rim, the lash the pinion has worn into the teeth, and the bolts that hold the ring down.
@@ -31066,6 +31111,7 @@ At 50 km/h and 22 g this changes what the bench shows, and truthfully: the belt 
 the occupant 0.438 m forward, just brushing the dash, where a belt with no reel at all held them at less; with the bag's
 pretensioner taking 100 mm in they stop at 0.327 m, short of the dash, with a tenth of the head injury. That is what
 pretensioners are for, and the bench's own figures now say so.
+
 ## 1099. The express drawn under its wire, and what the drawn-parts check found (`left-before-speed.md` P7; PLAN §14.2's "every mechanical thing the player sees is working and animated"; #159) (2026-12-23)
 
 **Context.** P7 asks for a check, not a feature: that every part the physics moves in a lab is also drawn moving. I walked the machines lab's 39 benches and the traction lab's first five on the newest build and read them one by one.
@@ -31134,6 +31180,7 @@ has a residual above tolerance and is unaffected, since the test is the same res
 **What it cures.** Seeds 2000274 and 2000342, the two circuit faults on the list of what is left before the speed
 work, and it keeps 300034 and 300058 green. A step that used to be reported unconverged took short steps
 (`substep_unconverged`) for nothing, so a few scenes may run their networks in fewer substeps than before.
+
 ## 1112. The tank wagons drawn, with the diesel's own surface in them (`left-before-speed.md` P7's second finding; `kn_stress::machines::wagon`) (2026-12-23)
 
 **Context.** §1099's walk found bench 5's two tank wagons showing nothing: the solver was rolling two half-full 95 m³ barrels, one bare and one with three baffles, braking them at a set rate and pushing the wagons back with up to 56 kN of slosh, and the bench drew two wheels on a slab.
@@ -31196,6 +31243,7 @@ Whoever rises from a fall now also keeps facing as they rose until they stand: a
 **Left.** Other banks: 4 of 12 got out at 1 in 14, 1 at 1 in 7 and none at 1 in 5. Someone knocked over in 0.3 to 0.9 m of water mostly
 stays down (2 of 16 up within 20 s): too shallow to swim, too deep to push up. Very slow walks (0.4 m/s) up more than 1 in 10 fall. No breaststroke, no swimming under water, no
 tiring, no swimming with a load or against a current tried. Seen on the cloud machine only.
+
 ## 1145. A digger whose pins nobody greases (`kn_stress::machines` `digger/pins.rs`; `damage-wear-wear-faults.md` §2.4; `WornPin`, §534's)
 
 **Missing.** `WornPin` wore a lump's hinge in a test and no machine's.
@@ -31214,6 +31262,7 @@ clearance, in just over a season. The stick's and the bucket's hinges lose their
 **Left.** The boom's foot, which keeps its stops, and the rams' eyes, which are balls; a pin that walks out once its keeper is gone.
 
 **Ruled out.** Letting the pins' dry friction give way after a refused step shut the digger's loops as well, but opened one by 1.1 mm in the ten-second machine test.
+
 ## 1231. A stroke's surge in a harness, shade from walls, trees and hills, and the glare of one's own headlamps in fog (`kn_weather_lightning::loom`; `kn_terrain_world::Caster`, `kn_couple_weather` `shade.rs`, `beam.rs`; `weather-precip.md` §3.3, §4; `weather-radiation.md` §2.4)
 
 **Missing.** W6, W19 and W23 of the list before speed.
@@ -31233,6 +31282,7 @@ where one can see 100 m by day they show 45 and 30 m, and at 40 m the dipped one
 stands on the same mast yard as the boat on the lake.
 
 **Left.** Cells in series behind a shaded one lose more than their share of the light; street lamps and oncoming beams make no veil.
+
 ## 1232. What is watched, reached or in trouble is kept whole, and a weld's life counted across the tiers (`kn_lod_manager` `pins.rs`; `kn_stress::lod` `yard.rs`, `yard/cranes.rs`; `lod.md` §3.1, `lod-systems.md` §2.3)
 
 **Missing.** Six of the eight reasons to hold a thing at full detail were names that nothing set. `TieredSpot` and `Ward` stood in no scene, nor did the two-stroke's port timing.
@@ -31247,6 +31297,7 @@ stands on the same mast yard as the boat on the lake.
 
 **Ruled out.** `Ward`, a far circuit's equivalent, changes no answer and only makes a solve smaller. Whether it is worth its upkeep is a measurement, so it waits for the speed phase, where the road train's harness at 30 Hz is the place for it. `Timing::two_stroke` stays without
 an engine: the gas exchange knows no crankcase and no charge lost through the ports, and an engine that ran on it would count as burnt what blows out through its ports, and look right. The chainsaw goes by its measured curve, which is honest.
+
 ## 1146. A start module of supercapacitors, whose cells are not alike (`kn_stress::machines` `cold/jump.rs`; `kn_storage::supercap`; `machines-storage.md` §4; after §188)
 
 **Missing.** `Supercap` was checked against its closed forms and nothing ran on one; and it had neither a cell's resistance in the cold nor the balance of a string.
@@ -32334,6 +32385,7 @@ with it, for the rates are then its builder's.
 straight are wrong, and each step opened it wider than the last. A block still open by more than 0.1 mm after its rounds now finds all three anew where it stands, for each step (`Part::shut_anew`): 3.5 mm, 0.85, 0.14, 0.006, 10⁻⁵.
 
 **Checked.** The seed holds and is a test. The whole suite of 3,574 tests was run with it: seven failed, none of them by it, and are put right.
+
 ## 1324. The game's program is not started where it was built before its source (`look-stability.md` §4) (2026-12-23)
 
 A film of a lab is only worth what the program that made it was built from. `kn-visual-check` and `kn-play` start
@@ -32570,6 +32622,7 @@ number of substeps. The pair's friction ellipse then stands about half the held 
 for every car: it halves the fault for twice the work. Holding the rows of bodies that contacts or ropes bear on too: a muscle's held alone drove a foot into the floor (§865).
 
 **Left.** A car whose body also rests on something, or that a rope tows, has the old error while it does.
+
 ## 1178. A far car dives and steers as the near one does (`kn_lod_mech` `reduced/steer.rs`, `reduced/compile.rs`; `World::hold_at`; `lod-mechanical.md` §5)
 
 **Missing.** A reduced vehicle's wheels had one travel each and knew the linkage's push along it. A brake on the carrier turned nothing, so the nose dived as if the arms were level, and a steered
@@ -32591,6 +32644,7 @@ wheel stayed as it stood when the vehicle was reduced. A machine that is no whee
 **Held to.** A trailing arm's hinge goes ahead by `tan θ` a metre up and its stub axle turns by `1 / (L cos θ)`, at five travels. Four arms braked with 1 kN each come to stand as far off reduced as whole. A car at 10 m/s, its rack a third of its stroke to the left and then to the right, turns within 2 % of the whole one's rate.
 
 **Left.** A slide's own force tables stay those of the wheel as the tree was made: at full lock the camber and the scrub change them.
+
 ## 1179. A crowd gives way to vehicles, and a tram that shows it (`kn_person_crowd` `vehicles.rs`; `kn_stress::person` `tram.rs`; `person-body-balance.md` §5)
 
 **Missing.** The design has a crowd yield to moving vehicles and step back onto the kerb. Walkers saw walls and one another, and nothing told them of a machine.
@@ -32610,6 +32664,7 @@ wheel stayed as it stood when the vehicle was reduced. A machine that is no whee
 over now still counts as standing at it. In 45 s nobody comes nearer the tram's outline than 0.51 m, and some do stand and wait.
 
 **Left.** Drivers who brake for people, and people who misjudge a gap.
+
 ## 1233. A driver's seat on a spring, and three on a farm track (`kn_stress::person` `seat.rs`, `cab.rs`, `deck.rs`; `person-motion-interaction.md` §3.1)
 
 **Missing.** Every seat was bolted to its cab's floor; the design's step 3 asks for the real suspension sagging under the operator.
@@ -32623,6 +32678,7 @@ On the bolted seat they feel 1.59 m/s² RMS, on their own spring 0.75, and on th
 
 **Rejected.** The spine's own spring in the hand's figure: it is a hundred times stiffer than the seat's. An air spring with its valve: `kn_net_ac`'s air systems have one, and a truck cab in the
 traction lab can hang its seat on it when it has a driver.
+
 ## 1234. A worker pinned under a pallet, who stays down under it (`kn_couple_person` `blow.rs`; `kn_stress::person` `pinned.rs`; `person.md` §9.3, `person-body-balance.md` §4.3)
 
 **One law of two.** This work had a law of its own for a squeezed chest, a time to die as a power of the load through the two pairs quoted from Hopkins and others' crowd pressure work of 1993: 15 s under 6,227 N, 4 to 6 minutes under
@@ -32652,6 +32708,7 @@ Ice stays where it is.
 
 **Rejected.** A sole of two rubbers, a soft heel and a hard toe: friction here goes by the kind of material on either side, both would be rubber, and no measurement of a boot's
 compounds by themselves was found to give them separate values.
+
 ## 1236. A bare drive shaft takes a sleeve, and its guard (`kn_couple_person::snag`; `kn_stress::person` `shaft.rs`; `machines-drivetrain.md` §5.3)
 
 **Missing.** The design says a missing or unpinned guard leaves the bare turning shaft a danger to the player on foot. A shaft pushed a limb aside by contact and no more.
@@ -32669,6 +32726,7 @@ compounds by themselves was found to give them separate values.
 The chained guard keeps still and nothing catches. The seized one, turning, tears its sleeve off at 2.1 kN after 3.4 s, the bare shaft its at 3.2 kN after 4.5 s; both turn on at 540 rpm, and nobody is off their feet.
 
 **Left.** Long hair and a jacket's hem; an arm that is wound on with its sleeve, whose bones the person's joints do not break.
+
 ## 1237. Clothes soaked by rain or a river (`kn_person_physio::thermal` `wet.rs`; `kn_stress::person` `site.rs`; `person-physiology-camera.md` §1.2)
 
 **Missing.** Clothing had a wetness that cut its insulation by 45 %, and nothing in the game ever wetted it: a walker waded a river and stood in rain dry.
@@ -32938,6 +32996,7 @@ Real ones that the films found meanwhile: the long beams' and frames' bodies, th
 **Left.** 4000007673: a 1.3 kg slide between a spring and a 112 kg one that strikes the ground; the contact's sweeps and the spring's block take turns eight times and are still far from settled. 4000014619: a spring between two arms that turn past each other at 17 m/s, 0.24 radians in a step, along a line that is set once a step. 4000017047: two arms on a spring that swing at 50 rad/s and whose held force throws them within one free motion. 4000108507: a 0.5 kg slide on a spring of 7.5 radians a substep, geared 6.6 to 1, which the projection moves by 4 cm. Of thirteen in 24,372 more that §1300 and §1301 left, five hold with §1300's wider net and this one's mends. Of the other eight, seven have springs between points of two bodies that swing past each other, whose line is set once a step, and gain a few percent a second. None is near what a machine of ours does.
 
 **Checked.** With §1300 to §1303 together 1 of 11,659 new open linkages gains (seeds from 4000140000) and none of 3,068 closed ones (from 5000020000); before them it was about 1 in 1,100 and 1 in 300. The solver's own tests, and all of the machines, vehicles, trains, ropes, damage and people: 1,040.
+
 ## 1302. People who set off with one foot ahead of the other push off the foot behind (`kn-couple-person` `stand.rs`, `walk.rs`; follows §416, §1291) (2026-12-24)
 
 **Context.** Of eight who mounted the 380 mm step against 5 m/s of wind seven fell on its top. The lunge was not to blame: they stood there, the left foot 7 cm ahead of the right, and could not set off. A walk starts when the capture point is 10 cm past the ankles' midpoint, and the ankles push it there with the centre of pressure at the soles' rear edge. Both feet were asked for one centre of pressure, so the edge was that of the foot ahead, 1 cm behind the midpoint: enough in still air, and in a wind that asks 1.4 cm for itself the body stood still. They waited the second a launch may last, drifted sideways off the foot they stood on meanwhile, lifted the other from there, and two steps on it landed too far out.
@@ -33164,6 +33223,7 @@ A jump asked for on the run comes with the next footfall, as a longer flight to 
 **Left.** People reach 30 to 40 cm: the feet here stay flat to the end, so the calves give nothing, and the push goes no harder than they were seen to land from. Along, a standing jump goes 0.3 m, and a leap from a run gains some 15 cm on a stride, for one leg carries no more. Both would grow with a push off the toes. A jump on the spot lands 6 to 17 cm behind it.
 
 **To see.** Bench 10 of the person lab (key `0`) has all three (`kn-stress`'s `person/athletes.rs`): one runs laps, turns the corners, leaps on the long sides and rests after every second lap; one jumps on the spot; one goes back and forth under a beam at 1.62 m, lower than their head, bent under it and upright either side.
+
 ## 1311. What a lab tells a player is written in words (`kn_shell::text::words`; terrain, machines, damage and air labs) (2026-12-24)
 
 Some readouts were the program's own names and counters: "leg 0 way +1", "lap 0 working sunk 0.0 cm draft 0.0 kN" twice for a plough and a ripper, "CrushedRock sheared", "BMS open: OverCurrent". A machine on the ground says what it is and what it does
@@ -33726,6 +33786,7 @@ Measured on one cloud machine: the crane alone takes 9 % fewer instructions a st
   machine, so the results do not.
 
 Tried and turned down: asking for the machine with the most work left after every step (frame 9 % slower than the old way: the caches), and running other threads' waiting pieces between two steps (5 % slower than without).
+
 ## 1313. Water runs over the ground four cells at a time and band by band, to the same nanometre (`kn-water-surface` `runoff/`, `kn-couple-terrain` `drainage/`; speed list S30) (2026-12-24)
 
 **The gap.** The ground's running water was the farthest over its share of the shared frame: 100 ms a frame on average and 360 at worst for 0.2 and 0.35. A tick of it, 30 a second, moves some 27,000 cells in two or three steps on one thread. Each step looked every cell's neighbours up by halving, worked each slope out for both of its faces, and gave every stage of the step a row of memory as long as the site.
@@ -33792,6 +33853,7 @@ time as it ends. Determinism is not asked again there: a second run would cost a
 **First run.** Of the first fourteen chains and four hoists at ten minutes each, three chains failed, and by the check: flung or rolled off the edge of the 200 m ground they fell, and past 370 m/s met the limit on a body's speed, which knew nothing
 of a fall. The limit now has what a body has fallen on top of it. None of the three gained energy: they had lost 0.6 to 2.3 % of their scale by then. The two add as speeds and not as squares:
 a chain 817 km down at 4,003 m/s, its ends turning at 29, was past the root of the squares' sum (seed 2400016), and by no fault of its own.
+
 ## 1447. The core scenes are read at 240 Hz and at 960, and the step does not decide what they read; what it does decide is how long a crane rocks (`kn-stress` `readings.rs`; `docs/roadmap/phase-1-gate.md` R4) (2026-12-25)
 
 **Context.** Row R4 asks that each core scene's own readings, its loads, pressures, voltages and where things come to rest, agree within 5 % at 240 Hz and at 960, over the time before its first break. It was held for single parts, never for a scene.
@@ -34055,6 +34117,7 @@ contact sweeps', are no faster by it yet.
 
 **Rejected.** The joint-space matrix and its factor (RBDA section 6) in place of the articulated pass: fewer products for short branches,
 but another order of sums, so every scene's motion would move by rounding for a gain not yet shown.
+
 ## 1413. The contact ellipse is solved once and loaded twice (`rail.md` §1.2) (2026-12-24)
 
 `hertz::patch` found the ellipse's axis ratio by sixty halvings against Johnson's `B/A`, and every halving called
@@ -34105,6 +34168,7 @@ what the one-shot call gave, and it checks `difference_of` against `difference` 
 **Tests.** `a_slide_that_turns_back_is_not_held_past_its_friction` (3,747 N of a 100 N friction before) and `a_tipped_pad_falls_flat`; `a_brake_bears_what_is_asked_and_slides_past_its_grip` for the new calls that read and set a joint's friction.
 
 **Measured** on one cloud machine (Xeon 2.8 GHz), old and new in turn. One crane from its 8th second on, its jacks down (`run A-machine --warm 500 --frames 500`, three runs): 12.4 ms a frame to 7.9 (0.64), its worst 26.4 to 15.4; the solver takes 1.4 factorisations a step where it took 2.6. Over the core gate's first 4 seconds, before the jacks bear (five runs): A 0.94, B-fleet 0.99, B-pickups 0.98, F 0.99, no scene slower. New hashes for A-machine, B-fleet and F-everything, by design; A-monster and B-pickups keep theirs. A crane parked for 14 s now stands to 1e-8 m/s and locks 47 of its joints, where 13 locked and came loose.
+
 ## 1315. The building site's cranes step on the machine solver, beside the ground and the sets (scene L3, speed list S42; `kn-stress` `lod/yard/`, `kn-lod-mech` `Lockable`, `kn-implicit` `hold.rs`) (2026-12-24)
 
 **The gap.** L3 took 982 ms a frame for its 6.5. Over half of all the work was its ten cranes, still stepped by the general world, 23 ms a step each, where scene A's same crane takes 0.7 on the machine solver (`examples/implicit`, one thread).
@@ -34552,6 +34616,7 @@ The other three wait on the benchmark's own drawings. A04, Bricard's mechanism, 
 axes the model file gives (alternately y and z, the loop from the origin to (1, 0, 0)), but its starting pose is given
 only as a figure, and a wrong one makes a loop that cannot close. A03, Andrews' mechanism, and A05, the flyball
 governor, want tables of coordinates and spring rates that the specification shows the same way.
+
 ## 1443. Long runs are measured by stretches of an hour (`roadmap/phase-1-gate.md` row S3) (2026-12-24)
 
 The quality gate's row S3 asks for four-hour runs of eight scenes and judges each by three things: that nothing
@@ -35576,6 +35641,7 @@ reach, like the hang in the broad phase mended with it, and it was found by this
 
 **What was done.** The quick way is used from −2⁵¹ up to 2⁵¹ − 1 (`LAST`), and anything above that is read bit by bit, which is exact at any size up to 2⁶⁴. The test now
 walks both ends of that range, the float either side of each, and the whole number under each end's negative, which is one lower where the end carries a half.
+
 ## 1319. What the machine solver got wrong, found by the world's own tests forced onto it (speed list S43; `kn-implicit` `step/`, `rows/`, `kn-physics` `world/machine/`) (2026-12-24)
 
 **The gap.** §1318 left the machine solver good for a car and little else: of the world's 349 tests, written for its other solver, 89 failed on it. Read one by one, half missed a mark by a hair and half were faults, some of them the cranes' and lorries' at LOD too. Each machine of a world has since had a solver of its own (§1460); what follows is for each.
@@ -36091,6 +36157,7 @@ quarter and the time does not (16.0 ± 0.9 and 15.4 ± 0.6 s against 13.9). Newt
 the sweeps it saves there. Also a looser stop or a lower cap: §1455 and idea 26.
 
 **Left.** The 0.7 % that neither settles go to the cap as they did.
+
 ## 1512. What is simulated never asks the platform for a sine, and the build checks it (`kn-guard` `maths.rs`, `kn-math` `det.rs`; `docs/roadmap/phase-1-gate.md` W3) (2026-12-25)
 
 **Context.** A world gives the same bits on every machine only if its sines, roots and powers come from `libm`, through `kn_math::det`. `f64`'s own methods call each platform's library, and those differ in the last bit. Nothing checked it, and a fresh
@@ -36414,6 +36481,7 @@ speed. That is a change to `kn-lod-systems`' `Screw` and to everyone who holds o
 **What moved it.** The review of the drivetrains gave a wet pack's `torque()` the oil drag its own words say it holds, and a powershift's meshes are loaded by what came through all of a stage's packs, open ones included (`gearbox/powershift.rs`, `came`). That is a newton metre or two more through each mesh, so a little more loss, so the loader meets each slab's edge a hair sooner or later than it did. Driving over a step is chaotic in that way: the bounce that follows is set by where in its roll the tyre meets the edge, so centimetres of bounce follow from a hair of drive. Nothing of the ride is wrong: the loader stays level, the slabs carry it without sinking a millimetre, and it comes back, which is what the bench is for.
 
 **What was done.** The lower bound is 0.71 m, which is 100 mm of squash on a 0.81 m centre, and the reason stands beside it. The upper bound, the sinking and the return are as they were. A bench whose answer is chaotic cannot be held to a millimetre; what can be held is that the machine does its work, and that is what the rest of the assertion says.
+
 ## 1530. Multirate pays where the quick things sit in small islands, and G's pile is one island (`kn-constraint`, `lone/multirate.rs`; `design-fine-ropes.md`; §1419) (2026-12-25)
 
 **Context.** The fine-ropes design would let a multirate split be taken on a set that holds a rope, by carrying the set's ropes into the fine plan and closing the set under its islands. It was built whole, measured as no change at all, and reverted (`design-fine-ropes.md`, 04:55Z). The first reading covered G's first 400 steps, and the dear steps are after 950, so the design was measured again over the whole 600-frame bench.
@@ -36454,7 +36522,6 @@ does not ask for, so they still read as not wired.
 The alternative was to wait for the owners, or to make the reader generic over a scene trait the designs do not
 share. Waiting left six of eight rows unprovable overnight; a shared trait would mean changing six designs' scene
 types to satisfy a test, which is the test wagging the engine.
-
 
 ## 1562. A slide's metres are counted as radians when the step asks how fine it must be (`kn-physics` `world/step.rs`, `substeps_needed`; issue #43's last seed; gate row S9) (2026-12-25)
 
@@ -36533,7 +36600,6 @@ What is left for whoever next looks at T2: why `World::apart` costs 27 µs a par
 (the caving and the relaxation, which grew 7 and 16 times over as the field was rutted) can be
 made to work over what has moved rather than over all that is awake.
 
-
 ## 1506. The smaller pool has four threads at least (`world/pool.rs`) (2026-12-25)
 
 **The gap.** A world of fewer than 4,000 awake links steps on half the machine's threads (§487), because on the owner's ten the short loops of one machine and of the collapse ran 14 and 15 % faster on five. On a machine of four threads, half are two, and the collapse waited on two threads for work that four finish.
@@ -36543,6 +36609,7 @@ made to work over what has moved rather than over all that is awake.
 **Found.** On four cores, main at df685302 against it, 360 frames: G-collapse 419 to 266 ms a frame, its worst 1,163 to 766, the same hash. A-machine, B-pickups and F-everything are the same within the noise (medians of five runs each in turn, 0.94 to 0.98).
 
 **Tests.** `the_smaller_pool_has_four_threads_at_least`, `people_standing_apart_step_on_every_thread`.
+
 ## 1326. Rain water, the choice of detail and the rows of brakes and tyres: the same answers for less (speed list S30, S43) (2026-12-25)
 
 **Question.** After §1313 the surface water was still the largest single part of G1's frame, and in the town choosing each entity's tier took a tenth of the work. What of it buys nothing?
@@ -36607,6 +36674,7 @@ made to work over what has moved rather than over all that is awake.
 **Checked.** The disc in its gimbals against `m g l / (I ω)` over two seconds, one step each time: 400 rad/s at 240 Hz 0.04 % out, at 120 Hz 0.5 %, at 60 Hz 2.4 %; 4,000 rad/s (38,000 r/min) at 240 Hz 1.6 %; 20,000 rad/s 8.5 %, the first steps in which the load is found. Gimbals of 0.0001 to 1,000 kg m², rates of 40 to 20,000 rad/s and steps of 60 to 480 Hz, eighty runs: none grows. Forced onto the machine solver, `kn-physics`' own gyroscope and its wheel on hinged rods pass, and nothing that passed fails.
 
 **One test asked better.** The monster (`kn-stress` `lod/monster`) left behind and met again was held to its worst weld at one instant, its last check while rolling off. Its 307 checks on the way out run from 0.171 to 0.219 of the weld's strength both before this change (mean 0.1885) and after it (0.1903), and it stands at 0.1746 and 0.1747 when met; only which jolt came last differed. It is held now to stand within what those checks ran over, which a vehicle met with none of its damage, at 0.169, does not.
+
 ## 1550. A part that whips round within a step keeps its joints shut on the machine solver (`kn-implicit` `step/whip.rs`, `rows/joint.rs` `bends`) (2026-12-25)
 
 **Question.** Forced onto the machine solver, a 60-link chain sliding off a bar gains 9 kJ in one step. Which part of the step makes it?
@@ -36748,9 +36816,7 @@ which is right: it is doing real work, 5,800 cells flowing a pass in that scene.
 scenes comes out to the same hash as main, and the pass's own tests, which include a trench in sand that must cave
 and a look that must miss no face, still pass.
 
-
 ## 1610. Loose bodies' contacts are to be solved in single precision, with every place kept relative (`kn-constraint` `lone/`; a design, built in §1611; gate row F4) (2026-12-25)
-
 
 ## 1610. Loose bodies' contacts are to be solved in single precision, with every place kept relative (`kn-constraint` `lone/`; a design, not yet built; gate row F4) (2026-12-25)
 
@@ -36767,7 +36833,6 @@ The design, its files and its order are in `docs/design/loose-contacts.md`; the 
 **Rejected.** *Wider registers in 64 bits:* 96 to 88 ms on the pyramid and nothing on the cubes. *The whole engine in 32 bits:* places far from the origin and the machines' solves need 64, and neither is what a pile pays for.
 
 **Left.** The split by island is not tried (the copy switches the whole world), nor is the Mac. Row F4 still fails, by 5.4, 4.8 and 2.7, and half to three quarters of a frame is now finding contacts and making lists.
-
 
 ## 1500. People balance on the contacts' exact answer (`kn-couple-person` `drives.rs`, `walk/swing.rs`, `step/swing.rs`; `kn-constraint` `solve/near.rs`; `person-body-balance.md` §2.3) (2026-12-25, speed S37 to S41)
 
@@ -36955,6 +37020,7 @@ not ship, our twelve show none, and a bench that reads a quarter low is a bug ho
 isotropic allowance of a fraction of the speed kept for a velocity that can turn within the step. The gain is in
 the five directions, so a quarter kept still saves most of it. The trailer bench is the test to hold it to, and
 the cubes are measured in the tenth session's own harness, not in ours.
+
 ## 1554. Only the rows round deep or fast water take a tick's short steps (`kn-water-surface` `runoff/reach.rs`; idea 35 of the open engines' list; speed list S30) (2026-12-25)
 
 **The gap.** A tick of running water is cut into steps its fastest wave cannot cross half a cell in. On the shared frame's site that is two or three, and of 26,000 wet cells 60 to 540 need them, lying in one to three runs of rows round a pool. The flow is four fifths of what the surface water costs.
@@ -37109,7 +37175,6 @@ fold in every step. Counting the patch-steps that press and do not saturate is a
 
 Left open with the ceiling written down, not taken, because the work itself is a change to how the solver holds a
 row and belongs with the one who owns the solver.
-
 
 ## 1567. A tall stack's step split is its accuracy, not its waste (`kn-physics`, `MAX_SPLIT`) (2026-12-25)
 
@@ -37723,8 +37788,17 @@ in one step, for 16 kN of load, and took the roller from 1.1 m/s to nothing in h
 asked it never went on. The step is a lip that the tyre climbs (§943), but its cams meet it only when it comes under the
 patch, and the ground ahead is asked for half a cell before that.
 
+
 A cell ahead that is a lip over the floor there counts as pressed as far as the tyre's own ground pressure presses it,
 which is hardly at all, for the compaction and for the lugs' dents. Soil that gives is as it was. All eight starts do
 their four passes, and `a_tyre_climbs_the_lip_of_a_packed_lift` asks that a tyre drawn onto a lip is held back by less than half
 its load.
+
+Soil ahead that hardly gives to the tyre, by the same measure as a lip (§943), counts as pressed as far as the tyre's own
+ground pressure presses it, for the compaction and for the lugs' dents, however little it stands over the floor. Soil that
+gives is as it was, and so is ground that nothing has pressed, which is not asked. The roller does its four passes from each
+of its eight starts (and of 32 where only a lip is spared), 7 cm off its lane on the mean as before and 28 at most (its
+test's limit for one start is 35 now), and
+`a_step_in_packed_soil_is_climbed_and_not_pressed_flat` draws a soft tyre over steps of 2 to 5 cm in packed loam: a step of 2 cm held it back by 4.6 kN,
+more than its load of 3.8.
 

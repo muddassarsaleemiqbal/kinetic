@@ -90,19 +90,19 @@ fn leaning(
     steps: u32,
     terrain: &mut Terrain,
 ) -> (f64, f64, GroundTyre, f64, u64) {
-    let step = |_: &GroundTyre, terrain: &mut Terrain, commits| {
+    let step = |_: &World, _: &GroundTyre, terrain: &mut Terrain, commits| {
         let _ = terrain.step(commits, &Weather::default(), Settings::default().step);
     };
     stepped(bar, how, (lean, steps), terrain, step)
 }
 
-/// [`leaning`], the ground's step made by `each` from the tyre and its commits.
+/// [`leaning`], the ground's step made by `each` from the world, the tyre and its commits.
 pub(super) fn stepped(
     bar: f64,
     (speed, turning, far): (f64, Option<f64>, bool),
     (lean, steps): (f64, u32),
     terrain: &mut Terrain,
-    mut each: impl FnMut(&GroundTyre, &mut Terrain, Vec<Commit>),
+    mut each: impl FnMut(&World, &GroundTyre, &mut Terrain, Vec<Commit>),
 ) -> (f64, f64, GroundTyre, f64, u64) {
     let mut w = World::new(Settings::default());
     let size = Generated::from(&Designation::parse("LT265/75R16 123S").unwrap(), None).unwrap();
@@ -157,7 +157,7 @@ pub(super) fn stepped(
             drag += tyre.compaction(&w).unwrap().value().abs();
             n += 1.0;
         }
-        each(&tyre, terrain, commits);
+        each(&w, &tyre, terrain, commits);
     }
     let cells = (-8..=48).flat_map(|x| (-8..=16).map(move |z| CellPos::new(x, z)));
     let loose = cells.map(|c| terrain.world().loose_ticks(c).iter().map(|&n| u64::from(n)).sum::<u64>()).sum();
@@ -480,5 +480,38 @@ fn a_tyre_climbs_the_lip_of_a_packed_lift() {
         assert!(most < 3.0 * LOAD, "{most} N");
         let ends = tyre.tyre().load().value();
         assert!((ends - LOAD).abs() < 0.01 * LOAD, "ends with {ends} N");
+    }
+}
+
+/// Makes `edits` to `site` in a step of its own.
+fn run(site: &mut Terrain, edits: Vec<Edit>) {
+    let laid = (0u32..).zip(edits).map(|(sub, edit)| Commit { body: 9, sub, edit }).collect();
+    let _ = site.step(laid, &Weather::default(), Seconds::new(1.0 / 240.0));
+}
+
+/// Loam rolled as hard as a shaken drum presses, 1.8 MPa, holds back a tyre that comes to a step of 2 to 5 cm in it by less than a tenth of its load: it climbs
+/// the step. Asked to press the step flat before it reached it, it was held back by more than its load (`docs/decisions.md` §1579).
+#[test]
+fn a_step_in_packed_soil_is_climbed_and_not_pressed_flat() {
+    for units in [500, 875, 1250] {
+        let mut site = moist_loam();
+        let cells: Vec<_> = (-8..=44).flat_map(|x| (-8..=16).map(move |z| CellPos::new(x, z))).collect();
+        let bank = cells.iter().filter(|c| c.x >= 12).map(|&cell| Edit::Bank { cell, units });
+        run(&mut site, bank.collect());
+        let press = |&cell: &CellPos| {
+            let floor = site.world().solid_units(cell);
+            Edit::Press { cell, floor, pressure: Pascals::new(1.8e6), berms: [cell; 2], right: 0 }
+        };
+        let pressed = cells.iter().map(press).collect();
+        run(&mut site, pressed);
+        let step = site.world().surface(CellPos::new(20, 4)) - site.world().surface(CellPos::new(8, 4));
+        let mut held = 0.0_f64;
+        let each = |world: &World, tyre: &GroundTyre, terrain: &mut Terrain, commits| {
+            held = held.max(tyre.compaction(world).unwrap().value().abs());
+            let _ = terrain.step(commits, &Weather::default(), Settings::default().step);
+        };
+        let (_, _, _, most, _) = stepped(0.4, (SPEED, None, false), (0.0, 960), &mut site, each);
+        eprintln!("a step of {step} m: at most {most} N, held back by {held} N");
+        assert!(held < 0.1 * LOAD, "held back by {held} N at {step} m");
     }
 }

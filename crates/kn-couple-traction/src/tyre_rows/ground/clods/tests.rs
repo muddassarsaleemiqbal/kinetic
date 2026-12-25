@@ -24,17 +24,22 @@ fn a_tyre_carries_clay_out_of_a_field_and_leaves_it_on_the_road() {
     let mut site = gate();
     let mut clods = Clods::new(77);
     let (mut most, mut full) = (0.0_f64, 0.0);
-    let (.., tyre, _, _) = stepped(3.5, (4.0, None, false), (0.0, 1_200), &mut site, |tyre, terrain, mut commits| {
-        commits.extend(clods.commits(tyre, terrain.world()));
-        let _ = terrain.step(commits, &Weather::default(), Settings::default().step);
-        for (id, mut soil) in terrain.take_cut() {
-            assert!(clods.fill(id, &mut soil));
-        }
-        full = Clods::most(tyre).value();
-        let holds = tyre.tyre().mud().packed() * full;
-        assert!((clods.carried().mass().value() - holds).abs() < 0.05 * full, "{} for {holds}", clods.carried().mass());
-        most = most.max(clods.carried().mass().value());
-    });
+    let (.., tyre, _, _) =
+        stepped(3.5, (4.0, None, false), (0.0, 1_200), &mut site, |_, tyre, terrain, mut commits| {
+            commits.extend(clods.commits(tyre, terrain.world()));
+            let _ = terrain.step(commits, &Weather::default(), Settings::default().step);
+            for (id, mut soil) in terrain.take_cut() {
+                assert!(clods.fill(id, &mut soil));
+            }
+            full = Clods::most(tyre).value();
+            let holds = tyre.tyre().mud().packed() * full;
+            assert!(
+                (clods.carried().mass().value() - holds).abs() < 0.05 * full,
+                "{} for {holds}",
+                clods.carried().mass()
+            );
+            most = most.max(clods.carried().mass().value());
+        });
     let world = site.world();
     let deep = |x: f64| {
         let cells =

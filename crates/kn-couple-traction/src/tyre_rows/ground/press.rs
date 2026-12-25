@@ -252,6 +252,20 @@ impl GroundTyre {
         lugs.tread.value() * each.sum::<f64>() / 4.0
     }
 
+    /// What the ground `onto` which it comes holds it back with, pressed down to its floor `under` each cell: its compaction and its lugs' dents in it.
+    fn comes_onto(&self, ground: &Ground, onto: &[Ahead; 4], presses: Presses, under: impl Fn(CellPos) -> f64) -> f64 {
+        // What is packed too hard for it it climbs: it presses that no further than its own ground pressure does, down to its floor or not.
+        let low = onto.map(|a| {
+            let floor = under(a.cell);
+            let packed = a.yielded.value() > 0.0 && a.datum.value() - a.yielded.value() > floor;
+            let held = || presses.holds(ground, &ground.spot(a.cell), floor);
+            (a.cell, if packed { held().unwrap_or(floor) } else { floor })
+        });
+        let low = |cell| low.iter().find(|(c, _)| *c == cell).map_or_else(|| under(cell), |(_, low)| *low);
+        let compacts = compaction_ahead(ground, onto, presses.width, |cell, _| Meters::new(low(cell))).value();
+        compacts + self.dents(ground, onto, (presses.pressure, low))
+    }
+
     /// The drag of what lies on the ground: the snow at `at`, its lanes laid along `right` ([`super::snow::drag`]), and
     /// water `depth` deep at `speed` ([`kn_tyre::wet::drag`]).
     pub(super) fn cover(&self, ground: &Ground, (at, right): (DVec3, DVec3), (depth, speed): (Meters, f64)) -> f64 {
@@ -488,8 +502,7 @@ impl GroundTyre {
         let beside = Plane { road: RoadPoint { point: level.0, normal: level.1, ..road } };
         let lip = ledge.is_some_and(|(.., rock)| !rock).then_some((beside, presses));
         let (cap, resist) = if let Some(onto) = &onto {
-            let presses = compaction_ahead(ground, onto, tread, |cell, _| Meters::new(under(cell))).value();
-            (carried(layers(depth), &soft, most), presses + self.dents(ground, onto, (soft.ground, under)))
+            (carried(layers(depth), &soft, most), self.comes_onto(ground, onto, presses, under))
         } else {
             (f64::INFINITY, 0.0)
         };

@@ -3,7 +3,7 @@
 Written by `tools/plan/estimates.py` from the source's own words, not by hand: a constant is here because its doc comment calls it
 an estimate, and leaves this list when it gets a source. For the quality gate's row R9 (`docs/roadmap/phase-1-gate.md`; decision §1449).
 
-686 constants and 196 more numbers inside functions and structures, in 55 crates. An estimate is a number no source we could read gives for the
+687 constants and 196 more numbers inside functions and structures, in 56 crates. An estimate is a number no source we could read gives for the
 thing itself: a typical value from experience of like parts, or one fitted to how a thing is known to behave. Labs and stress scenes are left out,
 since their numbers are choices of a scene.
 
@@ -203,6 +203,12 @@ with one of them moved: what they show is as good as the estimate, and no better
 
 
 - `rotor/links.rs`: An estimate, since a blade's makers place its nose weight.
+
+## kn-atmo
+
+| Number | Value | What it is | Tests that fail with a quarter more of it, or a fifth less |
+|---|---|---|---|
+| `JET_LOST`, `wake/downwash.rs` | `[20.0, 40.0]` | Where the jet begins to be lost in the air about it and where nothing is left of it, in rotor radii from the wake's foot: estimates. | not moved yet |
 
 ## kn-body
 

@@ -103,12 +103,17 @@ impl Presses {
     /// where it gives as its native bank does under the tyre's edge: there the tyre is in its own rut, whose front it presses down as it goes, or
     /// in one that a tyre pressed no harder left.
     pub(super) fn lip(self, ground: &Ground, spot: &Spot<'_>, floor: f64) -> Option<f64> {
+        self.holds(ground, spot, floor + FACE)
+    }
+
+    /// How high the soil at `spot` [`Self::stands`], where that is over `floor` and it is packed as a lip is.
+    pub(super) fn holds(self, ground: &Ground, spot: &Spot<'_>, floor: f64) -> Option<f64> {
         let solid = bank(spot);
-        if solid <= floor + FACE {
+        if solid <= floor {
             return None;
         }
         let stands = self.gives(ground, spot, 1.0);
-        if stands <= floor + FACE {
+        if stands <= floor {
             return None;
         }
         let kind = spot.kind_at(spot.solid_units())?;
