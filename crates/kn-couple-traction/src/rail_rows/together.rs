@@ -10,13 +10,15 @@ use super::{Rails, Wheelset};
 /// About how long setting one wheelset takes, µs, and reading one.
 const SETS: usize = 15;
 const READS: usize = 2;
+/// Room for what one wheelset sets: two contacts of up to three patches, their rows' laws and sides, and its brakes.
+const NOTES: usize = 32;
 
 impl Wheelset {
     /// [`Wheelset::prepare`] of each of `sets`. False where one was refused.
     pub fn prepare_all(world: &mut World, sets: &mut [&mut Self], rails: &Rails<'_>) -> bool {
         let (seen, few): (&World, _) = (world, least(sets.len(), SETS));
         let set = |set: &mut &mut Self| {
-            let mut notes = Notebook::new(seen);
+            let mut notes = Notebook::with_room(seen, NOTES);
             let fine = set.prepare(&mut notes, rails);
             (notes.close(), fine)
         };

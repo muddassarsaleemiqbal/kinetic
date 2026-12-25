@@ -48,6 +48,13 @@ pub struct Law {
     pub grip: Option<Grip>,
 }
 
+impl Law {
+    /// Whether it gives nothing at any rate: its bounds stand at nothing and no rate or push widens them.
+    pub(crate) fn holds_nothing(&self) -> bool {
+        self.grip.is_none() && self.slope == 0.0 && self.least >= 0.0 && self.most <= 0.0
+    }
+}
+
 /// Coulomb's law: a row's bounds are `±(hold + mu N)`, `N` the impulse another row gives in the same step.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Grip {

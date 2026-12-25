@@ -12,6 +12,7 @@ mod tests;
 use std::time::Instant;
 
 use kn_math::DVec3;
+use rayon::prelude::*;
 
 use crate::body::{Body, Light};
 use crate::model::Kind;
@@ -23,6 +24,8 @@ pub(crate) use spin::{Fast, find};
 /// How many passes find friction's bounds along with the rest, and how many times they are found again after those.
 pub(crate) const TOGETHER: usize = 12;
 pub(crate) const AGAIN: usize = 5;
+/// The fewest units a thread takes at a time, some 50 µs of work: a machine of fewer than twice as many keeps to one.
+const UNITS: usize = 64;
 
 impl Solver {
     /// Advances one step.
@@ -189,11 +192,10 @@ impl Solver {
             Light { mass, inverse: b.world_inv_inertia(), share: if all > 0.0 { mass / all } else { 1.0 } }
         }));
         let joints = Joints { joints: &self.joints, of: &self.joint_of };
-        for unit in &mut self.units {
-            let on = (&self.bodies[..], &self.members[..], &self.scratch.light[..]);
-            let rows = (&self.externals[..], &self.given[..]);
-            unit.begin(rows, on, (joints, &self.scratch.frames));
-        }
+        let on = (&self.bodies[..], &self.members[..], &self.scratch.light[..]);
+        let rows = (&self.externals[..], &self.given[..]);
+        let frames = &self.scratch.frames;
+        self.units.par_iter_mut().with_min_len(UNITS).for_each(|unit| unit.begin(rows, on, (joints, frames)));
     }
 
     fn run_kkt_passes(&mut self, free: &[(DVec3, DVec3)], x: &mut [f64]) {

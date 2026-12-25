@@ -138,6 +138,13 @@ impl<'w> Notebook<'w> {
         Self { world, notes: Vec::new() }
     }
 
+    /// An empty one over `world` with room for `notes` of them, for who knows about how many come: a note is some hundreds of bytes, and
+    /// a list that grows copies them all.
+    #[must_use]
+    pub fn with_room(world: &'w World, notes: usize) -> Self {
+        Self { world, notes: Vec::with_capacity(notes) }
+    }
+
     /// What was written.
     #[must_use]
     pub fn close(self) -> Notes {

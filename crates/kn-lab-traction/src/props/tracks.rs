@@ -119,10 +119,37 @@ fn place(frame: &Frame, size: [f64; 3], [x, y, z]: [f64; 3], turn: Quat) -> Plac
     Placed::at(at).turned(turned).scaled(Vec3::from_array(size.map(f32_of)))
 }
 
-/// The colour of a load `share` times the mean: blue for none, through yellow at the mean, to red at twice it.
+/// The colour of a load `share` times the mean: blue for none, through yellow at the mean, to red at twice it. In small steps, so that
+/// a load that sways a little does not make its shoe flash from one colour to the next and back.
 fn heat(share: f64) -> [u8; 3] {
-    const STEPS: [[u8; 3]; 7] =
+    const COLOURS: [[u8; 3]; 7] =
         [[52, 96, 190], [70, 150, 190], [110, 184, 130], [226, 200, 70], [236, 160, 52], [232, 104, 44], [208, 52, 40]];
-    let step = libm::round(share.clamp(0.0, 2.0) * 3.0);
-    (0u8..).zip(STEPS).find(|(k, _)| f64::from(*k) >= step).map_or([208, 52, 40], |(_, c)| c)
+    /// Steps from one of them to the next.
+    const FINE: u16 = 12;
+    let at = libm::round(share.clamp(0.0, 2.0) * 3.0 * f64::from(FINE));
+    let step = (0..6 * FINE).find(|&k| f64::from(k) >= at).unwrap_or(6 * FINE);
+    let (near, on) = (usize::from(step / FINE), step % FINE);
+    let colour = |k: usize| COLOURS.get(k).or(COLOURS.last()).copied().unwrap_or_default();
+    let mut out = colour(near);
+    for (c, to) in out.iter_mut().zip(colour(near + 1)) {
+        let mixed = (u16::from(*c) * (FINE - on) + u16::from(to) * on) / FINE;
+        *c = u8::try_from(mixed).unwrap_or(*c);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::heat;
+
+    /// The colours it is made of where it always had them, and between two loads a hundredth apart no more than a shade: a tenth of the
+    /// way from one of them to the next.
+    #[test]
+    fn a_load_that_sways_a_little_does_not_flash() {
+        assert_eq!([0.0, 1.0, 2.0, 3.0].map(heat), [[52, 96, 190], [226, 200, 70], [208, 52, 40], [208, 52, 40]]);
+        for k in 0..200 {
+            let [a, b] = [k, k + 1].map(|k| heat(0.01 * f64::from(k)));
+            assert!(a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 11), "{a:?} then {b:?} at {k}");
+        }
+    }
 }

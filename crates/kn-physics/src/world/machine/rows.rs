@@ -18,6 +18,7 @@
 use kn_articulation::{ExternalEntry, ExternalKind, ExternalSide, JointPlace};
 use kn_implicit::{External, Given, Grip, Law, Side, Solver};
 use kn_math::det;
+use rayon::prelude::*;
 
 use super::Seats;
 use crate::world::World;
@@ -26,6 +27,8 @@ use crate::world::World;
 /// `rows.rs`, `Spook` at its relaxation of two steps).
 const OUT: f64 = 4.0 / 9.0;
 const KEPT: f64 = 1.0 / 9.0;
+/// The fewest rows a thread takes at a time, some 50 µs of work: a machine of fewer than twice as many keeps to one.
+const ROWS: usize = 128;
 
 /// Whether the solver takes this row's kind.
 pub(super) fn taken(e: &ExternalEntry) -> bool {
@@ -44,12 +47,15 @@ impl World {
         let h = solver.step_length();
         rows.clear();
         let at = |i: usize| seats.row.get(i).copied().flatten().map_or(0, |r| r.1);
-        rows.extend(own.iter().filter_map(|&i| self.externals.get(i)).map(|e| External {
+        let lent = |e: &ExternalEntry| External {
             sides: e.sides.map(|s| s.and_then(|s| self.lent_side(seats, &s))),
             law: self.law_on(e, h, at),
             partner: e.partner.map(at),
             was: was(e, h),
-        }));
+        };
+        // One place in the list for each of `own`: a row's partner and its normal are named by theirs.
+        let each = own.par_iter().with_min_len(ROWS);
+        rows.par_extend(each.map(|&i| self.externals.get(i).map_or_else(External::default, lent)));
         self.lend_touches(touches, seats, h, rows);
         solver.set_externals(rows);
     }

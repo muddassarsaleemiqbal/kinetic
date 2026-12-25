@@ -35536,6 +35536,7 @@ no drift, `JointKind::Fixed` welded the bucket and the counterweight on, `set_ma
 changed a body's mass mid-run without disturbing the tree, and the delivery matched the swept volume
 to within a per cent with no constant tuned.
 
+
 ## 1459. A leak is read from the floor of the memory, not from where a stretch ended (`roadmap/phase-1-gate.md` row S3) (2026-12-25)
 
 The first four-hour run (§1458, scene M4) missed row S3's memory rule by 0.22 of a percentage point: 1.22 % above
@@ -35645,7 +35646,6 @@ follow, and a validation case is free to take a finer step than a frame.
 The tool is now 40 cases, 0 failed, 0 skipped for want of a tool, 35 of them checked by ngspice or
 SciPy beside the engine, and it runs in 17 seconds.
 
-
 ## 1485. A torsional pendulum, for the joints' own springs (`kn-validate`, `cases/mech.rs`)
 
 Every bushing, every suspension and every soft mount in the game is a joint with a spring and a
@@ -35667,4 +35667,124 @@ thousand. Two parts in a thousand over two seconds is that, not drift.
 The tool is now 41 cases, 0 failed, 0 skipped for want of a tool, 36 of them checked by an outside
 solver, and it covers the articulated solver, contact friction, rolling, free rotation, impact,
 gyroscopic torque and the joints' springs as well as the networks.
+
+## §1462 A machine of shafts alone is solved in their speeds (`kn-implicit`, `shafts.rs`; `kn-physics`, `world/machine/axles.rs`) (2026-12-25, speed S16)
+
+**Context.** An engine and its driveline on a stand are four or five shafts on hinges, tied by some 25 rows: gears, clutches, brakes, springs. The machine solver (§1318, §1460) has six unknowns for each shaft's body and six for its hinge, and took 130,000 instructions a step for each engine of scene M1, 519 of the scene's 927 million a frame.
+
+**Decision.** A bearing does no work, so the machine's equations are those of its shafts' speeds alone, one unknown a shaft (Lagrange's, in the coordinates the bearings leave: Featherstone, *Rigid Body Dynamics Algorithms*, 2008, section 3.2).
+- `kn_implicit::Shafts` holds nothing between steps, so each thread has one, whose storage it uses again. Each row's line is folded into the shafts' matrix, small, symmetric and positive definite, which Cholesky's factors solve. The rows' laws, their pieces and the passes are the whole solver's own: they stand by themselves now in `rows/stand.rs`, which both use.
+- The world takes a machine so (`World::axles`) where every body of it is alone on a hinge without stops or spring to something that stands still, up to 24 of them, and nothing touches it. The first touch has the split made anew, and it is bodies and hinges from there.
+- What a bearing bears is read after the step from Newton's and Euler's laws: what the shaft's change of motion asks for beyond its weight, the forces on it and what its rows put on it.
+
+**Effect.** M1 927 to 530 million instructions a frame, its whole frame 97 to 70 ms here, twice in turn. New hash for M1.
+
+**Rejected.** Folding each hinge into its body's block in the whole solver: it saves the hinge's six unknowns and keeps the body's six, and all the rows' six numbers a body.
+
+**Tests.** `shafts_in_gear_go_as_one`, `a_clutch_slips_and_then_holds`, `a_brake_takes_what_presses_it`: by hand. `shafts_on_a_wall_turn_and_bear_as_bodies_do`: two geared shafts, one with its weight off its axis and a rope on its rim, turn and bear as they do as bodies on hinges, to the half step by which the places and speeds of those stand apart (§1319), and bear what a sum by hand says.
+
+## §1467 Each machine of a world on the solver that fits it (`kn-physics`, `world/machine/parted.rs`, `world/machine/islands.rs`) (2026-12-25, speed G1, T6, W5)
+
+**Context.** The machine solver (§1318) took a world whole or not at all: one rope, one locked joint, one bushing anywhere left every machine to the world's own solver, which is up to three times slower for them (§1461). The scenes that a game is most like are such mixtures: in T6's 36 machines 8 have a part that the machine solver has no rows for, and in the shared frame a wind slowed 11 of the 37.
+
+**Decision.**
+- What keeps the machine solver from a machine is asked of each machine apart (`World::refusals`), and those that it takes are stepped by it while the world's own solver steps the rest, in the same step. `on_machine_solver` still says whether it took them all, and `machine_refusal` what kept it from the first that it did not.
+- The two parts share nothing, or they would be one machine. So one part's trees sit the other's part of the step out just as sleepers do, which both solvers already leave alone, and no pass of either needed a word about the other. The machines go first.
+- Each part cuts the step as its own motion asks: a rotor in one no longer splits the other's.
+- A contact's, a limit's or a coupling's kept impulse belongs to the length of the substep it was found at. In a part of a step only that part's are brought to a new length, and the machines' are brought to the rest's at the end, so that a reader finds one length.
+- A body's damping (`World::set_body_damping`: wind on a car, water on a hull) is on the machine solver too, `Solver::set_drag`: `h C` on the body's own block, taken by the speed the step ends with, as the world's own free motion has it. Added mass still keeps a machine off it, and so does a damping on a body that no joint and no row holds.
+- A machine keeps its solver, and all that it starts its next step from, while others change: rows that come and go (a tyre's on rough ground), a crate that falls asleep or a new touch had every machine of the world set up afresh, and each lost where its last step stood. Only one whose own bodies, joints or couplings are others now, or a world whose structure was edited, is made anew.
+
+**Effect.** Milliseconds a frame here, on four threads and a machine that others used, before and after: G1's physics 9.2 and 5.8, T6-engines' whole 28.2 and 20.1, T2's 4.2 and 2.2, T4's physics 1.75 and 0.22, DW3's 1.1 and 0.14, M5's whole 20.6 and 16.9. New hashes for these, for their machines are on another solver.
+
+**Rejected.** Two worlds side by side: what a crate slides from one machine to the next would have to change worlds. Rows for ropes, stops and bushings in the machine solver first: each is worth having, but the next part it has no rows for would again take a whole scene off it.
+
+**Known gap.** Where a fast part has its contacts found again within a step, a body of the other part that it reaches only then is met as one that stands still, until the step ends: the next search has them as one machine.
+
+**Tests.** `a_world_with_both_solvers_steps_each_part_as_alone`, `a_crate_that_strikes_the_hung_one_joins_its_solver`, `what_a_wind_slows_is_slowed_alike`, `a_row_that_comes_and_goes_leaves_the_other_machines_their_solver`.
+
+## §1490 What stands apart in the yard goes side by side, and what touches nothing is not looked at (`machines/tanker.rs`, `machines/scenes/yard.rs`; `kn-physics`, `world/layers.rs`) (2026-12-25, speed S16, S19)
+
+**Context.** Scene M5's 100 packs and 100 rigs, its 20 tank wagons and their brakes were gone through one after another on one thread. In scene M1 a twentieth of the work asked, four times a frame, how far a force or a drive may carry a shaft before it touches something; the shafts stand for what turns inside a gearbox, and touch nothing.
+
+**Decision.**
+- Each pack finds its line for the network, and takes the current it was given, apart from the others; the lines go on the network in the packs' order. The wagons' wheelsets are set by `Wheelset::prepare_all`, as the long train's, and what follows the world's step (wheelsets read, brake, barrel) goes wagon by wagon. The numbers are the same.
+- `ContactLayers::NONE` are the layers of a body that touches nothing. The search's reach (`push_on`, `drive_on`) and the tree's kicks (#102) are left out for it: both only widen what the search looks at. Its bounds are kept, for whoever asks where it is.
+
+**Effect.** M5's whole frame 5.8 to 4.7 ms here, twice in turn, with the same hash. M1 390 to 367 million instructions a frame; its hash is new, for the save holds the shafts' layers.
+
+**Rejected.** Leaving such bodies out of the broad phase altogether: a ray or a picture still asks for them.
+
+**Tests.** The yard's own (`machines/scenes/tests.rs`), its save among them; `kn-physics`, `tests/layers.rs`.
+
+## §1491 A row on three trees ties all three into one island (`kn-physics`, `world/islands.rs`) (2026-12-25)
+
+**Context.** Trees that a row joins sleep and wake together (§123), but only a row on two trees joined them. An epicyclic gear's row is on three: its ring standing while sun and carrier turn, it fell asleep by itself, and a torque on another shaft found it held fast, as if locked.
+
+**Decision.** A row joins all the trees that its sides are on.
+
+**Effect.** Same hashes for C3, M1, C1, T2, G1 and T6-everything, over four frames.
+
+**Tests.** `a_shaft_that_stands_in_a_turning_epicyclic_gear_stays_awake`: the standing shaft goes as the gear asks, by hand; before, at 0 rad/s for 0.051 asked.
+
+## §1492 Rows change places with their solver's (`kn-implicit`, `external.rs`) (2026-12-25, speed C3)
+
+**Context.** A tenth of the long train's frame was copying memory. Half of that was one list: each step's rows, written for the machine solver and then copied into it.
+
+**Decision.** `Solver::set_externals` takes the list itself and gives back the last step's, whose storage the next one is written in; the storage is out of the save. The trees under a row are read into place and not into a list of their own (`World::trees_under`), 17,000 of them a frame.
+
+**Effect.** C3 83 to 77 million instructions a frame, the same hash. M4's and M5's saves are smaller by those rows, and their hashes, which are of the save, are new.
+
+## §1493 C2's dozer and excavator on the machine solver (`traction/dozer/machine.rs`, `traction/excavator/machine.rs`) (2026-12-25, speed C2)
+
+**Decision.** `World::set_machine_solver(true)` for both, as for the scenes of §1467.
+
+**Effect.** 46 to 33 million instructions a frame, 15 % to 25 % of the whole frame's time here on a machine that others used. New hashes.
+
+**Tests.** All of kn-stress' `machines` and `traction`: 408.
+
+## §1494 The film on a rail's head has a top and nothing else (`kn-lab-traction`, `rails.rs`) (2026-12-25)
+
+**Context.** Filmed at full length, the shunting bench was marked in one frame (CK-5): the leaves on a rail's head were a sheet 4 mm thick, whose under side, 2 mm over the rail, lay in one plane with the lowest flat of a wheel's rim. It was first laid to a rail strip drawn facing down (ea371a48); the strips do all face up now, but that was not the cause, and the same frame was marked again.
+
+**Decision.** The film is its upper face alone, 4 mm over the rail. Nothing is seen of the others.
+
+**Tests.** `the_leaves_on_a_rail_face_up_only`; the bench filmed again.
+
+## §1495 A row that can hold nothing is left out, and one without bounds is laid once (`kn-implicit`, `shafts.rs`, `rows/stand.rs`) (2026-12-25, speed M1)
+
+**Context.** Each of M1's drivelines has some 25 rows on its four shafts. Of 800 looked at in the running scene 358 can hold nothing whatever the shafts do, their bounds both nothing: open clutches, brakes let go, dogs out. A third of the others, springs, dampers and rigid ties, have no bounds, so their one line is their law, and the look for the piece they stand on always found the same one.
+
+**Decision.** The shafts' solve leaves the first out (`Law::holds_nothing`) and says only how fast they slip once it is done. `Stand::check` keeps the line of the second and reads off what it gives; the machine solver's rows gain by it too.
+
+**Effect.** M1 346 to 317 million instructions a frame. Its whole frame 19.1 to 18.0 ms here, twice in turn. The motion is the same to the last bit; M1's hash is new, for it is of the save, and the scene goes on the same on one thread and on ten.
+
+**Tests.** `an_open_clutch_is_left_out`: the rest goes on to the last bit as without it.
+
+## §1496 The rows of a long machine are laid side by side (`kn-implicit`, `step.rs`; `kn-physics`, `machine/rows.rs`, `notes.rs`) (2026-12-25, speed C3)
+
+**Context.** C3's train is one machine, so its step is one thread's work but for the factorisation (`kkt/split.rs`) and the wheelsets, and four threads were no quicker than one.
+
+**Decision.** Rows are lent to the solver and laid on the bodies as they stand in parts of 128 rows and 64 pairs, each some 50 µs of work, on whichever threads are free. Each writes its own place, so the result does not depend on them. A machine of fewer than twice as many keeps to its thread. A wheelset's notes have their room from the start (`Notebook::with_room`): a list of 24 of some 300 bytes grew four times.
+
+**Effect.** No quicker here, 7.9 ms before and after on four threads: this machine's four are two cores', and a thread that waits awake takes from the one that works. On cores of their own 11 of the 54 million instructions a frame that one thread had to itself are shared out. The same hash. 77 to 76 million instructions a frame by the notes' room.
+
+## §1497 A load's colour changes in small steps (`kn-lab-traction`, `props/tracks.rs`) (2026-12-25)
+
+**Context.** Filmed at full length, the crawler on the hillside was marked in four places (CK-5). Its road wheels' loads are shown in colours, seven from none to twice the mean, and a load on the border between two went from one to the other and back within two frames.
+
+**Decision.** Twelve steps between each two of the seven: a load that sways by a hundredth changes its colour by a shade.
+
+**Tests.** `a_load_that_sways_a_little_does_not_flash`; the bench filmed again.
+
+## §1498 Once a charge has burned, no end gas is followed (`kn-engine`, `combustion/closed.rs`) (2026-12-25, speed M1)
+
+**Context.** The end gas of a cylinder, which knocks, was carried on by a power and a wall loss at every step to the exhaust valve's opening, long after there was none.
+
+**Decision.** It is followed while more than a ten-thousandth of the charge is left. Knock was looked for up to 0.95 burned as it was. What had burned at a step's start is kept from the last step's end and not worked out twice. A flow at its speed of sound asks for one power where it asked for two (`gas::orifice`), and an open clutch for none.
+
+**Effect.** M1 360 to 346 million instructions a frame, all three together. What an engine gives, burns and knocks is unchanged; the hottest its fresh charge was, which its nitrogen oxides go by, was reached before.
+
+**Tests.** The engine's 93.
+
 

@@ -249,6 +249,14 @@ impl Stand {
         self.solved = self.line;
         let was = self.piece;
         self.at.iter_mut().zip(u).take(self.n).for_each(|(at, u)| *at += share * (u - *at));
+        if self.is_straight() {
+            // Its one line is the whole of its law, wherever it stands.
+            let impulse = if share < 1.0 { self.line.at(self.at)[0] } else { gave[0] };
+            if let Some(g) = given.get_mut(self.rows[0]) {
+                *g = Given { impulse, rate: u[0], bound: false };
+            }
+            return share < 1.0;
+        }
         if !fixed {
             self.limits = self.bounds(laws, self.at, given);
         }
@@ -279,6 +287,11 @@ impl Stand {
             }
         }
         changed
+    }
+
+    /// Whether it is one row without bounds on its line: a spring, a damper, a rigid tie.
+    fn is_straight(&self) -> bool {
+        self.n == 1 && self.piece == 0 && self.limits[0] == [f64::NEG_INFINITY, f64::INFINITY]
     }
 
     /// Finds its bounds afresh where they were fixed; whether they moved, and its line with them.

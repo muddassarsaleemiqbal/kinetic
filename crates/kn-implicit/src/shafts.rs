@@ -59,6 +59,8 @@ struct Tie {
 #[derive(Clone, Debug, Default)]
 pub struct Shafts {
     ties: Vec<Tie>,
+    /// The rows that hold nothing whatever the rates, which no solve has to know of.
+    idle: Vec<usize>,
     /// The matrix's lower half, by rows, and the right side.
     matrix: Vec<f64>,
     right: Vec<f64>,
@@ -132,8 +134,16 @@ impl Shafts {
         passes: usize,
     ) -> bool {
         let laws = |r: usize| rows.get(r).map_or_else(Law::default, |r| r.law);
+        // An open clutch, a shift that stands, an epicyclic's brake let go: most of a gearbox's rows hold nothing.
+        let idle = |r: usize| rows.get(r).is_some_and(|r| r.law.holds_nothing());
         let mut ran = 0;
+        self.idle.clear();
         for of in Stand::pairs(rows.len(), |i| rows.get(i)?.partner) {
+            let its = &of.0[..of.1];
+            if its.iter().any(|&r| idle(r)) {
+                self.idle.extend(its);
+                continue;
+            }
             if ran == self.ties.len() {
                 self.ties.push(Tie::default());
             }
@@ -145,6 +155,11 @@ impl Shafts {
             tie.on.start(&laws, given, (moves.map(|m| [m; 2]), rates));
         }
         self.ties.truncate(ran);
+        for &r in &self.idle {
+            if let Some(g) = given.get_mut(r) {
+                g.impulse = 0.0;
+            }
+        }
         let (mut again, mut settled) = (0, false);
         for pass in 1..=passes.max(1) {
             self.lay(shafts, h);
@@ -178,6 +193,17 @@ impl Shafts {
         }
         for (s, &rate) in shafts.iter_mut().zip(&self.right) {
             s.rate = rate;
+        }
+        for &r in &self.idle {
+            if let Some((row, g)) = rows.get(r).zip(given.get_mut(r)) {
+                let rate =
+                    row.ends.iter().flatten().filter(|e| e.0 < shafts.len()).map(|&(s, gear)| gear * shafts[s].rate);
+                *g = Given {
+                    impulse: if row.partner.is_some() { 0.0 } else { row.law.least },
+                    rate: rate.sum(),
+                    bound: true,
+                };
+            }
         }
         settled
     }
