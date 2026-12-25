@@ -5,7 +5,9 @@
 //! Three things resist it.
 //!
 //! - **Its edge**, `t` thick, presses the ground down and ahead of it as a deep strip footing does, at Terzaghi's capacity `q` with Hansen's (1970) factors for its
-//!   depth, `1 + 0.4 atan (D/B)` on the cohesion and `1 + 2 tan φ (1 − sin φ)² atan (D/B)` on the weight. Only the front half of the rim in the ground goes down
+//!   depth, `1 + 0.4 atan (D/B)` on the cohesion and `1 + 2 tan φ (1 − sin φ)² atan (D/B)` on the surcharge, and
+//!   nothing at all on the soil's own weight, which is Hansen's `d_γ = 1` (Das, *Principles of Foundation
+//!   Engineering*, the depth-factor table; the arc is taken below `D/B = 1` too, where the table steps). Only the front half of the rim in the ground goes down
 //!   into it, so with the pressure square to the rim, `H = q t d` and `V = q t L / 2`, up: a disc has to be weighed down into the ground.
 //! - **Its concave face** pushes a wall of soil, `L` wide and `A / L` deep on the mean, away along its own normal at `v sin β`, leaning over it by its dish as a raked blade does, so that it is drawn down too (R. J. Godwin, D. A. Seig and M. Allott, "Soil failure and force prediction for soil engaging
 //!   discs", *Soil Use and Management* 3(3), 1987, as A. A. Al-Ghazal, PhD thesis, Cranfield 1989, sets it out). That is Reece's passive force `P`, square to the disc: `P sin β` of it is against the way it goes and `P cos β` to the side.
@@ -102,13 +104,18 @@ impl Disc {
         let q = {
             let deep = 0.5 * d;
             let strip = Footing::new(self.edge, Meters::new(0.5 * chord));
+            // Hansen's table steps `k` from `D/B` to `atan D/B` at `D/B = 1`, which would jump a disc's draft by a
+            // sixteenth as its edge reached its own thickness in the ground, so the arc is taken the whole way: it
+            // meets the table from `D/B = 1` on and is up to a quarter under it (never over) for a shallower edge.
             let at = libm::atan(deep / t);
             let on_c = 1.0 + 0.4 * at;
             let on_q = 1.0 + 2.0 * libm::tan(phi) * (1.0 - libm::sin(phi)) * (1.0 - libm::sin(phi)) * at;
             let bears =
                 |c: Pascals, z: f64| capacity(&strip, Meters::new(z), c, soil.friction, soil.unit_weight).value();
-            let weight = bears(Pascals::new(0.0), deep);
-            (bears(c, deep) - weight) * on_c + weight * on_q
+            // The three terms take their own depth factor, and the soil's own weight takes none (`d_γ = 1`).
+            let heavy = bears(Pascals::new(0.0), 0.0);
+            let over = bears(Pascals::new(0.0), deep) - heavy;
+            (bears(c, deep) - heavy - over) * on_c + over * on_q + heavy
         };
         let presses = 0.5 * q * t * chord;
         let (mut along, mut up, mut square) = (q * t * d, presses, 0.0);

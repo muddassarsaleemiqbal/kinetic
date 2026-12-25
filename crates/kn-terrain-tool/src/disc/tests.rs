@@ -72,3 +72,46 @@ fn a_blade_turned_too_little_will_not_go_in() {
     assert!(narrow[0] > 1.5 * clear[0] && narrow[1] < 0.5 * clear[1]);
     assert!(wide[1] > clear[1] && wide[2] > 1.1 * clear[2]);
 }
+
+/// Hansen's three depth factors, each on its own term: `1 + 0.4 k` on the cohesion, `1 + 2 tan φ (1 − sin φ)² k` on
+/// the surcharge, and nothing at all on the soil's own weight, with `k = atan D/B` once the edge stands deeper than
+/// it is thick (Das, *Principles of Foundation Engineering*, the depth-factor table). The coulter's edge bears
+/// `q t d` of its draft, so the pressure reads back out of it and can be held to the table. The last assertion is
+/// the test's own check that it could tell the difference, since factoring the weight too moves the answer by more
+/// than a thousandth.
+#[test]
+fn the_edge_bears_as_hansens_depth_factors_have_it() {
+    let clay = soil(SoilKind::Clay, 0.1, 8.0 / 3.6);
+    let (t, d) = (Disc::COULTER.edge.value(), clay.depth.value());
+    let [chord, _] = Disc::COULTER.segment(clay.depth);
+    let coulter = Disc::COULTER.force(&clay, true);
+    let thin = Disc { edge: Meters::new(1e-9), ..Disc::COULTER }.force(&clay, true);
+    let read = (coulter.along.value() - thin.along.value()) / (t * d);
+    let strip = Footing::new(Disc::COULTER.edge, Meters::new(0.5 * chord));
+    let bears = |c: Pascals, z: f64| capacity(&strip, Meters::new(z), c, clay.friction, clay.unit_weight).value();
+    let (phi, deep) = (clay.friction.value(), 0.5 * d);
+    let k = libm::atan(deep / t);
+    let off = 1.0 - libm::sin(phi);
+    let (on_c, on_q) = (1.0 + 0.4 * k, 1.0 + 2.0 * libm::tan(phi) * off * off * k);
+    let heavy = bears(Pascals::new(0.0), 0.0);
+    let over = bears(Pascals::new(0.0), deep) - heavy;
+    let cohesion = bears(clay.cohesion, deep) - heavy - over;
+    let want = cohesion * on_c + over * on_q + heavy;
+    assert!((read / want - 1.0).abs() < 1e-6, "the edge read {read:.0} Pa where the table says {want:.0} Pa");
+    // A coulter's edge is 5 mm, so its own weight is 0.02 % of what it bears and the test could not tell that term's
+    // factor from any other. A 50 mm edge carries a quarter of its load on that term, so this is where it shows.
+    let thick = Disc { edge: Meters::new(0.05), ..Disc::COULTER };
+    let blunt = thick.force(&clay, true).along.value() - thin.along.value();
+    let read = blunt / (0.05 * d);
+    let strip = Footing::new(thick.edge, Meters::new(0.5 * chord));
+    let bears = |c: Pascals, z: f64| capacity(&strip, Meters::new(z), c, clay.friction, clay.unit_weight).value();
+    let k = libm::atan(deep / 0.05);
+    let (on_c, on_q) = (1.0 + 0.4 * k, 1.0 + 2.0 * libm::tan(phi) * off * off * k);
+    let heavy = bears(Pascals::new(0.0), 0.0);
+    let over = bears(Pascals::new(0.0), deep) - heavy;
+    let cohesion = bears(clay.cohesion, deep) - heavy - over;
+    let want = cohesion * on_c + over * on_q + heavy;
+    assert!((read / want - 1.0).abs() < 1e-6, "a blunt edge read {read:.0} Pa where the table says {want:.0} Pa");
+    let factored = cohesion * on_c + (over + heavy) * on_q;
+    assert!((factored / want - 1.0).abs() > 1e-3, "{factored:.0} Pa and {want:.0} Pa are too close to tell apart");
+}
