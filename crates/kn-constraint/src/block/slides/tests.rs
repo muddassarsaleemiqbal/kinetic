@@ -76,3 +76,15 @@ fn a_pair_and_a_row_that_loads_it_settle_together() {
     println!("{x:?} {wrong:e}");
     assert!(x[2] == 0.0 && (x[1] + 1e-3 / 1.05).abs() < 1e-8 && wrong < 1e-12, "{x:?} {wrong}");
 }
+
+/// By hand: beside a pair that a push of 1 m/s slides, a row that its trees' joints hold already, its diagonal and its rate rounding,
+/// is given no impulse (as `fallback.rs`, `a_row_held_already_is_given_nothing`).
+#[test]
+fn a_row_held_already_is_given_nothing() {
+    let m = [0.5, 0.0, 1e-17, 0.0, 0.5, 0.0, 1e-17, 0.0, 1e-33];
+    let base = [-1.0, 0.0, 1e-16];
+    let of = |most: f64| Terms { r: 0.0, lo: -most, hi: most, soft: 0.0 };
+    let terms = [of(1.0), of(1.0), of(f64::INFINITY)];
+    let x = settle((&m, &base), (&terms, &[1.0; 3]), &[(0, 1, 1.0, 1.0)], &[0.0; 3]);
+    assert!((x[0] - 1.0).abs() < 1e-12 && x[1].abs() < 1e-12 && x[2].abs() < 1e-9, "{x:?}");
+}

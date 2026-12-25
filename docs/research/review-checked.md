@@ -11,7 +11,7 @@ kn-terrain-contact and kn-terrain-tool. Each is read again by somebody who neith
 | kn-terrain-contact, kn-terrain-tool | session 5 | the collapse session, taken | — |
 | kn-person | session 5 | session 9 | nothing; a blind spot in the check of its scenes (decision 1543) |
 | kn-lab-person, kn-lab-air-water | session 5 | session 9 | three faults of the labs, none of the physics |
-| kn-constraint | session 5 | session 9, in part | two faults, small in most scenes |
+| kn-constraint | session 5 | session 9 | four faults, small in most scenes |
 | kn-couple-person, kn-physics | session 5 | — | — |
 
 ## kn-engine
@@ -40,14 +40,15 @@ difference in anything else it saves would have passed. The check reads the whol
 
 What is shown agrees with what is solved. Three faults of the labs (decision 1570): on five benches the panel said that nobody was there; a second rain on a worker was not heeded; a craft that started again was out of the picture until the next beat.
 
-## kn-constraint, in part
+## kn-constraint
 
 1. **Fault: a grip with give that may hold nothing stayed bent** (`series.rs`). With no load on it a tyre's or a track's grip was kept at whatever the wheel had moved since, and pushed the wrong way for a step when the load came back (decision 1544).
 2. **Fault: the same for one whose limit goes by its load.** The two threw a wagon with a burnt-off axle clear of its rails from each of 12 starts, where three of its axles should stay on (decision 1544).
-
 3. **Fault: a ball joint's dry friction was held about each of three axes for itself**, up to 1.73 times the torque it has, and held a spinning ball against a push across its spin (`turning.rs`, `rows.rs`; decision 1571).
+4. **Fault: a row that its joints hold already could be given 1e17 N·s** beside sliding tyres or tracks, where a block's friction pairs are settled whole (`block/slides.rs`): `fallback.rs` had passed such rows over since decision 866, and this did not (decision 1573).
 
-Read besides: `rows.rs`, `loose.rs`, `held.rs` and what is under it, `keep.rs`. Nothing wrong there.
+Read whole besides: the rows and what holds them, the blocks with their active sets, reductions, pieces and halves, the contacts' matrix and what the joints answer in it, the projection and its replay, the packed solver with its colours, stages and finer substeps, the ropes. Nothing wrong there. A crate slid across
+its friction's axes goes as far as along them, within 0.1 mm of 1.35 m.
 
 ## What went back
 

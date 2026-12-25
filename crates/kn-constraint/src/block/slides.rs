@@ -15,7 +15,7 @@
 //! did next to no work, `Δᵀ M Δ`, against the block's own, which a trade of forces leaves nought.
 
 use super::Terms;
-use crate::dense::{SOFT, at, solve_symmetric};
+use crate::dense::{DEPENDENT, SOFT, at, solve_symmetric};
 
 /// The most rounds.
 const ROUNDS: usize = 64;
@@ -166,7 +166,9 @@ impl Problem<'_> {
                 Role::Alone => {
                     let d = entry(i, i);
                     let to = kn_math::det::clamp(get(x, i) - w / d, t.lo, t.hi);
-                    if d > 0.0 && to.is_finite() {
+                    // One that its trees' own joints hold already is passed over, as `fallback.rs` does.
+                    let held = d <= DEPENDENT * kn_math::det::max(get(self.alone, i), 0.0);
+                    if !held && to.is_finite() {
                         set(x, i, to);
                     }
                 }

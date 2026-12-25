@@ -37634,3 +37634,8 @@ back, one complex number after another. That was 28 % of what scene AW2 (one shi
   the sea is 7 % of that scene, and working out the short band is worth less than this now. AW1's boats are 10 m long and
   the short band's waves up to 8 m, so for them it isn't noise.
 
+## 1573. A row that its joints hold already is given nothing beside sliding pairs either (`kn-constraint` `block/slides.rs`; `docs/roadmap/phase-1-gate.md` W4) (2026-12-25)
+
+The row that closes a planar linkage out of its plane moves nothing: its diagonal is rounding. `fallback.rs` has passed such a row over in its sweeps since §866, when one was given 1e30 N·s. The sweeps of `slides.rs`, which take over where a block has friction pairs that do not settle (tyres, tracks, hubs), had been written
+after it and did not: a rate of rounding over a diagonal of rounding, and where such a row is an equality nothing bounds it. By hand, one sliding pair and one such row beside it: -1.1e17 N·s before, none now (`a_row_held_already_is_given_nothing`). No scene is known to have met it.
+
