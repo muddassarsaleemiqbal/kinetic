@@ -40,6 +40,7 @@ mod found;
 mod fourbar;
 mod fracture;
 mod free_stop;
+mod freespin;
 mod friction;
 mod fuzzed;
 mod landing;

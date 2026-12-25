@@ -34677,3 +34677,20 @@ needs it.
 **Decision.** That bench is one that something sweeps over, as a rotor that runs up is (§1249): its running film is not searched for flashes. Its held films are, and all its films are still held against each other.
 
 **Rejected.** To look farther for every bench: a third more work for each 8 pixels, and a wrong match found more easily.
+
+## 1456. A free disc against Euler's equations (`kn_physics::tests::freespin`)
+
+The engine's tests had a gyroscope precessing under gravity at `m g ℓ / (I ω)` (`tests/spin.rs`), but nothing read the
+other exact thing a turning body does: with two of its moments equal and nothing acting on it, the part of its spin
+across its own axis comes round, in its own axes, at exactly `ω (I₃ − I₁) / I₁` (Landau & Lifshitz, *Mechanics*, §36;
+Goldstein, *Classical Mechanics*, the free symmetric top), and its angular momentum cannot change at all.
+
+A 10 kg disc 0.5 m across and 0.2 m thick, `I₃ = 0.3125` and `I₁ = 0.18958` kg·m², spun at 20 rad/s about its own axis
+with a hundredth of that across it, in no gravity and touching nothing: the exact rate is 12.967033 rad/s, 41 turns in
+twenty seconds, and the engine reads 12.964329 at the game's own step, two parts in ten thousand out. Its angular
+momentum strays by two parts in ten thousand million of itself over the same run, which is as near to exactly as
+doubles get.
+
+That is worth having as a test because it is the rotational integrator alone: no contact, no constraint, no gravity,
+and an answer that is a formula rather than a measurement. A change to how spin is integrated will move the first
+figure, and a change that quietly adds or takes energy will move the second.
