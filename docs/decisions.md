@@ -35871,3 +35871,13 @@ speed. That is a change to `kn-lod-systems`' `Screw` and to everyone who holds o
 **What was done.** The coefficient is `0.0035895` again, as the cited table prints it, and the doubt is written in the review instead (`docs/research/review-hulls-structures-and-suspension.md`): the 1975 paper itself would settle which tabulation carries its digit, and the paper is not to hand. It is worth about a tenth of a per cent of a four-bladed screw's torque at `J` = 1 and nothing at rest, so nothing anybody sails changes either way.
 
 **The rule it leaves.** A constant is changed only against the source the file cites, or by changing the citation with it. A second tabulation remembered is a note, not a mend.
+
+## 1522. A parted main is the one machine whose water moves with nothing to see (`kn-lab-machines` `works/tests.rs`; gate row W3) (2026-12-25)
+
+**What happened.** `what_turns_in_a_machine_turns_in_its_works` asks of every station that, where a dial turns, some piece of its works has moved from one beat to the next. After §1477 the water main's station failed it: eleven pieces and none of them moved.
+
+**Why it is right.** The main's works are the tank, the pipe, the valve with its lever, a gauge and, where one is fitted, the air vessel. Only the lever and the needle can move. Once the valve is shut the lever stands still, and while the column is parted the pressure at the valve is the water's own vapour, which is below nought on the gauge, so the needle sits on its stop. The water is moving all the while, which is what the dial reads (`600 × speed`), and the hollow at the valve is growing. Before §1477 the line held the head at the vapour but kept no hollow, so the pressure went on swinging every beat and the needle with it: the test passed on a fault.
+
+**What was done.** The test lets that one state through, naming it: a main whose `line.parted` is true is not asked to show movement. Everything else is asked as before.
+
+**What is left for the lab's owner.** The hollow could be drawn, the water in the pipe ending short of the valve by what the hollow holds, and then a parted main would show its own physics rather than nothing. That needs the hollow's size on `Surged`, which `kn-net-fluid` keeps but does not report, and a piece that is there in every beat so the works stay the same pieces.

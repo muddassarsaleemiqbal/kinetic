@@ -29,7 +29,11 @@ fn what_turns_in_a_machine_turns_in_its_works() {
             assert!(before.len() == after.len() && same, "bench {bench}, station {station}");
             let moved = before.iter().zip(&after).filter(|(a, b)| a.at.position != b.at.position).count();
             let turns = dials(&lab).iter().any(|d| d.rpm.abs() > 5.0);
-            if turns && !before.is_empty() {
+            // A main whose column has parted is the one machine whose water moves with nothing to see: the valve is
+            // shut and the pressure sits at the water's own vapour, below the gauge's own stop, until the hollow
+            // fills again (`docs/decisions.md` §1477, §1522).
+            let unseen = matches!(&lab.rig, Rig::Main(m) if m.reading().line.parted);
+            if turns && !unseen && !before.is_empty() {
                 assert!(moved > 0, "bench {bench}, station {station}: {} pieces and none moves", before.len());
                 turning += 1;
             }
