@@ -35963,6 +35963,16 @@ gyroscopic torque and the joints' springs as well as the networks.
 
 **Tests.** The engine's 93.
 
+## 1499. A gas that chokes asks for no power (`kn-engine`, `gas.rs`) (2026-12-25, speed M1)
+
+**Context.** What leaks past a piston goes at its speed of sound for most of a cycle, and each step of the cycle asked for `(2/(γ+1))^((γ+1)/(γ−1))` at the gas's own `γ`: 80,000 powers a frame in scene M1.
+
+**Decision.** From 1.15 to 1.45, where every working gas of a cylinder lies, the choked flow function is a polynomial of degree seven in `γ`, within 5 × 10⁻¹² of the formula, and past them the formula.
+
+**Effect.** M1 319 to 312 million instructions a frame. New hashes, in the last digits, where a piston engine runs.
+
+**Tests.** `the_flow_function_is_the_printed_one`, to 10⁻¹¹ at eight values of `γ`, at both ends among them.
+
 ## 1474. A vehicle's notes take one place in memory, and a row of a heap is read at once (`kn-physics` `world/notes.rs`, `kn-terrain-world` `loose/block.rs`, `world/scan.rs`, `bake/layer.rs`, `kn-terrain` `weather/tick.rs`; S15, S18, S22, S25) (2026-12-25)
 
 Every number stays as it was, bit for bit. Counted again over the scenes with §1473 in:
@@ -36445,6 +36455,7 @@ The alternative was to wait for the owners, or to make the reader generic over a
 share. Waiting left six of eight rows unprovable overnight; a shared trait would mean changing six designs' scene
 types to satisfy a test, which is the test wagging the engine.
 
+
 ## 1562. A slide's metres are counted as radians when the step asks how fine it must be (`kn-physics` `world/step.rs`, `substeps_needed`; issue #43's last seed; gate row S9) (2026-12-25)
 
 **Found.** Issue #43's one open seed, 4000017047, reproduced today on `b5e30b41`: it fails at step 79 with 207,825 J where it had 174,762, on a scale of 187,658. **At four times the substeps it holds every invariant, and at sixteen times too**, so §1357's reading that it wants shorter steps rather than another solve is right, and the question is only why the engine does not know it wants them.
@@ -36521,6 +36532,7 @@ into T2's serial two fifths, and the reach is taken out again: `CHANGE_REACH` st
 What is left for whoever next looks at T2: why `World::apart` costs 27 µs a party, and whether the ground's settling
 (the caving and the relaxation, which grew 7 and 16 times over as the field was rutted) can be
 made to work over what has moved rather than over all that is awake.
+
 
 ## 1506. The smaller pool has four threads at least (`world/pool.rs`) (2026-12-25)
 
@@ -36701,6 +36713,7 @@ recording for whoever tries this again: it fails by 1.3e-10 m. Stopping a lane t
 what the coupled stage sees of its bundle, so its neighbours in the same bundle of lanes move differently, and
 the break's far side is no longer bit for bit what the whole solve left. Any rule that stops a moving lane has
 that property.
+
 ## 1526. A crest's ground is not read where its banks lie too close together to hold a face (`kn-terrain-world` `cave/pass.rs`) (2026-12-25)
 
 Scene T2's ground costs 27.9 ms over its own bench against a 2 ms budget, and a seventh of that was the caving pass,
@@ -36735,7 +36748,12 @@ which is right: it is doing real work, 5,800 cells flowing a pass in that scene.
 scenes comes out to the same hash as main, and the pass's own tests, which include a trench in sand that must cave
 and a look that must miss no face, still pass.
 
+
 ## 1610. Loose bodies' contacts are to be solved in single precision, with every place kept relative (`kn-constraint` `lone/`; a design, built in §1611; gate row F4) (2026-12-25)
+
+
+## 1610. Loose bodies' contacts are to be solved in single precision, with every place kept relative (`kn-constraint` `lone/`; a design, not yet built; gate row F4) (2026-12-25)
+
 
 **Context.** With two sweeps and even substeps Box3D was still 25 to 30 times faster on its pyramid (§1560, the factors report), nearly all of it in the cost of one contact. The question was whether double precision makes that unavoidable.
 
@@ -36749,6 +36767,7 @@ The design, its files and its order are in `docs/design/loose-contacts.md`; the 
 **Rejected.** *Wider registers in 64 bits:* 96 to 88 ms on the pyramid and nothing on the cubes. *The whole engine in 32 bits:* places far from the origin and the machines' solves need 64, and neither is what a pile pays for.
 
 **Left.** The split by island is not tried (the copy switches the whole world), nor is the Mac. Row F4 still fails, by 5.4, 4.8 and 2.7, and half to three quarters of a frame is now finding contacts and making lists.
+
 
 ## 1500. People balance on the contacts' exact answer (`kn-couple-person` `drives.rs`, `walk/swing.rs`, `step/swing.rs`; `kn-constraint` `solve/near.rs`; `person-body-balance.md` §2.3) (2026-12-25, speed S37 to S41)
 
@@ -37091,6 +37110,7 @@ fold in every step. Counting the patch-steps that press and do not saturate is a
 Left open with the ceiling written down, not taken, because the work itself is a change to how the solver holds a
 row and belongs with the one who owns the solver.
 
+
 ## 1567. A tall stack's step split is its accuracy, not its waste (`kn-physics`, `MAX_SPLIT`) (2026-12-25)
 
 **Context.** Gate row F4 asks why Box3D runs loose bodies so much faster at equal error. With the biased pass now
@@ -37303,6 +37323,7 @@ measurements are taken, and a change that buys nothing there costs them all a re
 **Left.** The vector form of this, where the eight lanes' arms and drifts are computed as `Wide`s rather than
 gathered from scalars, is a different piece of work and is not measured here. What this says is only that the
 gather is not what the time goes on.
+
 ## §1650 The settling clock is not ours to halve (2026-12-25, speed T2; decision numbers 1650 to 1659 are the main build's)
 
 Soil settles twice in each tick of 60 Hz (`RELAX_PASSES = 2`), and the settling is 19.3 % of T2's whole run, 620
@@ -37325,6 +37346,7 @@ dump and dig are the ones it was set for.
 Refused, and not by a feeling: the gain is 10 % of one scene's ground, against doubling a settling time that the design
 tuned by eye and wrote down. The way to T2's budget is level of detail, which is the user's to decide, and that is
 where it stands.
+
 
 ## §1651 The weather reads a whole field that cannot change, and what it would take to stop it (2026-12-25, speed T4)
 
@@ -37359,6 +37381,7 @@ tick's, is exact and needs no new bookkeeping inside the world.
 Left to whoever owns the weather, with the numbers above. Not built here: a missed stir leaves a patch's water, frost
 or snow standing where it should have moved, which is a wrong answer in the thing the whole terrain rests on, and that
 wants the time to do properly rather than the end of a long day. Reverted whole; nothing of it is on main.
+
 ## 1555. A big machine's rows and solves go to every thread, a joint's numbers lie together, and an idle pin has no idle row (`kn-implicit` `kkt/solve.rs`, `step/assemble.rs`, `rows.rs`, `rows/joint.rs`; gate row F5, speed list S9 and S11) (2026-12-25)
 
 **The gap.** A-monster is one frame of 1,086 bodies in 1,424 joints on the machine solver, and ran at the same speed on one thread as on four: only its factorisation was split. A look with fresh eyes found four things, none of which changes a bit of any result.
@@ -37430,6 +37453,7 @@ not, since the search's own books are in it. M1 18.3 to 17.6 ms (four runs of ea
 
 Test: hinged blocks whose layers touch nothing swing as they do beside a loose block far off, for whose sake their world searches.
 
+
 ## 1612. A leak is read from the stretch a run settled in, not from the one that filled its world (`roadmap/phase-1-gate.md` row S3) (2026-12-25)
 
 §1459 had a long run judge its memory by the floor of its swing, the lowest reading the allocator falls back to,
@@ -37446,3 +37470,7 @@ The alternative was to warm the scene up before the first stretch, as the shorte
 because the row asks for four hours of a scene that has just been built, and a warm-up of the length that settles
 a machines scene, a quarter of an hour by this run, would be a quarter of the hour the row judges by; and because
 the first stretch's own numbers are worth having, the settling being the thing they show.
+
+
+## §1520 A line over the ground counts its cells on (`kn-couple-traction`, `tyre_rows/ground/ledge.rs`) (2026-12-25, speed C1, M4)
+

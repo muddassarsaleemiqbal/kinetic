@@ -32,6 +32,20 @@ const KNEE: f64 = 100.0;
 /// A ratio of pressures below which every gas of a `γ` below the second chokes: the critical ratio `(2/(γ+1))^(γ/(γ−1))` falls
 /// from 0.61 at 1 to 0.487 at 1.667, a gas of single atoms.
 const CHOKED: (f64, f64) = (0.48, 1.667);
+/// The least and the greatest `γ` that [`SONIC`] is made for: a cylinder's gas has 1.23 at 3,000 K and 1.41 at 200 K.
+const WORKING: (f64, f64) = (1.15, 1.45);
+/// `√(γ (2/(γ+1))^((γ+1)/(γ−1)))`, the flow function where the gas chokes, as a polynomial in `γ − 1.3`: the interpolation at eight
+/// Chebyshev points of [`WORKING`], within 5 × 10⁻¹² of it. What leaks past a piston chokes for most of a cycle.
+const SONIC: [f64; 8] = [
+    0.667_262_351_243_707_4,
+    0.180_734_139_161_290_55,
+    -0.062_975_000_429_606_02,
+    0.026_660_942_892_053_886,
+    -0.012_838_090_588_851_157,
+    0.006_774_563_921_455_226,
+    -0.003_885_993_524_832_053,
+    0.002_306_659_802_452_302,
+];
 
 /// `c_v(T)`, J/(kg·K).
 #[must_use]
@@ -64,7 +78,12 @@ pub fn gamma(t: f64) -> f64 {
 /// Combustion Engine Fundamentals*, appendix C).
 fn psi(ratio: f64, gamma: f64) -> f64 {
     let least = 2.0 / (gamma + 1.0);
-    let choked = || det::sqrt(gamma * det::pow(least, (gamma + 1.0) / (gamma - 1.0)));
+    let choked = || {
+        if (WORKING.0..=WORKING.1).contains(&gamma) {
+            return SONIC.iter().rev().fold(0.0, |sum, c| sum * (gamma - 1.3) + c);
+        }
+        det::sqrt(gamma * det::pow(least, (gamma + 1.0) / (gamma - 1.0)))
+    };
     if ratio < CHOKED.0 && gamma < CHOKED.1 {
         return choked();
     }
@@ -103,7 +122,7 @@ mod tests {
     /// The one power gives what the three of the formula as it is printed give.
     #[test]
     fn the_flow_function_is_the_printed_one() {
-        for gamma in [1.2, 1.3, 1.35, 1.4, 1.66] {
+        for gamma in [1.1, 1.15, 1.2, 1.3, 1.35, 1.4, 1.45, 1.66] {
             let critical = det::pow(2.0 / (gamma + 1.0), gamma / (gamma - 1.0));
             for k in 0..=1000 {
                 let ratio = f64::from(k) / 1000.0;
