@@ -108,19 +108,22 @@ mod tests {
         let mut site = Site::new(world, Terrain::new(map), Weather::default(), vec![pecker]).stony(stones);
         let struck = |cabs: &Cabs| cabs.readings()[0].breaker.unwrap();
         let count = |site: &Site| site.boulders().unwrap().bodies().count();
-        let (mut tilt, mut energy, mut blows) = (0.0_f64, 0.0_f64, [0; 2]);
+        let (mut tilt, mut energy, mut last, mut blows) = (0.0_f64, 0.0_f64, 0, [0; 2]);
         for _ in 0..60 * 24 {
             if count(&site) >= 5 {
                 break;
             }
             let _ = site.frame();
             tilt = tilt.max(cabs.readings()[0].tilt);
-            energy = energy.max(struck(&cabs).1);
+            let (_, given, struck) = struck(&cabs);
+            energy += given * f64::from(u32::try_from(struck - last).unwrap());
+            last = struck;
             if let Some(n) = blows.get_mut(count(&site) - 3) {
-                *n = struck(&cabs).2;
+                *n = struck;
             }
         }
-        println!("{} J a blow, {blows:?} blows, tilt {tilt}: {}", energy, site.describe()[0]);
+        let energy = energy / f64::from(u32::try_from(last).unwrap());
+        println!("{energy} J a blow, {blows:?} blows, tilt {tilt}: {}", site.describe()[0]);
         assert!(site.world.faults() == 0 && tilt < 0.05 && count(&site) >= 5);
         let hand = 74.6e3 / energy;
         assert!((2.7e3..3.3e3).contains(&energy) && (f64::from(u32::try_from(blows[0]).unwrap()) - hand).abs() < 2.0);
