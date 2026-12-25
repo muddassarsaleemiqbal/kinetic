@@ -207,15 +207,10 @@ impl World {
                 .contacts
                 .points_of(pair)
                 .iter()
-                .filter(|p| p.lambda_n > 0.0)
+                .filter(|p| p.lambda_n > 0.0 || p.mean.get().is_some_and(|[n, ..]| n > 0.0))
                 .map(|p| {
                     let local = if sign > 0.0 { p.local_b } else { p.local_a };
-                    (
-                        pose.transform_point(local),
-                        p.normal * sign,
-                        (p.normal * p.lambda_n + p.friction()) * sign / h,
-                        p.friction,
-                    )
+                    (pose.transform_point(local), p.normal * sign, p.force(h) * sign, p.friction)
                 })
                 .collect();
             let total: DVec3 = points.iter().map(|p| p.2).sum();

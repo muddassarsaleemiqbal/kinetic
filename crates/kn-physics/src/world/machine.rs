@@ -227,7 +227,7 @@ impl World {
     /// contacts found again at each where it would, and what is left split finer where something was set turning faster still
     /// (`World::general_substeps`).
     fn machine_substeps(&mut self, built: &mut Built) {
-        let (count, mut refind) = self.substeps_needed();
+        let (count, mut refind) = self.substeps_needed(super::step::Whose::All);
         let most = self.settings.substeps.max(1) * super::step::MAX_SPLIT;
         (self.substeps_now, self.contact_scale) = (count, 1.0);
         let (mut left, mut first) = (count, true);
@@ -245,7 +245,11 @@ impl World {
                 break;
             }
             (left, first) = (left - 1, false);
-            let mut turn = if left > 0 && 2 * self.substeps_now <= most { self.fastest_turn() * h } else { 0.0 };
+            let mut turn = if left > 0 && 2 * self.substeps_now <= most {
+                self.fastest_turn(super::step::Whose::All) * h
+            } else {
+                0.0
+            };
             while turn > kn_articulation::MAX_TURN && 2 * self.substeps_now <= most {
                 (self.substeps_now, left, refind, turn) = (2 * self.substeps_now, 2 * left, true, 0.5 * turn);
             }

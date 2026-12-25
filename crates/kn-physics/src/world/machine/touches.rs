@@ -96,7 +96,7 @@ impl World {
             for p in run {
                 let [n, t1, t2] = [0, 1, 2].map(|k| island.works.external(*next + k).impulse);
                 p.blow = if n == 0.0 { 0.0 } else { 1.0 - kn_constraint::persisted(n * p.lambda_n, n * n) };
-                (p.lambda_n, p.lambda_t) = (n, [t1, t2]);
+                (p.lambda_n, p.lambda_t, p.mean) = (n, [t1, t2], kn_contact::Mean::NONE);
                 *next += 3;
             }
         }

@@ -39,7 +39,7 @@ pub(crate) struct Pressed {
 }
 
 impl World {
-    /// Each tree's split for its contacts' loads (1 where none needs one), and the largest, at most `most`.
+    /// Each tree's split for its contacts' loads (1 where none needs one), at most `most`.
     ///
     /// Only a lone free body (a single body or a composite on no joint) is split: a link's contact rows carry its
     /// tree's articulated mass, which its own mass does not tell. Its load is the largest force any of its contact
@@ -48,7 +48,7 @@ impl World {
     /// counts once held for [`HOLD`] (a strike is not a load), and then raises the split one at a time; a force
     /// applied to the body this step counts at once (it presses no deeper before the split than after). Read from
     /// the kept impulses, before they are rescaled to this step's substep.
-    pub(super) fn load_splits(&mut self, most: usize) -> (Vec<usize>, usize) {
+    pub(super) fn load_splits(&mut self, most: usize) -> Vec<usize> {
         let h = self.impulse_step;
         // Each pair's force on the thread pool, each tree keeping the most any of its pairs asks for (a maximum, the same in
         // any order).
@@ -94,8 +94,7 @@ impl World {
             }
             *s = split;
         }
-        let top = splits.iter().copied().fold(1, usize::max);
-        (splits, top)
+        splits
     }
 
     /// A lone free body's tree and mass, if `body` is one and awake.

@@ -473,13 +473,12 @@ fn a_card_tower_and_a_ten_to_one_stack_stand_for_ten_minutes() {
     }
 }
 
-/// A tower of real cards, 5 mm thick, the thinnest the engine takes, stands too where contacts give a quarter as much: at 30 Hz they sag 0.3 mm a load, a
-/// sixteenth of a card's thickness, and it sways and falls.
+/// A tower of real cards, 5 mm thick, the thinnest the engine takes, stands too at a game's own settings. On contacts of 30 Hz, which sag 0.3 mm a load, a
+/// sixteenth of a card's thickness, it swayed and fell; a heap's give a sixteenth of that (§1611).
 #[test]
-fn a_tower_of_real_cards_stands_on_stiffer_contacts() {
+fn a_tower_of_real_cards_stands_at_a_games_own_settings() {
     for lean in [10.0, 15.0, 20.0] {
-        let settings = crate::Settings { substeps: 2, contact_hertz: 60.0, ..crate::Settings::default() };
-        let [_, off] = card_tower(World::new(settings), (1.0, lean), 600);
+        let [_, off] = card_tower(World::default(), (1.0, lean), 600);
         println!("{lean}°: {off} m");
         assert!(off < 5e-4, "at {lean}° the worst card stands {off} m from where it was put");
     }

@@ -199,13 +199,7 @@ impl Scene<'_> {
             }
             kind
         });
-        lone.index.clear();
-        lone.index.resize(self.trees.len(), STILL);
-        lone.trees.clear();
-        lone.general_trees.clear();
-        lone.is_general.clear();
-        lone.is_general.resize(self.trees.len(), false);
-        lone.shared.clear();
+        lone.empty(self.trees.len());
         for (ti, kind) in kinds.into_iter().enumerate() {
             match kind {
                 Kind::Idle => {}
@@ -267,10 +261,34 @@ impl Scene<'_> {
         lone.shared.sort_unstable();
         lone.shared.dedup();
         lone.tether();
+        kn_body::profile::phase("plan.heaps", || self.plan_heaps(&mut lone, &mut heads));
         kn_body::profile::phase("plan.colour", || lone.colour(&heads, self.contacts.point_count()));
+        // Afresh even where the constraints are the last step's: a body may have come out of a heap.
+        lone.find_loose();
         lone.heads = heads;
         lone.planned = true;
         *self.lone = lone;
+    }
+
+    /// Takes the loose heaps' constraints out of `heads` (`single.rs`): those with no body that a rope, a joint, an external row or the general solver holds, none
+    /// that is a composite, and nothing they touch that is one held still, whose welds read what presses on it.
+    fn plan_heaps(&self, lone: &mut Lone, heads: &mut Vec<Head>) {
+        let mut single = core::mem::take(&mut lone.single);
+        let composite = |i: usize| {
+            let tree = lone.trees.get(i).and_then(|&t| self.trees.get(t));
+            tree.is_some_and(|t| t.links.first().is_some_and(|l| !l.riders.is_empty()))
+        };
+        let barred = |i: usize| lone.tethered.get(i).copied().unwrap_or(false) || composite(i);
+        let held = self.trees.iter().any(|t| t.rigid && !t.asleep && t.is_fixed_world());
+        let outside = |h: &Head| {
+            held && h.bodies.iter().any(|&b| {
+                let place = usize::try_from(b).ok().and_then(|b| self.bodies.get(b)).map(|b| b.place);
+                let Some(Place::Link { tree, .. }) = place else { return false };
+                self.trees.get(tree).is_some_and(|t| t.rigid && !t.asleep && t.is_fixed_world())
+            })
+        };
+        single.choose(heads, (lone.trees.len(), self.contacts.point_count()), barred, outside);
+        lone.single = single;
     }
 
     /// A packing of only the constraints with a side among `fast` (each a body of `members`, the trees it packs, in
@@ -406,6 +424,17 @@ impl Scene<'_> {
 }
 
 impl Lone {
+    /// Forgets which of the world's `trees` was solved where.
+    fn empty(&mut self, trees: usize) {
+        self.index.clear();
+        self.index.resize(trees, STILL);
+        self.trees.clear();
+        self.general_trees.clear();
+        self.is_general.clear();
+        self.is_general.resize(trees, false);
+        self.shared.clear();
+    }
+
     /// Greedy colouring: each constraint takes the lowest colour neither of its bodies has yet, so no colour has
     /// two constraints on one body and a colour's constraints can be solved at once (Catto, "Solver2D", 2024, and
     /// Box2D v3's graph colouring). Constraints are then grouped by colour, keeping their order within it. It runs
@@ -572,8 +601,16 @@ impl Lone {
                 }
             }
         }
-        self.loose =
-            (0..n).filter(|&i| self.first.get(i) == Some(&STILL)).filter_map(|i| u32::try_from(i).ok()).collect();
+        self.find_loose();
+    }
+
+    /// The packed bodies in no constraint and no heap.
+    fn find_loose(&mut self) {
+        let n = self.trees.len();
+        self.loose = (0..n)
+            .filter(|&i| self.first.get(i) == Some(&STILL) && !self.single.takes(i))
+            .filter_map(|i| u32::try_from(i).ok())
+            .collect();
     }
 }
 

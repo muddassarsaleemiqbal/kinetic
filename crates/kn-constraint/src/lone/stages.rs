@@ -81,6 +81,8 @@ pub(crate) struct Context<'a> {
     pub(crate) loose: &'a [u32],
     /// Whether each is held by something else ([`super::Lone::tethered`]).
     pub(crate) tethered: &'a [bool],
+    /// The heaps solved apart, whose bodies nothing here moves.
+    pub(crate) single: &'a super::single::Single,
     /// The substep, gravity, and the contacts' softness.
     pub(crate) h: f64,
     pub(crate) g: kn_math::DVec3,
@@ -294,7 +296,7 @@ fn bodies(stage: Stage, block: usize, cx: &Context<'_>) {
     let start = block * BODY_BLOCK;
     let end = (start + BODY_BLOCK).min(cx.state.len());
     let (Some(state), Some(mass)) = (cx.state.get(start..end), cx.mass.get(start..end)) else { return };
-    for (i, (s, m)) in (start..).zip(state.iter().zip(mass)) {
+    for (i, (s, m)) in (start..).zip(state.iter().zip(mass)).filter(|(i, _)| !cx.single.takes(*i)) {
         if stage == Stage::Free {
             m.integrate(s, cx.g, cx.h, super::is_held(i, cx.first, cx.tethered));
         } else {

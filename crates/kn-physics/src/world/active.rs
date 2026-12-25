@@ -102,7 +102,8 @@ impl World {
                     eat(x.to_bits());
                 }
                 eat(u64::from(q.features.0) << 32 | u64::from(q.features.1));
-                eat(u64::from(q.anchored));
+                q.mean.get().unwrap_or_default().iter().for_each(|x| eat(x.to_bits()));
+                eat(u64::from(q.anchored) | u64::from(q.mean.get().is_some()) << 1);
             }
         }
         for t in &self.trees {

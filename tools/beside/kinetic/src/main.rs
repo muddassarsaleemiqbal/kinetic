@@ -97,6 +97,19 @@ fn main() {
             [x.x, x.y, x.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, spin.x, spin.y, spin.z]
         },
     );
+    #[cfg(feature = "profile")]
+    {
+        let n = s.frames as f64;
+        for (name, ms, calls) in kn_math::profile::take() {
+            eprintln!("{name:22} {:9.3} ms/frame {:8.1} calls/frame", ms / n, f64::from(calls) / n);
+        }
+        for (name, sum, _) in kn_math::profile::take_counts() {
+            if !name.contains("split by tree") {
+                eprintln!("{name:22} {:9.1} /frame", sum as f64 / n);
+            }
+        }
+        eprintln!("counts {:?}", world.counts());
+    }
 }
 
 /// The pool's size is read from the environment by whoever starts it, so this only checks that it was given.
