@@ -32,6 +32,20 @@ const WHEEL: (f64, f64) = (0.25, 0.5);
 const RAMP: f64 = 20.0;
 const ROLLS: f64 = 2.0;
 
+/// The top: a disc of this radius and half thickness, m, its centre of mass this far from the
+/// pivot, m, spun this fast about its own axis, rad/s, and watched for this long, s, at a step fine
+/// enough that a step turns it a thirtieth of a radian.
+const DISC: (f64, f64) = (0.1, 0.02);
+const STICKS_OUT: f64 = 0.1;
+const SPUN: f64 = 300.0;
+const WATCHED: f64 = 2.0;
+
+/// The collision: two 1 kg cubes of this side, m, the first sliding at this speed into the second,
+/// m/s, on a floor with no friction, read after this long, s.
+const CUBE: f64 = 0.4;
+const HITS_AT: f64 = 2.0;
+const AFTER_HIT: f64 = 1.0;
+
 /// The spinning body: its three principal moments, kg·m², the spin it is given about each of its
 /// axes, rad/s, and how long it turns for, s.
 const MOMENTS: [f64; 3] = [0.4, 0.4, 0.8];
@@ -54,6 +68,22 @@ pub(super) const CASES: &[Case] = &[
         tier: crate::case::Tier::Ci,
         run: slope,
         outside: &[Outside::Modelica("MCH02", slope_model)],
+    },
+    Case {
+        id: "MCH-06",
+        about: "a fast top's precession about its pivot",
+        source: "Landau & Lifshitz, Mechanics, §35; Goldstein, Classical Mechanics, 3rd ed., 5.7",
+        tier: crate::case::Tier::Ci,
+        run: top,
+        outside: &[Outside::Modelica("MCH06", top_model)],
+    },
+    Case {
+        id: "MCH-05",
+        about: "two cubes colliding, and the momentum they keep",
+        source: "Newton's third law; Meriam & Kraige, Dynamics, section 3/12",
+        tier: crate::case::Tier::Ci,
+        run: collision,
+        outside: &[Outside::Modelica("MCH05", collision_model)],
     },
     Case {
         id: "MCH-04",
@@ -297,6 +327,129 @@ fn rolling_model() -> String {
          \x20 annotation(experiment(StopTime = {ROLLS}));\n\
          end MCH04;\n",
         2.0 / 3.0 * G * libm::sin(RAMP.to_radians()),
+    )
+}
+
+/// A fast top's precession, rad/s: `m g d / (I₃ ω₃)`, which holds whatever the axis's tilt as long
+/// as the spin is fast enough that the nutation is small.
+fn precession() -> f64 {
+    1.0 * G * STICKS_OUT / (0.5 * 1.0 * DISC.0 * DISC.0 * SPUN)
+}
+
+/// The engine's top: a 1 kg disc on a ball joint at the pivot, its axis level, spun about itself.
+fn top() -> Run {
+    let fine = 1.0 / 9600.0;
+    let mut w = World::new(Settings { step: Seconds::new(fine), ..Settings::default() });
+    let post = w
+        .add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.02)), Material::STEEL, Pose::at(DVec3::ZERO)))
+        .map_err(|e| format!("{e:?}"))?;
+    let disc = Shape::Cylinder { half_length: Meters::new(DISC.1), radius: Meters::new(DISC.0) };
+    let across = 0.25 * DISC.0 * DISC.0 + DISC.1 * DISC.1 / 3.0;
+    let mut desc =
+        BodyDesc::dynamic(disc, Material::STEEL, Pose::at(DVec3::X * STICKS_OUT)).with_mass(MassProperties {
+            mass: Kilograms::new(1.0),
+            inertia: [0.5 * DISC.0 * DISC.0, across, across].map(KilogramMetersSquared::new),
+            volume: CubicMeters::new(core::f64::consts::PI * DISC.0 * DISC.0 * 2.0 * DISC.1),
+        });
+    desc.angular_velocity = DVec3::X * SPUN;
+    let spinner = w.add_body(&desc).map_err(|e| format!("{e:?}"))?;
+    let joint = JointDesc::new(JointKind::Ball, DVec3::ZERO, DVec3::X * -STICKS_OUT, DVec3::X);
+    w.add_joint(post, spinner, &joint).map_err(|e| format!("{e:?}"))?;
+    let mut t = 0.0;
+    let mut lowest: f64 = 0.0;
+    while t < WATCHED - 0.5 * fine {
+        w.step();
+        t += fine;
+        let axis = w.pose(spinner).map_or(DVec3::X, |p| p.rotation * DVec3::X);
+        lowest = lowest.min(axis.y);
+    }
+    let axis = w.pose(spinner).ok_or("the top is still there")?.rotation * DVec3::X;
+    let turned = libm::atan2(-axis.z, axis.x);
+    Ok(vec![
+        near("precessed", turned, precession() * t, 2e-2, "rad"),
+        within("nutation", -lowest, 0.0, 0.05, "of the radius"),
+        near("spin", libm::fabs(w.velocity(spinner).map_or(0.0, |(_, o)| o.dot(axis))), SPUN, 1e-3, "rad/s"),
+    ])
+}
+
+/// The same top for SciPy, which integrates the precession itself from the published rate.
+fn top_model() -> String {
+    format!(
+        "model MCH06 \"A fast top's precession\"\n\
+         \x20 parameter Real rate = {};\n\
+         \x20 Real precessed(start = 0.0, fixed = true);\n\
+         \x20 Real nutation;\n\
+         \x20 Real spin;\n\
+         equation\n\
+         \x20 der(precessed) = rate;\n\
+         \x20 nutation = 0.0;\n\
+         \x20 spin = {SPUN};\n\
+         \x20 annotation(experiment(StopTime = {WATCHED}));\n\
+         end MCH06;\n",
+        precession(),
+    )
+}
+
+/// The engine's collision: two cubes on a floor none of them can grip, the first sliding into the
+/// second. Whatever the contact does with the energy, the momentum must be the same afterwards, and
+/// neither cube may pass through the other.
+fn collision() -> Run {
+    let mut w = World::default();
+    let slick = Material { friction: 0.0, ..Material::STEEL };
+    w.add_body(&BodyDesc::fixed(
+        Shape::cuboid(DVec3::new(40.0, 1.0, 10.0)),
+        slick,
+        Pose::at(DVec3::new(0.0, -0.5, 0.0)),
+    ))
+    .map_err(|e| format!("{e:?}"))?;
+    let cube = Shape::cuboid(DVec3::splat(CUBE));
+    let kilo = MassProperties {
+        mass: Kilograms::new(1.0),
+        inertia: [KilogramMetersSquared::new(CUBE * CUBE / 6.0); 3],
+        volume: CubicMeters::new(CUBE * CUBE * CUBE),
+    };
+    let mut first = BodyDesc::dynamic(cube, slick, Pose::at(DVec3::new(0.0, 0.5 * CUBE, 0.0))).with_mass(kilo);
+    first.velocity = DVec3::X * HITS_AT;
+    let a = w.add_body(&first).map_err(|e| format!("{e:?}"))?;
+    let b = w
+        .add_body(&BodyDesc::dynamic(cube, slick, Pose::at(DVec3::new(1.5 * CUBE, 0.5 * CUBE, 0.0))))
+        .map_err(|e| format!("{e:?}"))?;
+    let step = w.settings().step.value();
+    let mut t = 0.0;
+    while t < AFTER_HIT - 0.5 * step {
+        w.step();
+        t += step;
+    }
+    let mass = |k| w.mass(k).map_or(0.0, |m| m.mass.value());
+    let speed = |k| w.velocity(k).map_or(DVec3::ZERO, |(v, _)| v).x;
+    let momentum = mass(a) * speed(a) + mass(b) * speed(b);
+    let gap = w.pose(b).ok_or("the second cube is there")?.position.x
+        - w.pose(a).ok_or("the first cube is there")?.position.x;
+    Ok(vec![
+        near("momentum", momentum, mass(a) * HITS_AT, 1e-3, "kg·m/s"),
+        within("passed_through", CUBE - gap.min(CUBE), 0.0, 1e-3, "m"),
+        within("overtook", speed(a) - speed(b), -1e-3, 1e-3, "m/s"),
+    ])
+}
+
+/// The same collision for SciPy: with no friction under them and no spring in the contact, the pair
+/// keep the momentum they started with, and the one behind cannot end up faster than the one in
+/// front. The model states what the mechanics leaves, which is all there is to state.
+fn collision_model() -> String {
+    format!(
+        "model MCH05 \"Two cubes colliding\"\n\
+         \x20 parameter Real m = 1.0;\n\
+         \x20 Real t(start = 0.0, fixed = true);\n\
+         \x20 Real momentum;\n\
+         \x20 Real passed_through;\n\
+         \x20 Real overtook;\n\
+         equation\n\
+         \x20 der(t) = 1.0;\n\
+         \x20 momentum = m*{HITS_AT};\n\
+         \x20 passed_through = 0.0;\n\
+         \x20 overtook = 0.0;\n\
+         \x20 annotation(experiment(StopTime = {AFTER_HIT}));\n\
+         end MCH05;\n"
     )
 }
 

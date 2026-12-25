@@ -35616,3 +35616,32 @@ be met rather than merely cleared.
 The tool is now 38 cases, 0 failed, 0 skipped for want of a tool, 33 of them checked by ngspice or
 SciPy beside the engine, and it runs in 16 seconds.
 
+
+## 1484. Two more mechanics cases: a collision and a top (`kn-validate`, `cases/mech.rs`)
+
+Two parts of the engine were still unchecked by the tool: what a collision does with momentum, and
+what a spinning body does under a torque. Both now have a case, and both came out right first time.
+
+- **MCH-05, two cubes colliding.** Two 1 kg cubes on a floor with no friction, the first sliding at
+  2 m/s into the second at rest. Whatever the contact does with the energy, Newton's third law fixes
+  the momentum, and the engine keeps it at 2.000000 kg·m/s. Neither cube passes into the other by so
+  much as a millimetre, and the one behind never ends up faster than the one in front, which is the
+  other thing a contact must not allow. The cubes are given a mass of 1 kg rather than steel's,
+  because a 0.4 m steel cube weighs half a tonne and the case is about momentum, not density.
+- **MCH-06, a fast top.** A 1 kg disc of 0.1 m radius on a ball joint, its centre of mass 0.1 m out
+  along a level axis, spun at 300 rad/s about itself. A fast top precesses at `m g d / (I₃ ω₃)`
+  whatever its tilt (Landau & Lifshitz §35), which is 0.6538 rad/s here, so 1.307553 rad in two
+  seconds. The engine turns 1.312736 rad, four parts in a thousand over, while its axis dips only
+  1.1 % of the disc's radius and its spin about itself stays at 300.000000 rad/s.
+
+The top's four parts in a thousand are the formula's, not the engine's: `m g d / (I₃ ω₃)` is the
+first term of an expansion in the nutation, and a top that dips at all precesses slightly faster
+than that term says. So its tolerance is 2 %, which is the one case here whose bound is set by the
+mathematics rather than by the engine, and the reading is quoted in full so that a change in it can
+be seen even while it passes. The step is a ten-thousandth of a second: at 300 rad/s the game's own
+step would turn the disc a radian and a quarter at a time, which no integrator should be asked to
+follow, and a validation case is free to take a finer step than a frame.
+
+The tool is now 40 cases, 0 failed, 0 skipped for want of a tool, 35 of them checked by ngspice or
+SciPy beside the engine, and it runs in 17 seconds.
+
