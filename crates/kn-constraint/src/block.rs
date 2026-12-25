@@ -8,12 +8,11 @@
 //! Loan, *Matrix Computations*, 4th ed., algorithm 4.1.2).
 
 use super::dense::{Factor, SOFT, at};
-use super::rows::{CONTACT_DAMPING, Kind, Owner, Row, Side, Slid, contact_hertz, row_trees};
+use super::rows::{Kind, Owner, Row, Slid, row_trees};
 use crate::part::Part;
-use crate::solve::{Soft, speculative};
-use crate::view::View;
 use kn_articulation::ExternalKind;
 
+mod active;
 mod branch;
 mod coulomb;
 mod fallback;
@@ -26,16 +25,15 @@ mod path;
 mod reduce;
 pub(crate) mod slides;
 mod sparse;
+mod terms;
 mod tie;
 
+use active::{Stood, active_set, active_set_of};
 pub(crate) use joined::{Beside, Joined};
 use kept::Kept;
+pub(crate) use terms::Terms;
 
 pub use reduce::Reduced;
-
-/// The most active-set changes per solve; a solve that has not settled by then takes the best answer it tried, taken
-/// down to the least of the problem's objective (`fallback.rs`).
-const MAX_CHANGES: usize = 32;
 
 /// The rows from which a block solved again, for its friction pairs' directions or its Coulomb caps, starts from its
 /// last answer in place of the impulses the substep began with. The problem has one answer either way; a small block
@@ -46,9 +44,6 @@ const TURNS: f64 = 4.0;
 /// How far a row must go in a substep by the rate a stiff spring left it for that to say the spring threw it round, rad or m: a
 /// track that lies still in the sun has springs that turn rates of nothing round.
 const THROWN: f64 = 0.01;
-/// How many times the rate that would bring it to its stop in a substep a joint may have once the positions are moved, where it
-/// did not push on the stop and stands clear of it: as good as any.
-const CLEAR: f64 = 1e3;
 /// The most times a block is solved again for its averaged rows' bends (`Part::means_off`), and how near the straight line
 /// a rate has to stand, over itself.
 const MEANS: usize = 16;
@@ -92,49 +87,6 @@ pub struct Block {
     pub(super) kept: Kept,
     /// On a part's first block, the matrix of the part's contact rows, once a pass has found it (`solve/near.rs`).
     pub(crate) near: Option<Box<crate::solve::Among>>,
-}
-
-/// Two rows all but repeat one another where the square of the cosine between them, in the bodies' inverse mass, is over
-/// this.
-const REPEATS: f64 = 1.0 - 1e-4;
-
-/// Where a row stands in the active set.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum State {
-    Free,
-    /// Held at a bound (0 for a limit, `±max` for dry friction).
-    Bound(f64),
-}
-
-/// Where a row stood in the last answer that settled, whatever its bounds then were.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Stood {
-    Free,
-    Lower,
-    Upper,
-    /// Its two bounds were one.
-    Fixed,
-}
-
-impl Stood {
-    fn of(state: State, t: &Terms) -> Self {
-        match state {
-            State::Free => Self::Free,
-            State::Bound(_) if t.lo == t.hi => Self::Fixed,
-            State::Bound(b) if b == t.hi => Self::Upper,
-            State::Bound(_) => Self::Lower,
-        }
-    }
-}
-
-/// A row's terms for one solve: `w = r + Σ A x + soft x`, and the bounds on its impulse `x`.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Terms {
-    pub(crate) r: f64,
-    pub(crate) lo: f64,
-    pub(crate) hi: f64,
-    /// A rope span's or a compliant external row's compliance `γ`, added to its diagonal (0 for a rigid row).
-    pub(crate) soft: f64,
 }
 
 /// One of the blocks a compliant coupling joined, as they stand without it ([`Block::parts`]).
@@ -319,165 +271,6 @@ impl Part<'_> {
             count_blocks(&blocks, rows.len().saturating_sub(count));
         }
         blocks
-    }
-
-    /// A row's diagonal `J M⁻¹ Jᵀ` with each body it acts on taken as free, on its own rigid mass and inertia: what the
-    /// row's diagonal would be if no joint of its trees held them. The trees' joints only add inertia to what a
-    /// row moves (Rayleigh's theorem on constraints; Meirovitch, *Fundamentals of Vibrations*, 2001, section 7.14),
-    /// so this is never below the row's diagonal in `A`. A row on a joint's coordinates (a limit, dry friction, a
-    /// coupling) moves only the tree's own coordinates, and has its diagonal in `A` instead (0 here).
-    fn free_diagonal(&self, row: &Row) -> f64 {
-        row.sides
-            .iter()
-            .map(|s| match *s {
-                Side::Body { tree, link, j, .. } => {
-                    self.trees.get(tree).and_then(|t| t.links.get(link)).map_or(0.0, |l| {
-                        let local = l.pose.rotation.inverse() * j.ang;
-                        let turn = |x: f64, i: f64| if i > 0.0 { x * x / i } else { 0.0 };
-                        let lin = if l.mass > 0.0 { j.lin.length_squared() / l.mass } else { 0.0 };
-                        lin + turn(local.x, l.inertia.x) + turn(local.y, l.inertia.y) + turn(local.z, l.inertia.z)
-                    })
-                }
-                Side::Dof { .. } | Side::Still => 0.0,
-            })
-            .sum()
-    }
-
-    /// A row's terms for this solve, from its kind, its velocity now and its impulse so far.
-    fn terms(&mut self, row: &Row, h: f64, relaxing: bool) -> Terms {
-        let v = self.row_velocity(row);
-        self.terms_at(row, h, v, relaxing)
-    }
-
-    /// Where a stop's row stands for this solve: as built, with its drift, while biased (`c + h J v` is where the move
-    /// takes it); while relaxing, for a stop that pushed or now overlaps, where the positions now are, after the move
-    /// and the projection, as a contact's row reads its separation then (`solve.rs`). Read as built, a stop the free
-    /// motion had carried past by `Δr` with its rate grown to `u` kept the rate `u − Δr / h` that the move needed to
-    /// land on it, `u / 2` outward under a steady load: a slider on its stop under a centripetal load ended each
-    /// substep on the stop still moving out, and a free pair spinning on it gained 0.0217 J at once (the round 19
-    /// review, finding 1). Such a stop then allows no rate past it. A stop that did not push and stands clear keeps its
-    /// answer: read where it now stands it would allow only what closes its gap in a substep, and braked a joint a
-    /// substep early, 38.6 m/s to 2.2 m/s, short of a stop it would not reach (the round 19 review's finding 6 rig). Nor
-    /// does that answer hold where a stiff spring turns the joint round within the substep: a slide that the free motion
-    /// had carried past its stop and the spring back to 42 mm from it was allowed no rate, and its stop held it there
-    /// against the spring through the next substep (decisions §1301). So a clear stop stays out of it ([`CLEAR`]).
-    pub(crate) fn stop_gap(&self, row: &Row, relaxing: bool) -> f64 {
-        match self.row_position(row) {
-            Some(p) if relaxing && (row.lambda > 0.0 || p < 0.0) => p,
-            Some(p) if relaxing && matches!(row.owner, Owner::Limit { .. }) => CLEAR * p,
-            _ => row.c,
-        }
-    }
-
-    /// A row's rate along its joints' coordinates at the free motion's end.
-    fn free_rate(&self, row: &Row) -> f64 {
-        let rate = |side: &Side| match *side {
-            Side::Dof { tree, link, j } => {
-                self.trees.get(tree).and_then(|t| t.links.get(link)).map_or(0.0, |l| l.rk.qd_free.dot(j))
-            }
-            _ => 0.0,
-        };
-        row.sides.iter().map(rate).sum()
-    }
-
-    /// A row's terms for this solve at its velocity now, `v`.
-    fn terms_at(&self, row: &Row, h: f64, v: f64, relaxing: bool) -> Terms {
-        let rigid = |r: f64, lo: f64, hi: f64| Terms { r, lo, hi, soft: 0.0 };
-        match row.kind {
-            // Rigid: its position is projected exactly after each substep instead (see `Scene::project`).
-            Kind::Equality => rigid(v, f64::NEG_INFINITY, f64::INFINITY),
-            // A hard stop: rigid, closing a gap at most to zero; an overlap is projected out (`Scene::project`).
-            Kind::Limit => rigid(v + kn_math::det::max(self.stop_gap(row, relaxing), 0.0) / h, 0.0, f64::INFINITY),
-            Kind::Bounded { max, slid } => {
-                let most = if slid == Slid::Now && !relaxing { 0.5 * max } else { max };
-                rigid(v, -most, most)
-            }
-            // A contact's normal on a lone body a rope holds: its soft step (`solve/contact.rs`) as a compliance, `γ =
-            // A_ii i / m` with `m` and `i` its mass and impulse scales (the fixed point of Catto's update, `Δλ = −m (J v
-            // + b) / A_ii − i λ`, is `J v + b + γ λ = 0`), here relative to its diagonal, which `solve_blocks` scales.
-            Kind::Normal { tied: true, push, .. } => {
-                let s = if relaxing { self.gap(&row.kind) } else { row.c };
-                let soft = Soft::new(contact_hertz(h, self.contact_scale()), CONTACT_DAMPING, h);
-                let (b, soft) = speculative(s, h, !relaxing, (soft, push));
-                let relative = if soft.mass_scale > 0.0 { soft.impulse_scale / soft.mass_scale } else { 0.0 };
-                Terms { r: v + b, lo: 0.0, hi: f64::INFINITY, soft: relative }
-            }
-            Kind::Normal { .. } | Kind::Friction { .. } => rigid(v, 0.0, 0.0),
-            // A spring-damper, the same in both passes (`ropes.rs`, `Part::rope_target`), but for a span the loop
-            // joints' projection moved, which takes its pull where it now stands while relaxing (`Part::rope_reached`).
-            Kind::Rope { beta, gamma, .. } => match self.rope_reached(row, h).filter(|_| relaxing) {
-                Some(pull) => rigid(v, pull, pull),
-                None => Terms { r: v + self.rope_target(row, beta) / h, lo: 0.0, hi: f64::INFINITY, soft: gamma },
-            },
-            Kind::External { kind, start, was, curve, spring, gives, turns, saturated, mean, whole, .. } => {
-                let spring = spring.filter(|_| relaxing);
-                let held = if h > 0.0 { row.held / h } else { 0.0 };
-                let at = crate::external::At {
-                    c: row.c,
-                    start,
-                    was,
-                    curve,
-                    spring,
-                    held,
-                    gives,
-                    turns,
-                    saturated,
-                    mean,
-                    whole,
-                };
-                crate::external::external_terms(kind, at, row.lambda, h, v, relaxing)
-            }
-            // A damper about its target rate, the same in both passes; its compliance across the coupling's rows is
-            // added where its block is solved (`Part::compliance_across`).
-            Kind::Compliant { compliance, target, .. } => {
-                Terms { r: v - target, lo: f64::NEG_INFINITY, hi: f64::INFINITY, soft: compliance }
-            }
-        }
-    }
-
-    /// A block's rows' terms, in its order. A tied normal's compliance is relative to its diagonal (`terms_at`).
-    ///
-    /// While biased, a loop's or a ratio coupling's row that shares its block with an external row is closed where the
-    /// positions will be, `c + h J v = 0`, not in its rates alone. Left to the projection, what the free motion had opened
-    /// was taken back from bodies whose springs, clutches and tyres had been solved without it, a steady push every
-    /// substep: the wheels of an axle driven against stuck tyres kept a rate of 0.03 rad/s standing still, and their
-    /// rolling resistance pushed against that. Such a block is always solved again while relaxing, which takes the rate
-    /// back; a block of loops alone keeps its biased answer there, and its rows in their rates. A joint's stop and its
-    /// friction are read so too, for the same reason: a spring pressing a joint onto its stop solved for a place some
-    /// millimetres off it, where the projection then did not leave it, and a stiff one threw it (decisions §865).
-    pub(crate) fn block_terms(&mut self, rows: &[Row], block: &Block, h: f64, relaxing: bool) -> Vec<Terms> {
-        let mut terms = if block.spans.is_empty() {
-            let none = Terms { r: 0.0, lo: 0.0, hi: 0.0, soft: 0.0 };
-            block.rows.iter().map(|&i| rows.get(i).map_or(none, |row| self.terms(row, h, relaxing))).collect()
-        } else {
-            self.span_terms(rows, block, h, relaxing)
-        };
-        let closes = !relaxing && h > 0.0 && block.has_external(rows);
-        let places = closes && block.has_stiff(rows, h);
-        let rubs = closes && block.has_turning(rows, h);
-        for ((k, &ri), t) in block.rows.iter().enumerate().zip(terms.iter_mut()) {
-            let Some(row) = rows.get(ri) else { continue };
-            if is_tied(row) {
-                t.soft *= block.entry(k, k);
-            }
-            if !closes {
-                continue;
-            }
-            // How far the free motion has taken its joint, beside the `h J v` it left it with.
-            let strayed = || self.coordinate_travel(row).map_or(0.0, |went| went - h * self.free_rate(row));
-            match (row.kind, row.owner) {
-                // Not what stood open before it: a linkage drawn straight, its loop 5 mm short, has no motion that shuts it,
-                // and was turned at 640 rad/s to (decisions §1300).
-                (Kind::Equality, _) => t.r += beyond(row.c, self.stood_open(row)) / h,
-                // A stop's gap closed where the positions will be, a real overlap alone left to the projection.
-                (Kind::Limit, _) if places && row.c < 0.0 => {
-                    t.r += kn_math::det::min(kn_math::det::max(row.c, strayed()), 0.0) / h
-                }
-                (Kind::Bounded { .. }, Owner::JointFriction { .. }) if rubs => t.r += strayed() / h,
-                _ => {}
-            }
-        }
-        terms
     }
 
     /// Solves each block exactly and applies the change in its rows' impulses. With `touched` (each tree, whether
@@ -811,217 +604,4 @@ fn count_blocks(blocks: &[Block], contacts: usize) {
         count("blocks: n^3", n * n * n);
         count(&format!("blocks: size {:>3}..", if n < 8 { n } else { n / 8 * 8 }), 1);
     }
-}
-
-/// Finds impulses `x` within their bounds with `w = base + M x` zero on free rows and pushing outward at bounds
-/// (`alone`: each row's diagonal with its bodies free, for finding dependent rows). One that does not settle within
-/// `MAX_CHANGES` (a set of rows that repeat one another can cycle) answers with the tried answer that leaves the least
-/// unasked motion, the warm start `start` among them, taken down to the least there is (`fallback.rs`): its last
-/// answer could be anything the cycle passed through, a row capped at `1e8` at its cap among them (issue #126).
-fn active_set(
-    m: &[f64],
-    base: &[f64],
-    (terms, alone): (&[Terms], &[f64]),
-    (start, kept): (&[f64], &mut Kept),
-    n: usize,
-) -> Vec<f64> {
-    active_set_of(&sparse::Matrix::of(m, n), base, (terms, alone), (start, kept), n)
-}
-
-/// [`active_set`] on a matrix read as its size asks for.
-fn active_set_of(
-    m: &sparse::Matrix<'_>,
-    base: &[f64],
-    (terms, alone): (&[Terms], &[f64]),
-    (start, kept): (&[f64], &mut Kept),
-    n: usize,
-) -> Vec<f64> {
-    if kn_body::profile::ENABLED {
-        kn_body::profile::count("active sets", 1);
-    }
-    let (x, settled, tried) = pivot(m, base, (terms, alone), (start, kept), n);
-    if settled { x } else { tried.best((m.dense(), base), (terms, alone), n) }
-}
-
-/// The active set's changes from `start`: its last answer within the bounds, whether it settled, and the best answer
-/// it tried (`fallback.rs`).
-fn pivot(
-    m: &sparse::Matrix<'_>,
-    base: &[f64],
-    (terms, alone): (&[Terms], &[f64]),
-    (start, kept): (&[f64], &mut Kept),
-    n: usize,
-) -> (Vec<f64>, bool, fallback::Tried) {
-    let mut tried = fallback::Tried::new(terms, start);
-    let mut settled = false;
-    let mut state = begun(terms, start, kept.stood(n));
-    let mut x = start.to_vec();
-    // Which rows are free, and at which bound the others are, decides the answer and the changes after it: a set met
-    // before is a cycle, which more changes would only go round again.
-    let mut met: Vec<Vec<State>> = Vec::new();
-    for _ in 0..MAX_CHANGES {
-        if met.contains(&state) {
-            break;
-        }
-        met.push(state.clone());
-        if kn_body::profile::ENABLED {
-            kn_body::profile::count("blocks: active-set solves", 1);
-        }
-        let free: Vec<usize> = (0..n).filter(|&i| state.get(i) == Some(&State::Free)).collect();
-        for (i, s) in state.iter().enumerate() {
-            if let (State::Bound(b), Some(slot)) = (*s, x.get_mut(i)) {
-                *slot = b;
-            }
-        }
-        // What the rows at their bounds give the free ones.
-        let bound: Vec<f64> = state.iter().zip(&x).map(|(s, &v)| if *s == State::Free { 0.0 } else { v }).collect();
-        let held: Vec<(usize, f64)> = bound.iter().copied().enumerate().filter(|(_, v)| *v != 0.0).collect();
-        let mut rhs = m.map(free.len(), |m, r| {
-            let i = free.get(r).copied().unwrap_or(n);
-            -(base.get(i).copied().unwrap_or(0.0) + m.times_held(i, &bound, &held))
-        });
-        let reference: Vec<f64> = free.iter().map(|&i| alone.get(i).copied().unwrap_or(0.0)).collect();
-        if !m.solve_among(&free, &mut rhs, (&reference, kept)) {
-            break;
-        }
-        for (r, &i) in free.iter().enumerate() {
-            if let Some(slot) = x.get_mut(i) {
-                *slot = rhs.get(r).copied().unwrap_or(0.0);
-            }
-        }
-        m.lean(&free, &mut x, kept);
-        tried.offer(terms, &x);
-        // A free row the solve left unmet goes to the bound it pushes towards; else a free row past a bound goes to
-        // it; else a bound row that pulls inward is freed.
-        let pushed = m.products(&x);
-        let mut changed = bound_unmet((m, base, &pushed), terms, &free, &mut state);
-        if !changed {
-            for &i in &free {
-                let (Some(t), Some(xi)) = (terms.get(i), x.get(i).copied()) else { continue };
-                if xi < t.lo || xi > t.hi {
-                    if let Some(s) = state.get_mut(i) {
-                        *s = State::Bound(if xi < t.lo { t.lo } else { t.hi });
-                    }
-                    changed = true;
-                }
-            }
-        }
-        if !changed {
-            for i in 0..n {
-                let (Some(t), Some(State::Bound(b))) = (terms.get(i), state.get(i).copied()) else { continue };
-                if t.lo == t.hi {
-                    continue;
-                }
-                let w = base.get(i).copied().unwrap_or(0.0) + pushed.get(i).map_or(0.0, |p| p.0);
-                // At the lower bound the row must push (w ≥ 0); at the upper bound, w ≤ 0.
-                if (b == t.lo && w < 0.0) || (b == t.hi && w > 0.0) {
-                    if let Some(s) = state.get_mut(i) {
-                        *s = State::Free;
-                    }
-                    changed = true;
-                }
-            }
-        }
-        if !changed {
-            settled = true;
-            break;
-        }
-    }
-    if settled {
-        kept.settled(state.iter().zip(terms).map(|(&s, t)| Stood::of(s, t)).collect());
-    }
-    (fallback::clamped(&x, terms), settled, tried)
-}
-
-/// The rows' states the active set starts from: where they `stood` when the block last settled in this substep, at the
-/// bounds they have now, else as the impulses `start` stand to them.
-///
-/// The relaxing pass's joint frictions may bear twice what the biased one's may (`Kind::Bounded`), so one that slips stands
-/// at half its bound as that pass begins, and by its impulse alone looked held: with four such on a drive line the set
-/// started four changes off and cycled, for every engine of scene M1 at every step (decisions §1445).
-fn begun(terms: &[Terms], start: &[f64], stood: Option<&[Stood]>) -> Vec<State> {
-    terms
-        .iter()
-        .zip(start)
-        .enumerate()
-        .map(|(i, (t, &x0))| {
-            if t.lo == t.hi {
-                return State::Bound(t.lo);
-            }
-            match stood.and_then(|s| s.get(i)) {
-                Some(Stood::Free) => State::Free,
-                Some(Stood::Upper) if t.hi.is_finite() => State::Bound(t.hi),
-                Some(Stood::Lower) if t.lo.is_finite() => State::Bound(t.lo),
-                // Dry friction that slipped last time most likely slips again.
-                _ if t.hi.is_finite() && x0 >= t.hi => State::Bound(t.hi),
-                _ if x0 > t.lo || t.lo == f64::NEG_INFINITY => State::Free,
-                _ => State::Bound(t.lo),
-            }
-        })
-        .collect()
-}
-
-/// Puts at a bound each free row the solve left unmet: a row that depends on the other free rows (`solve_symmetric`
-/// drops it) and asks for what they do not give, as a drive holding a speed and a resisting row along the same line
-/// against it. The dropped row's equation is not in the solve, so its `w` is not zero; but a free row must have
-/// `w = 0`, so the pair can have no solution with both free, and the row that is unmet goes to the bound it pushes
-/// towards: its upper where it wants more impulse (`w < 0`), its lower where less (Cottle, Pang and Stone, *The Linear
-/// Complementarity Problem*, Academic Press 1992, §4.1: a principal pivot on a singular block moves the dependent
-/// variable to a bound). For a row with no finite bound that way, an equality, the row it all but repeats goes instead
-/// ([`parallel_bound`]); with none it stays free. Returns whether any row moved.
-///
-/// `pushed`: what the answer gives each row, and the size of its terms (`dense.rs`, `products`).
-fn bound_unmet(
-    (m, base, pushed): (&sparse::Matrix<'_>, &[f64], &[(f64, f64)]),
-    terms: &[Terms],
-    free: &[usize],
-    state: &mut [State],
-) -> bool {
-    let mut changed = false;
-    for &i in free {
-        let Some(t) = terms.get(i) else { continue };
-        let (sum, size) = pushed.get(i).copied().unwrap_or((0.0, 0.0));
-        let b = base.get(i).copied().unwrap_or(0.0);
-        let w = b + sum;
-        // Unmet beyond the sum's rounding: a met row's `w` is its terms' sum cancelled to a few ulps.
-        if w.abs() <= 1e-9 * (b.abs() + size) {
-            continue;
-        }
-        let to = if w < 0.0 { t.hi } else { t.lo };
-        let (row, to) = if to.is_finite() {
-            (i, to)
-        } else if let Some(other) = parallel_bound(m, terms, free, (i, w)) {
-            other
-        } else {
-            continue;
-        };
-        if let Some(s) = state.get_mut(row) {
-            *s = State::Bound(to);
-            changed = true;
-        }
-    }
-    changed
-}
-
-/// The free row that a dependent equality row `i`, left at `w`, all but repeats, and the bound it goes to: the one it
-/// pushes towards once the equality is met in its stead. `None` where no such row has a bound that way.
-///
-/// The solve keeps one row of such a set and drops the rest, and kept the bounded one: a 0.6 kg arm geared to 65 kg, its
-/// stop 0.4 rad off but free since the last substep, was put on that stop with its gear left unmet by 95 rad/s, into
-/// springs that held 69 MJ there (decisions §865).
-fn parallel_bound(
-    m: &sparse::Matrix<'_>,
-    terms: &[Terms],
-    free: &[usize],
-    (i, w): (usize, f64),
-) -> Option<(usize, f64)> {
-    let size = m.at(i, i);
-    free.iter().filter(|&&k| k != i).find_map(|&k| {
-        let (across, other) = (m.at(i, k), m.at(k, k));
-        let t = terms.get(k)?;
-        // Met by the equality, the row is left at `−w` along what they share.
-        let to = if w * across > 0.0 { t.hi } else { t.lo };
-        let repeats = across * across > REPEATS * size * other;
-        (repeats && to.is_finite()).then_some((k, to))
-    })
 }
