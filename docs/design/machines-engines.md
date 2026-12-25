@@ -84,8 +84,9 @@ Mean piston speed:           S̄_p    = 2 · S · |ω| / (2π) = S · |ω| / π 
 Piston area / wall area:     A_p    = (π / 4) · B²,   A_cyl(θ) = 2 A_p + π B · x_p(θ)
 ```
 
-Even firing intervals `φ_fire,k` are generated from layout and bank angle (with odd-fire V-angle offsets preserved where
-real layouts dictate, e.g., 90° V6 or 45° V-twin, producing their genuine uneven firing cadence and vibration).
+Even firing intervals `φ_fire,k` are generated from layout and bank angle, on pins split as the real cranks' are (30° in a
+90° V6, 18° in a 90° V10), a boxer's opposite pistons on throws of their own; a V-twin on one throw fires unevenly, by its
+bank angle, and has the cadence and the shake that go with it.
 
 ### 2.2 Intake air path, air filter, throttle and manifold dynamics
 

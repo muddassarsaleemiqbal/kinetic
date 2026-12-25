@@ -236,12 +236,13 @@ impl Engine {
     /// `k_cyl`, so the cylinders draw `k ω p_m / T_m`, kg·K/(Pa·rad). Its specification's volumetric efficiency is that of a
     /// warm engine at 293 K, its charge heated by the ports on the way in; on a hotter day they heat it less, so an engine
     /// loses about the root of the temperature and not the whole of its air's density (Taylor, *The Internal-Combustion
-    /// Engine in Theory and Practice* 1, 2nd ed., ch. 6).
+    /// Engine in Theory and Practice* 1, 2nd ed., ch. 6). Past the speed its valves float at they close late, and what
+    /// it draws it gives back.
     fn breathing(&self, i: &Inputs) -> f64 {
         let heated = |air: f64, walls: f64| 1.0 + PORTS * (walls / air.max(1.0) - 1.0);
         let ports = heated(T_RATED, WARM) / heated(i.t_ambient, i.t_coolant);
         let warm = ((i.t_coolant - i.t_ambient) / HOT_PORTS).clamp(0.0, 1.0);
-        let filled = self.filled(i.omega) * (1.0 + warm * (ports - 1.0));
+        let filled = self.filled(i.omega) * (1.0 + warm * (ports - 1.0)) * closing(i.omega, self.spec.float_speed());
         filled * self.swells() * self.spec.breathing * self.spec.geometry.swept() * self.spec.geometry.count()
             / (R * self.table.period)
     }
@@ -510,7 +511,6 @@ impl Engine {
                         let mass = self.breathing(i) * self.table.period / self.spec.geometry.count()
                             * self.air.p_intake
                             / self.air.t_intake
-                            * closing(i.omega, self.spec.float_speed())
                             * if i.shut { SHUT } else { 1.0 };
                         // What its fuel takes out of the charge as it evaporates draws the more of it in.
                         let cools = self.spec.fuel.cools(self.spec.spark.lambda);

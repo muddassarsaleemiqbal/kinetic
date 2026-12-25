@@ -129,8 +129,10 @@ fn eng_06_balance_shafts_cancel_the_i4s_second_order() {
     let expect = 4.0 * 1.2 * g.crank() * (g.crank() / g.rod) * omega * omega;
     assert!((a / expect - 1.0).abs() < 1e-6, "{a} vs {expect}");
     assert!(b < 0.02 * a, "{b} of {a}");
-    // An inline six and a cross-plane V8 are balanced in force (primary turning parts on the counterweights).
-    for (layout, n) in [(Layout::Inline, 6), (Layout::Vee(PI / 2.0), 8)] {
+    // An inline six, a cross-plane V8 and any boxer are balanced in force (primary turning parts on the counterweights).
+    for (layout, n) in
+        [(Layout::Inline, 6), (Layout::Vee(PI / 2.0), 8), (Layout::Flat, 2), (Layout::Flat, 4), (Layout::Flat, 6)]
+    {
         let c = cylinders(layout, n, Cycle::FourStroke).unwrap();
         let bal = Balance::new(&c, 1.2, [g.crank(), g.rod, g.spacing()], false);
         let worst = (0..720)

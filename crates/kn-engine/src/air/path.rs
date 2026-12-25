@@ -318,7 +318,9 @@ impl AirPath {
                         implicit(was, dt, |pm| fill * (evens * (p2 - pm) + flow_egr - Self::cylinders(i, pm, t_m)));
                 }
             }
-            s.flow_in = gas::orifice(throttle_area, p2, tc, s.p_intake, t_m, GAMMA_AIR);
+            if self.boosted() {
+                s.flow_in = gas::orifice(throttle_area, p2, tc, s.p_intake, t_m, GAMMA_AIR);
+            }
         } else if self.boosted() {
             s.p_intake = s.p_boost - self.intercooler_loss * s.flow * s.flow.abs();
             s.flow_in = s.flow;
@@ -336,7 +338,9 @@ impl AirPath {
         let egr_in = flow_egr.max(0.0);
         s.q_egr = egr_in * gas::CP_EXHAUST * (i.t_exhaust - t_egr);
         s.flow_egr = flow_egr;
-        let m_m = s.p_intake * (self.intake_volume + self.boost_volume) / (R * t_m);
+        // It comes in behind a throttle; with none, the plenum before the ports is all one.
+        let room = self.intake_volume + if self.throttle > 0.0 { 0.0 } else { self.boost_volume };
+        let m_m = s.p_intake * room / (R * t_m);
         let through = (s.flow_in + egr_in).max(0.0);
         let mixes = |was: f64, comes: f64| ((was * m_m + dt * egr_in * comes) / (m_m + dt * through)).clamp(0.0, 1.0);
         (s.x_egr, s.x_spent) = (mixes(s.x_egr, 1.0), mixes(s.x_spent, i.spent));

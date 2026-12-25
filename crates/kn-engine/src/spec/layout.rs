@@ -7,7 +7,13 @@
 //! `1-2-4-5-3`, 6 `1-5-3-6-2-4`, 8 `1-6-2-5-8-3-7-4`; the 90° cross-plane V8 `1-8-4-3-6-5-7-2` (odd cylinders on the
 //! left bank); the 60° V12 with each bank an inline six on `1-5-3-6-2-4` and each right cylinder firing 300° after
 //! its left partner on the shared throw (1–6 left: `1-8-5-10-3-7-6-11-2-9-4-12`). A V-twin shares one throw and so fires odd, at
-//! `0` and `360° + β`. Other counts fire evenly in cylinder order, the left and right banks taking turns.
+//! `0` and `360° − β`. Other vees fire evenly, each bank in the order of an inline of as many, a right cylinder always just before its left
+//! partner: the crank turns to the left, so a throw meets the right bank first, and the partners' pins then stand `β` less the interval
+//! apart, as the real ones are split: 30° in a 90° V6, 60° in a 60° one, 18° in a 90° V10, and one pin in a 72° V10 or a 45° V16.
+//!
+//! **A flat engine** (a boxer) has a throw for each cylinder, across from its opposite's, so that the two pistons go out and in together and
+//! their forces cancel, and opposite cylinders fire a turn apart: a flat four on `1-3-2-4`, a six on `1-6-2-4-3-5` with 4 across from 1, 5
+//! from 2 and 6 from 3. (On one throw their pistons would go the same way together, which is a 180° vee.)
 //!
 //! **A radial** has every cylinder of a row on one throw, an odd count of them so that every second one fires as the crank goes round:
 //! `1-3-5-7-9-2-4-6-8` for nine. A second row stands between the first's cylinders, its throw across from the first's, and fires in the
@@ -25,9 +31,9 @@ use super::{Cycle, SpecError};
 pub enum Layout {
     /// One bank, upright.
     Inline,
-    /// Two banks at the given included angle, rad, sharing throws pairwise.
+    /// Two banks at the given included angle, rad, their cylinders in pairs on one throw or on pins split to fire evenly.
     Vee(f64),
-    /// Two opposed banks (a boxer): a vee of 180°.
+    /// Two opposed banks (a boxer), each piston across from one that moves against it.
     Flat,
     /// A star of cylinders round one throw, in as many rows one behind the other as this, each with an odd count.
     Radial(u8),
@@ -63,7 +69,6 @@ fn standard_order(layout: Layout, n: usize) -> Option<&'static [usize]> {
         // GM 1-8-4-3-6-5-7-2 with odd cylinders left: GM 2k−1 → k, GM 2k → 4 + k.
         (Layout::Vee(_), 8) => Some(&[1, 8, 6, 2, 7, 3, 4, 5]),
         (Layout::Vee(_), 12) => Some(&[1, 8, 5, 10, 3, 7, 6, 11, 2, 9, 4, 12]),
-        (Layout::Vee(_), 6) => Some(&[1, 4, 2, 5, 3, 6]),
         _ => None,
     }
 }
@@ -93,6 +98,44 @@ fn radial(n: usize, rows: usize, cycle: Cycle) -> Result<Vec<Cylinder>, SpecErro
         .collect()
 }
 
+/// When each of `n` cylinders of an inline, a vee or a flat engine fires, rad, in this module's numbering.
+fn fires(layout: Layout, n: usize, cycle: Cycle) -> Result<Vec<f64>, SpecError> {
+    let count = |n: usize| u32::try_from(n).map(f64::from).map_err(|_| SpecError::Cylinders);
+    let (period, half) = (cycle.angle(), n / 2);
+    let interval = period / count(n)?;
+    let rows = |n: usize| standard_order(Layout::Inline, n).map_or_else(|| (1..=n).collect(), <[usize]>::to_vec);
+    let mut fire = vec![0.0; n];
+    let mut put = |cylinder: usize, at: f64| -> Result<(), SpecError> {
+        *fire.get_mut(cylinder.wrapping_sub(1)).ok_or(SpecError::Cylinders)? = at;
+        Ok(())
+    };
+    let order = match (layout, standard_order(layout, n)) {
+        (Layout::Vee(angle), _) if n == 2 && cycle == Cycle::FourStroke => {
+            // A V-twin on one throw: the second fires when the shared throw reaches its own bank, one turn later.
+            put(2, wrap(2.0 * PI - angle, period))?;
+            return Ok(fire);
+        }
+        (Layout::Flat, _) => {
+            // Opposite pistons reach their tops together and fire a turn apart: a two-stroke's at once.
+            for (j, row) in rows(half).into_iter().enumerate() {
+                let at = 4.0 * PI * count(j)? / count(n)?;
+                let right = !half.is_multiple_of(2) && !j.is_multiple_of(2);
+                put(if right { half + row } else { row }, at)?;
+                put(if right { row } else { half + row }, wrap(at + 2.0 * PI, period))?;
+            }
+            return Ok(fire);
+        }
+        (_, Some(order)) => order.to_vec(),
+        // The right bank's first: a throw comes by it before it comes by the left's.
+        (Layout::Vee(_), None) => rows(half).into_iter().flat_map(|row| [half + row, row]).collect(),
+        (Layout::Inline | Layout::Radial(_), None) => rows(n),
+    };
+    for (j, &cylinder) in order.iter().enumerate() {
+        put(cylinder, count(j)? * interval)?;
+    }
+    Ok(fire)
+}
+
 /// Every cylinder of an engine of `n` cylinders, `layout` and `cycle`.
 ///
 /// # Errors
@@ -109,9 +152,7 @@ pub fn cylinders(layout: Layout, n: usize, cycle: Cycle) -> Result<Vec<Cylinder>
     if n == 0 || (vee.is_some() && !n.is_multiple_of(2)) {
         return Err(SpecError::Cylinders);
     }
-    let period = cycle.angle();
     let count = f64::from(u32::try_from(n).map_err(|_| SpecError::Cylinders)?);
-    let interval = period / count;
     let half = n / 2;
     let side = |k: usize| -> (f64, f64) {
         // (bank axis, axial place) of the 0-based cylinder `k`.
@@ -125,36 +166,7 @@ pub fn cylinders(layout: Layout, n: usize, cycle: Cycle) -> Result<Vec<Cylinder>
             }
         }
     };
-    let mut fire = vec![0.0; n];
-    if let (Some(angle), 2, Cycle::FourStroke) = (vee, n, cycle) {
-        // A V-twin on one throw: the second fires when the shared throw reaches its own bank, one turn later.
-        if let Some(f) = fire.get_mut(1) {
-            *f = wrap(2.0 * PI - angle, period);
-        }
-    } else {
-        let order: Vec<usize> = standard_order(layout, n).map_or_else(
-            || {
-                (0..n)
-                    .map(|j| match vee {
-                        // Alternate the banks: L1 R1 L2 R2 ...
-                        Some(_) => {
-                            if j.is_multiple_of(2) {
-                                j / 2 + 1
-                            } else {
-                                half + j / 2 + 1
-                            }
-                        }
-                        None => j + 1,
-                    })
-                    .collect()
-            },
-            <[usize]>::to_vec,
-        );
-        for (j, &cyl) in order.iter().enumerate() {
-            let slot = fire.get_mut(cyl.wrapping_sub(1)).ok_or(SpecError::Cylinders)?;
-            *slot = f64::from(u32::try_from(j).map_err(|_| SpecError::Cylinders)?) * interval;
-        }
-    }
+    let fire = fires(layout, n, cycle)?;
     Ok(fire
         .iter()
         .enumerate()

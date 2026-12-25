@@ -47,7 +47,7 @@ pub struct Valves {
 }
 
 impl Valves {
-    /// Four valves in a cylinder of `bore`: the inlets 0.38 of it across and the exhausts 0.32, lifted a quarter of that
+    /// Four valves in a cylinder of `bore`: the inlets 0.37 of it across and the exhausts 0.31, lifted a quarter of that
     /// (Heywood 2018, §6.3: 0.35 to 0.37 and 0.28 to 0.32), opening 10° before the top and shutting 50° after the bottom.
     #[must_use]
     pub fn four(bore: f64) -> Self {
