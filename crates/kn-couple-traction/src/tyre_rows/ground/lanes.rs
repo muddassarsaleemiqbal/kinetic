@@ -5,6 +5,8 @@ use kn_terrain::{GroundPoint, Virgin};
 use kn_terrain_world::{CELL, UNIT};
 use kn_units::Meters;
 
+use super::ledge::FACE;
+
 /// The lanes across the tread: the query's four columns (`GroundTyre`'s 4 × 4 grid, along its length then across).
 const LANES: usize = 4;
 
@@ -68,7 +70,9 @@ pub(super) fn rested(
     let floor = floors.iter().copied().filter(|h| *h >= reach).fold(f64::INFINITY, f64::min);
     let bears = |(i, g): (usize, &GroundPoint)| {
         let h = bank((i, g));
-        lane(i) && h >= floor - UNIT.value() && !lips(g, floor + rise(g, (along, across)))
+        // A lip stands a face over the floor: far from as much, it need not be asked for.
+        let lip = || h > floor + 0.5 * FACE && lips(g, floor + rise(g, (along, across)));
+        lane(i) && h >= floor - UNIT.value() && !lip()
     };
     let bearing: Vec<(usize, &GroundPoint)> = points.iter().enumerate().filter(|&p| bears(p)).collect();
     let slopes = (slope(&bearing, (forward, right), across).unwrap_or(along), across);

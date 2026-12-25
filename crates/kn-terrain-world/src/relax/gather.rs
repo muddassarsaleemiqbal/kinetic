@@ -26,25 +26,17 @@ pub fn relax_pass(world: &mut World) -> usize {
     // Make every block a flow reaches, and the patches around it, before anything is written.
     let mut touched: Vec<BlockKey> = Vec::new();
     // A block nothing flows in any more is written once, to put its cells down as resting: asleep, they start again only on a slope that starts one.
-    let stirs =
-        |(_, p): &(usize, &Plan)| !p.flows.is_empty() || world.loose.get(p.key).is_some_and(|b| b.flowing() != [0; 4]);
-    let stirring: Vec<(usize, &Plan)> = plans.iter().enumerate().filter(stirs).collect();
-    let mut lands = vec![0u128; plans.len()];
-    for (n, p) in stirring {
+    let stirs = |p: &&Plan| !p.flows.is_empty() || world.loose.get(p.key).is_some_and(|b| b.flowing() != [0; 4]);
+    let stirring: Vec<&Plan> = plans.iter().filter(stirs).collect();
+    for p in stirring {
         touched.push(p.key);
-        let mut made = 0u128;
-        let o = p.key.origin();
-        for f in &p.flows {
-            // A face may have leant on what goes.
-            world.sunk(CellPos::new(o.x + local(f.from % 16), o.z + local(f.from / 16)));
-            // One look for all the flows that land in the same part of a block.
-            let part =
-                LANDS.get(f.from).and_then(|from| from.get(f.dir)).map_or(0, |&(place, cell)| 1 << part(place, cell));
-            if made & part != 0 {
-                continue;
-            }
-            made |= part;
-            let to = target(p.key, f.from, f.dir);
+        // A face may have leant on what goes.
+        world.sunk_in(p.key, &p.moving);
+        // One look for all the flows that land in the same part of a block.
+        let mut lands = p.lands;
+        while lands != 0 {
+            let to = within(p.key, lands.trailing_zeros());
+            lands &= lands - 1;
             world.make_near(to);
             let key = BlockKey::of(to);
             let _ = world.loose.get_or_insert_with(key, LooseBlock::new);
@@ -52,13 +44,10 @@ pub fn relax_pass(world: &mut World) -> usize {
                 touched.push(key);
             }
         }
-        if let Some(lands) = lands.get_mut(n) {
-            *lands = made;
-        }
     }
     touched.sort_unstable();
     touched.dedup();
-    let outcomes = world.loose.par_pick_mut(&touched, 40, |key, block| gather(key, block, (&plans, &lands)));
+    let outcomes = world.loose.par_pick_mut(&touched, 40, |key, block| gather(key, block, &plans));
     // Settle the bookkeeping in key order: overflow, the next pass's awake set, and empty blocks.
     let mut next: Vec<BlockKey> = Vec::new();
     for (&key, outcome) in touched.iter().zip(outcomes) {
@@ -82,7 +71,7 @@ pub fn relax_pass(world: &mut World) -> usize {
 }
 
 /// Where a flow lands from each cell of its block in each of [`DIRS`]: which of the nine blocks round its own, row by row, and which cell of that.
-static LANDS: LazyLock<[[(u8, u8); 8]; BLOCK_AREA]> = LazyLock::new(|| {
+pub(super) static LANDS: LazyLock<[[(u8, u8); 8]; BLOCK_AREA]> = LazyLock::new(|| {
     let own = BlockKey::of(CellPos::new(0, 0));
     core::array::from_fn(|from| {
         core::array::from_fn(|dir| {
@@ -95,9 +84,18 @@ static LANDS: LazyLock<[[(u8, u8); 8]; BLOCK_AREA]> = LazyLock::new(|| {
 
 /// Which part of the nine blocks round a flow's own its `cell` in block `place` lies in: a block has nine, those along its edges as wide as the seam
 /// ([`World::make_near`]), so that all of one part's cells have the same patches near.
-fn part(place: u8, cell: u8) -> u8 {
+pub(super) fn part(place: u8, cell: u8) -> u8 {
     let edge = |n: u8| u8::from(n >= 4) + u8::from(n >= 12);
     9 * place + 3 * edge(cell / 16) + edge(cell % 16)
+}
+
+/// A cell in [`part`] `part` of the nine blocks round `key`.
+pub(super) fn within(key: BlockKey, part: u32) -> CellPos {
+    let (o, part) = (key.origin(), i64::from(part));
+    let (place, own) = (part / 9, part % 9);
+    // An edge's first cell, or one in the middle, or the other edge's last.
+    let at = |blocks: i64, third: i64| (blocks - 1) * BLOCK_CELLS + third * (BLOCK_CELLS - 1) / 2;
+    CellPos::new(o.x + at(place % 3, own % 3), o.z + at(place / 3, own / 3))
 }
 
 /// The cell a flow lands on.
@@ -108,10 +106,9 @@ fn target(key: BlockKey, from: usize, dir: usize) -> CellPos {
     CellPos::new(o.x + lx + d.dx, o.z + lz + d.dz)
 }
 
-/// Block `key`'s new ticks: its own less what leaves, plus what its own and its eight neighbours' flows bring, each of `plans` with the [`part`]s its
-/// flows land in, a bit each.
+/// Block `key`'s new ticks: its own less what leaves, plus what its own and its eight neighbours' flows bring, in `plans`.
 /// Returns the ticks no cell could hold, and which of the nine blocks round it something moved in or beside ([`beside`]): they stay awake.
-fn gather(key: BlockKey, block: &mut LooseBlock, (plans, lands): (&[Plan], &[u128])) -> (Ledger, u16) {
+fn gather(key: BlockKey, block: &mut LooseBlock, plans: &[Plan]) -> (Ledger, u16) {
     // The cells soil leaves or comes to, as they are first met; the rest stay as they are.
     let mut met: Vec<(usize, [u64; 8])> = Vec::with_capacity(BLOCK_AREA);
     let mut places = [u16::MAX; BLOCK_AREA];
@@ -126,16 +123,14 @@ fn gather(key: BlockKey, block: &mut LooseBlock, (plans, lands): (&[Plan], &[u12
             f(n, u64::from(t));
         }
     };
-    let own = find(plans, key).map(|(_, p)| p);
+    let own = find(plans, key);
     for f in own.iter().flat_map(|p| &p.flows) {
         count(f.from, |n, t| *n = n.saturating_sub(t), &f.ticks);
     }
     for (n, (dx, dz)) in (0u8..).zip((-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (dx, dz)))) {
         // Seen from the block they come from, this one lies the other way.
         let here = 8 - n;
-        let Some((_, p)) = find(plans, key.offset(dx, dz))
-            .filter(|&(i, _)| lands.get(i).is_some_and(|parts| parts >> (9 * here) & 0x1ff != 0))
-        else {
+        let Some(p) = find(plans, key.offset(dx, dz)).filter(|p| p.lands >> (9 * here) & 0x1ff != 0) else {
             continue;
         };
         for f in &p.flows {
@@ -176,9 +171,9 @@ fn beside(i: usize) -> u16 {
     (0..3).filter(|z| rows >> z & 1 == 1).fold(0, |out, z| out | row << (3 * z))
 }
 
-/// The plan for `key` and which it is, if it was awake.
-fn find(plans: &[Plan], key: BlockKey) -> Option<(usize, &Plan)> {
-    plans.binary_search_by(|p| p.key.cmp(&key)).ok().and_then(|i| Some((i, plans.get(i)?)))
+/// The plan for `key`, if it was awake.
+fn find(plans: &[Plan], key: BlockKey) -> Option<&Plan> {
+    plans.binary_search_by(|p| p.key.cmp(&key)).ok().and_then(|i| plans.get(i))
 }
 
 /// A cell's column or row in its block, `0..16`.

@@ -319,6 +319,16 @@ impl World {
         }
     }
 
+    /// [`Self::sunk`] of each of the `cells` of block `key`, a bit each, row by row.
+    pub(crate) fn sunk_in(&mut self, key: BlockKey, cells: &[u64; 4]) {
+        let corner = key.origin();
+        if *cells != [0; 4]
+            && let Some(stir) = self.unstable.get_or_insert_with(PatchKey::of(corner), Stir::default)
+        {
+            stir.move_block(corner, cells);
+        }
+    }
+
     /// [`Self::sunk`], and wakes the loose soil around `cell`.
     pub(crate) fn shaken(&mut self, cell: CellPos) {
         self.sunk(cell);

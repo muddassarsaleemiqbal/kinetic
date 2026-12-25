@@ -31,6 +31,11 @@ impl World {
 }
 
 impl<'a> Spot<'a> {
+    /// `cell` of `world` on its `patch`, or where that is not made on the macro ground, `macro_units` high there.
+    pub(super) const fn on(world: &'a World, cell: CellPos, patch: Option<&'a FinePatch>, macro_units: i64) -> Self {
+        Self { world, cell, patch, macro_units }
+    }
+
     /// Its cell.
     #[must_use]
     pub const fn cell(&self) -> CellPos {

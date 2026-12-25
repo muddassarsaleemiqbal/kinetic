@@ -122,4 +122,20 @@ impl Nodes {
         let sum = (32 - fx) * (32 - fz) * nw + fx * (32 - fz) * ne + (32 - fx) * fz * sw + fx * fz * se;
         (sum * UNITS_PER_MM).div_euclid(1024)
     }
+
+    /// No cell of theirs lies lower than this, 40 µm units.
+    pub(crate) fn lowest(self) -> i64 {
+        self.0.into_iter().min().unwrap_or(0) * UNITS_PER_MM
+    }
+
+    /// The same at one cell after another east from `cell`, all of them theirs.
+    pub(crate) fn heights_from(self, cell: CellPos) -> impl Iterator<Item = i64> {
+        let (fx, fz) = ((2 * cell.x + 1).rem_euclid(32), (2 * cell.z + 1).rem_euclid(32));
+        let [nw, ne, sw, se] = self.0;
+        let (west, east) = ((32 - fz) * nw + fz * sw, (32 - fz) * ne + fz * se);
+        // It rises by the same whole number from each to the next.
+        let first = ((32 - fx) * west + fx * east) * UNITS_PER_MM;
+        let more = 2 * (east - west) * UNITS_PER_MM;
+        (0..).map(move |n| (first + n * more).div_euclid(1024))
+    }
 }

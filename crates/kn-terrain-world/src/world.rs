@@ -16,6 +16,7 @@ pub use apart::{CHANGE_REACH, Plot};
 pub(crate) use hold::{Held, Slope, lies_table};
 pub use hold::{Laid, Lying};
 pub use roof::Roof;
+pub use scan::Walk;
 pub use shadow::Caster;
 pub use spot::Spot;
 pub use store::World;

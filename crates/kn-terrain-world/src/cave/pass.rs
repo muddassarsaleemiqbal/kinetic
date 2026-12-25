@@ -167,7 +167,7 @@ impl Weathered {
 fn plan_patch(world: &World, &(key, ref looks): &(PatchKey, Cells), holds: &Holds) -> Vec<Cave> {
     let mut out = Vec::new();
     let o = key.origin();
-    let around = Around::new(world, key);
+    let around = Around::new(world, key, looks);
     let dry = world.table(o).is_none();
     let mut steep = around.steep(if dry { holds.gentlest() } else { 0.0 });
     steep.iter_mut().zip(looks).for_each(|(row, &look)| *row &= u64::from(look));

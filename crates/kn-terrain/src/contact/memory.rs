@@ -73,13 +73,18 @@ pub struct Ahead {
 /// Ground Vehicles*, 4th ed., 2008, §4.1, fig. 4.1); the contact's own rut lies behind it.
 #[must_use]
 pub fn ground_ahead(world: &World, (ahead, right): (DVec3, DVec3), width: Meters) -> [Ahead; 4] {
+    // Two points of a narrow contact often lie in one cell.
+    let (mut last, mut walk) = (None::<Ahead>, world.walk());
     [-0.375, -0.125, 0.125, 0.375].map(|r| {
         let p = ahead + right * (r * width.value());
         let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
-        let spot = world.spot(cell);
+        if let Some(same) = last.filter(|l| l.cell == cell) {
+            return same;
+        }
+        let spot = walk.spot(cell);
         let yielded = pressed_at(&spot, width);
         let datum = Meters::new(units_m(spot.solid_units()) + yielded.value());
-        Ahead { cell, datum, yielded }
+        *last.insert(Ahead { cell, datum, yielded })
     })
 }
 
@@ -98,12 +103,18 @@ pub fn compaction_ahead(
     width: Meters,
     low: impl Fn(CellPos, Meters) -> Meters,
 ) -> Newtons {
+    let mut last: Option<(Ahead, f64)> = None;
     let sum: f64 = ahead
         .iter()
-        .map(|&Ahead { cell, datum, yielded }| {
-            crossed(world, cell, datum.value(), low(cell, datum).value())
+        .map(|&point| {
+            if let Some((_, work)) = last.filter(|l| l.0 == point) {
+                return work;
+            }
+            let Ahead { cell, datum, yielded } = point;
+            let work = crossed(world, cell, datum.value(), low(cell, datum).value())
                 .map(|c| work_between(&c, width, yielded.value()))
-                .sum::<f64>()
+                .sum::<f64>();
+            last.insert((point, work)).1
         })
         .sum();
     Newtons::new(width.value() * sum / 4.0)
@@ -113,9 +124,13 @@ pub fn compaction_ahead(
 /// the contact was `from` deep, J/m²: `k (z^(n+1) − s^(n+1)) / (n + 1)`, `z` what it has pressed of the layer now and
 /// `s` then, square to the ground.
 pub(super) fn work_between(c: &Crossed, width: Meters, from: f64) -> f64 {
-    let (k, n1) = (c.law.modulus(width), c.law.n + 1.0);
     let z = c.pressed().value();
     let s = ((from - c.top) * c.lean).clamp(0.0, z);
+    // In its leader's rut most of it has yielded further already.
+    if s >= z {
+        return 0.0;
+    }
+    let (k, n1) = (c.law.modulus(width), c.law.n + 1.0);
     k * (libm::pow(z, n1) - libm::pow(s, n1)) / n1
 }
 
@@ -165,20 +180,24 @@ pub fn ground_points(world: &World, q: &PatchQuery, found: &PatchSample, width: 
     let level = |v: [f64; 3]| DVec3::new(v[0], 0.0, v[2]).normalize_or_zero();
     let (forward, right) = (level(q.forward), level(q.right));
     let count = usize::from(q.sample_count).min(MAX_SAMPLES);
-    q.sample_offsets
-        .iter()
-        .zip(found.point_heights.iter().zip(&found.point_loose))
-        .take(count)
-        .map(|(&(f, r), (h, l))| {
-            let p = centre + forward * f.value() + right * r.value();
-            let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
-            let bank = h.value() - l.value();
-            let spot = world.spot(cell);
-            let datum = bank + pressed_at(&spot, width).value();
-            let lay = Meters::new(datum.min(first(&spot).max(bank)));
-            GroundPoint { at: cell_middle(cell) - centre, surface: *h, datum: Meters::new(datum), lay, cell }
-        })
-        .collect()
+    let mut walk = world.walk();
+    let mut out: Vec<GroundPoint> = Vec::with_capacity(count);
+    for (&(f, r), (h, l)) in q.sample_offsets.iter().zip(found.point_heights.iter().zip(&found.point_loose)).take(count)
+    {
+        let p = centre + forward * f.value() + right * r.value();
+        let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
+        // A tyre's sixteen points lie in some five cells, and all of one cell are the same.
+        if let Some(&same) = out.iter().rev().find(|g| g.cell == cell) {
+            out.push(same);
+            continue;
+        }
+        let bank = h.value() - l.value();
+        let spot = walk.spot(cell);
+        let datum = bank + pressed_at(&spot, width).value();
+        let lay = Meters::new(datum.min(first(&spot).max(bank)));
+        out.push(GroundPoint { at: cell_middle(cell) - centre, surface: *h, datum: Meters::new(datum), lay, cell });
+    }
+    out
 }
 
 /// The virgin ground under the patch `q` that `found` answered: the plane at its points' mean virgin datum that slopes as

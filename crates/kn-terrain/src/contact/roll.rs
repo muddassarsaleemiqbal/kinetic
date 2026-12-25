@@ -38,12 +38,14 @@ pub fn rolled_edits(
     let reach = Meters::new(length.value() + 2.0 * AHEAD * CELL.value());
     let half = 0.5 * length.value();
     let mut out = Vec::new();
-    for under in cells_under(axes, (reach, width)) {
+    let near = cells_under(axes, (reach, width));
+    for under in &near {
         let cell = under.cell;
-        if ground.loose_ticks(cell).iter().all(|&n| n == 0) {
+        let ticks = ground.loose_ticks(cell);
+        if ticks == [0; 8] {
             continue;
         }
-        let snow = ground.loose_ticks(cell).get(SoilKind::Snow.index()).copied().unwrap_or(0) > 0;
+        let snow = ticks.get(SoilKind::Snow.index()).copied().unwrap_or(0) > 0;
         if !snow && soil_left(ground, cell).value() <= 0.0 && ground.loose_deep(cell).value() < FILM {
             continue;
         }
@@ -55,7 +57,8 @@ pub fn rolled_edits(
     let area = length.value() * width.value();
     if load.value() > 0.0 && area > 0.0 {
         let pressure = Pascals::new(load.value() / area);
-        let laid = cells_under(axes, (length, width)).into_iter().filter(|u| !ground.fill(u.cell).is_empty());
+        // Those of them under the patch itself.
+        let laid = near.iter().filter(|u| u.along.abs() <= half && !ground.fill(u.cell).is_empty());
         out.extend(laid.map(|u| Edit::Knead { cell: u.cell, pressure, sides: [length, width] }));
     }
     out

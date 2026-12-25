@@ -36,7 +36,7 @@ use kn_units::{Meters, Pascals};
 
 /// The drop between two cells that may be a face, m, and how many times the drops beside it it must be: a kerb's upstand
 /// is one, a rough rock's grain isn't.
-const FACE: f64 = 0.015;
+pub(super) const FACE: f64 = 0.015;
 const STEEPER: f64 = 2.0;
 /// How uneven hard ground must lie to be felt, m: the field's slope is read in whole 40 µm units.
 const EVEN: f64 = 2.0 * UNIT.value();
@@ -160,17 +160,33 @@ pub(super) fn felt(
     let (mut rock, mut lip, mut wall) = (false, false, 0.0_f64);
     let side = beside(ground, wheel, slopes);
     let split = side.0 != 0.0 && broken(ground, wheel);
+    let lines = lanes.map(|lane| (lane, crossed_cells(wheel, lane, cams.reach())));
+    // On soil that stands nowhere over its floor by a face, as nearly every field is, there is nothing to feel.
+    let over = |lane: f64, along: f64| slopes[0] * along + slopes[1] * lane;
+    let mut walk = ground.walk();
+    let mut known: Vec<(CellPos, f64, bool)> = Vec::with_capacity(4 * LINE);
+    let mut smooth = |lane: f64, &(cell, from, to): &(CellPos, f64, f64)| {
+        let known = known.iter().rev().find(|k| k.0 == cell).copied().unwrap_or_else(|| {
+            let spot = walk.spot(cell);
+            let new = (cell, bank(&spot), is_rock(&spot));
+            known.push(new);
+            new
+        });
+        !known.2 && known.1 <= floor + over(lane, 0.5 * (from + to)) + FACE
+    };
+    if side.0 == 0.0 && lines.iter().all(|(lane, line)| line.iter().all(|at| smooth(*lane, at))) {
+        return Felt { road: None, wall, rock, side, split };
+    }
     let mut rows = Vec::with_capacity(lanes.len());
-    for lane in lanes {
+    for (lane, cells) in lines {
         // What it has slid against carries none of it.
         if side.0 != 0.0 && steep(ground, wheel, lane, slopes) {
             continue;
         }
-        let cells = crossed_cells(wheel, lane, cams.reach());
         let mut row = Vec::with_capacity(cells.len());
         for (cell, from, to) in cells {
             let mid = 0.5 * (from + to);
-            let rise = slopes[0] * mid + slopes[1] * lane;
+            let rise = over(lane, mid);
             let spot = ground.spot(cell);
             let solid = bank(&spot) - rise;
             let rigid = is_rock(&spot);

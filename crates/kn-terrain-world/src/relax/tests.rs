@@ -1,15 +1,17 @@
 use kn_terrain_soil::SoilKind;
 
-use crate::coord::{CellPos, DIRS, UNITS_PER_CELL};
+use crate::coord::{BlockKey, CellPos, DIRS, UNITS_PER_CELL};
 use crate::macro_tile::MacroMap;
+use crate::relax::gather::{part, within};
 use crate::relax::plan::plan_block;
-use crate::relax::window::loose_units;
+use crate::relax::window::{Window, loose_units};
 use crate::relax::{SETTLE, START_MARGIN, relax_pass};
+use crate::strata::Strata;
 use crate::world::World;
 
 /// A loose-sand dump of `cubic_meters` spread on the 4 × 4 cells at the origin (a bucket's mouth).
 fn dump(kind: SoilKind, cubic_meters: f64) -> World {
-    dump_on(MacroMap::flat(100_000, crate::strata::Strata::new(&[])), kind, cubic_meters)
+    dump_on(MacroMap::flat(100_000, Strata::new(&[])), kind, cubic_meters)
 }
 
 /// [`dump`] on `map`.
@@ -91,7 +93,7 @@ fn the_same_result_on_one_thread_and_on_ten() {
 
 #[test]
 fn five_kinds_in_one_block_widen_it_and_keep_every_tick() {
-    let mut w = World::new(MacroMap::flat(0, crate::strata::Strata::new(&[])));
+    let mut w = World::new(MacroMap::flat(0, Strata::new(&[])));
     let kinds = [SoilKind::Sand, SoilKind::Loam, SoilKind::Clay, SoilKind::Gravel, SoilKind::Snow];
     for (i, k) in (0i64..).zip(kinds.iter()) {
         assert!(w.deposit(CellPos::new(i, 0), *k, 400_000_000));
@@ -133,8 +135,7 @@ fn a_dry_heap_slumps_to_a_slurrys_angle_once_it_is_soaked() {
 /// 28° at the middle, where the topsoil's 0.3 m of water lies over 0.08 m of damp core.
 #[test]
 fn damp_and_frost_hold_a_heap_up() {
-    let mut w =
-        dump_on(MacroMap::flat(100_000, crate::strata::Strata::new(&[])).with_moisture(26), SoilKind::Sand, 0.3);
+    let mut w = dump_on(MacroMap::flat(100_000, Strata::new(&[])).with_moisture(26), SoilKind::Sand, 0.3);
     let lay = |w: &mut World, byte: u8, frozen: u32| {
         let depths = crate::patch::Depths { frozen, ..crate::patch::Depths::default() };
         for c in (-40..44).flat_map(|z| (-40..44).map(move |x| CellPos::new(x, z))) {
@@ -264,4 +265,43 @@ fn soil_that_sleeps_has_nowhere_to_go() {
         }
     }
     assert!(slept > 400, "{slept}");
+}
+
+/// On rough ground whose steps sit about the slopes asked for, the cells told as steep a row at a time are those that asking each cell for its eight
+/// neighbours finds.
+#[test]
+fn a_blocks_steep_cells_are_those_found_one_by_one() {
+    let mut w = World::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Sand, 125_000)])));
+    let mut seed = 5u32;
+    for (x, z) in (-1..17).flat_map(|z| (-1..17).map(move |x| (x, z))) {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        w.set_bank(CellPos::new(x, z), i32::try_from(seed >> 20).unwrap());
+    }
+    let window = Window::around(&w, BlockKey::of(CellPos::new(0, 0)));
+    for scale in [300.0, 1_000.0, 2_500.0] {
+        let least = [1.4, 1.0, 1.5, 0.9, 1.1, 1.3, 1.2, 1.6].map(|n| n * scale);
+        let steep = window.steep(&least);
+        let mut told = 0;
+        for (z, row) in steep.iter().enumerate() {
+            for x in 0..16 {
+                let (h, round) = window.round(x, z).unwrap();
+                let is = round.iter().zip(&least).any(|(toe, least)| h - toe > *least);
+                assert_eq!(row >> x & 1 == 1, is, "{x} {z}");
+                told += u32::from(is);
+            }
+        }
+        assert!(told > 0 && (told < 256 || scale < 1_000.0), "{told}");
+    }
+}
+
+/// The one cell that is looked up for all the flows that land in a part of a block lies in that part, of that block.
+#[test]
+fn a_parts_one_cell_lies_in_it() {
+    let key = BlockKey::of(CellPos::new(-20, 40));
+    for (place, cell) in (0..9u8).flat_map(|place| (0..=u8::MAX).map(move |cell| (place, cell))) {
+        let part_of = part(place, cell);
+        let to = within(key, u32::from(part_of));
+        assert_eq!(BlockKey::of(to), key.offset(i64::from(place % 3) - 1, i64::from(place / 3) - 1), "{place} {cell}");
+        assert_eq!(part(place, u8::try_from(to.in_block()).unwrap()), part_of, "{place} {cell}");
+    }
 }

@@ -82,6 +82,21 @@ impl LooseBlock {
         loose_units(self.cell(i))
     }
 
+    /// Adds to each of `out` how high the soil lies ([`Self::units`]), cell by cell from `from` on.
+    pub(crate) fn add_units(&self, from: usize, out: &mut [f64]) {
+        let Store::Palette { ticks, .. } = &self.store else {
+            out.iter_mut().zip(from..).for_each(|(high, i)| *high += self.units(i));
+            return;
+        };
+        let cells = ticks.get(from..).unwrap_or(&[]).iter();
+        for ((high, held), i) in out.iter_mut().zip(cells).zip(from..) {
+            // Most ground is bare.
+            if *held != [0; 4] {
+                *high += self.units(i);
+            }
+        }
+    }
+
     /// Sets the ticks of every kind at cell `i`, moving to the eight-kind form where a fifth kind arrives.
     pub fn set_cell(&mut self, i: usize, value: [u32; 8]) {
         if let Store::Palette { kinds, .. } = &self.store {

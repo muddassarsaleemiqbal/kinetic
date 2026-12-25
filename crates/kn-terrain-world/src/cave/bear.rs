@@ -21,7 +21,7 @@ use rayon::prelude::*;
 
 use super::face::GRAVITY;
 use super::shore::{Shore, toe_height};
-use crate::coord::{CELL, CellPos, DIRS, Dir, PatchKey, UNIT};
+use crate::coord::{CELL, CellPos, DIRS, Dir, PATCH_CELLS, PatchKey, UNIT};
 use crate::relax::floor_u64;
 use crate::spread::least;
 use crate::world::{Held, World};
@@ -81,13 +81,37 @@ pub fn bear_pass(world: &mut World, loads: &[Bearing]) -> u64 {
     }
     let blocks: Vec<Option<Block>> = {
         let w: &World = world;
-        loads.par_iter().with_min_len(least(loads.len(), 10)).map(|b| worst(w, b, loads)).collect()
+        let falls = near_falls(w, loads);
+        let each = |(b, falls): (&Bearing, &bool)| if *falls { worst(w, b, loads) } else { None };
+        loads.par_iter().zip(&falls).with_min_len(least(loads.len(), 10)).map(each).collect()
     };
     let mut fallen = 0u64;
     for block in blocks.into_iter().flatten() {
         fallen = fallen.saturating_add(fall(world, &block));
     }
     fallen
+}
+
+/// Whether the ground anywhere near each of `loads` lies low enough under it for a face it can break: no wheel's on a field, where a rut is all that lies
+/// lower.
+pub(super) fn near_falls(world: &World, loads: &[Bearing]) -> Vec<bool> {
+    // The reach is a patch's own side, so every line ends in one of the nine patches round the load's.
+    const { assert!(REACH <= PATCH_CELLS) };
+    let near = |b: &Bearing| {
+        let (x, z) = PatchKey::of(b.cell).coords();
+        (-1..=1).flat_map(move |dz| (-1..=1).map(move |dx| PatchKey::at(x + dx, z + dz)))
+    };
+    let mut keys: Vec<PatchKey> = loads.iter().flat_map(near).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    let lows: Vec<i64> = keys.par_iter().with_min_len(least(keys.len(), 1)).map(|&key| world.lowest_in(key)).collect();
+    let low = |key: PatchKey| keys.binary_search(&key).ok().and_then(|at| lows.get(at)).copied().unwrap_or(i64::MIN);
+    let falls = |b: &Bearing| {
+        let low = near(b).map(low).min().unwrap_or(i64::MIN);
+        // A unit to spare for the roundings.
+        float(world.solid_units(b.cell).saturating_sub(low).saturating_add(1)) * UNIT.value() >= LEAST
+    };
+    loads.iter().map(falls).collect()
 }
 
 /// The worst slip under `b`, if any fails.

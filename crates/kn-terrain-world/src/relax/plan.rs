@@ -6,8 +6,8 @@ use kn_terrain_soil::{Ledger, SoilKind};
 use kn_units::Meters;
 
 use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, DIRS, UNIT, UNITS_PER_CELL};
-use crate::loose::BLOCK_AREA;
 use crate::relax::floor_u64;
+use crate::relax::gather::{LANDS, part};
 use crate::relax::share::{apportion, real};
 use crate::relax::window::{Window, loose_units};
 use crate::world::{Slope, World, lies_table};
@@ -44,11 +44,13 @@ pub(crate) struct Plan {
     pub(crate) flows: Vec<Flow>,
     /// The cells that flow this pass, a bit each ([`crate::loose::LooseBlock::flowing`]).
     pub(crate) moving: [u64; 4],
+    /// The parts of the nine blocks round it that its flows land in ([`part`]), a bit each.
+    pub(crate) lands: u128,
 }
 
 /// Plans block `key` from the world as it stands.
 pub(crate) fn plan_block(world: &World, key: BlockKey) -> Plan {
-    let mut plan = Plan { key, flows: Vec::new(), moving: [0; 4] };
+    let mut plan = Plan { key, flows: Vec::new(), moving: [0; 4], lands: 0 };
     let Some(block) = world.loose.get(key) else {
         return plan;
     };
@@ -61,12 +63,14 @@ pub(crate) fn plan_block(world: &World, key: BlockKey) -> Plan {
     let least = runs.map(|run| gentlest * run + SETTLE);
     let wetness = world.wetness(corner);
     let mut last: Option<(Slope, f64, f64)> = None;
-    for i in 0..BLOCK_AREA {
+    // Where no link is steeper than the flattest any soil lies at by more than it settles to, none is than its own: most of a heap at rest is not worth the look at its soil.
+    let steep = window.steep(&least);
+    let cells = (0..)
+        .step_by(16)
+        .zip(steep)
+        .flat_map(|(row, bits)| (0..16).filter(move |x| bits >> x & 1 == 1).map(move |x| row + x));
+    for i in cells {
         let Some((h, round)) = window.round(i % 16, i / 16) else { continue };
-        // Where no link is steeper than the flattest any soil lies at by more than it settles to, none is than its own: most of a heap at rest is not worth the look at its soil.
-        if round.iter().zip(&least).all(|(toe, least)| h - toe <= *least) {
-            continue;
-        }
         let ticks = block.cell(i);
         let Some(kind) = dominant(ticks) else {
             continue;
@@ -107,8 +111,10 @@ pub(crate) fn plan_block(world: &World, key: BlockKey) -> Plan {
         }
         for (dir, share) in apportion(leave, weights).into_iter().enumerate() {
             if share > 0 {
-                let part = ledger.take(share).all().map(|n| u32::try_from(n).unwrap_or(0));
-                plan.flows.push(Flow { from: i, dir, ticks: part });
+                let taken = ledger.take(share).all().map(|n| u32::try_from(n).unwrap_or(0));
+                plan.flows.push(Flow { from: i, dir, ticks: taken });
+                plan.lands |=
+                    LANDS.get(i).and_then(|from| from.get(dir)).map_or(0, |&(place, cell)| 1 << part(place, cell));
             }
         }
         if let Some(word) = plan.moving.get_mut(i / 64) {

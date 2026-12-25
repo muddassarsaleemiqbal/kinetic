@@ -132,11 +132,12 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
 /// remembers, Pa. Several of a small patch's points lie in one cell, which is looked up once.
 fn reader(world: &World) -> impl FnMut(CellPos) -> [f64; 3] + '_ {
     let mut read: Vec<(CellPos, [f64; 3])> = Vec::with_capacity(MAX_SAMPLES);
+    let mut walk = world.walk();
     move |cell| {
         if let Some(&(_, known)) = read.iter().rev().find(|(c, _)| *c == cell) {
             return known;
         }
-        let spot = world.spot(cell);
+        let spot = walk.spot(cell);
         let surface = spot.surface();
         let all = [surface, surface - units_m(spot.solid_units()), spot.preconsolidation().value()];
         read.push((cell, all));

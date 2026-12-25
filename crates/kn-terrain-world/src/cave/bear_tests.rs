@@ -3,11 +3,15 @@
 use kn_terrain_soil::SoilKind;
 use kn_units::{Meters, Newtons};
 
+use super::bear::{REACH, near_falls};
 use super::shore::Shore;
 use super::tests::{PER_METER, settle, trench};
 use super::{Bearing, bear_pass, cave_pass};
-use crate::coord::CellPos;
+use crate::coord::{CellPos, DIRS};
+use crate::macro_tile::MacroMap;
 use crate::relax::relax_pass;
+use crate::strata::Strata;
+use crate::world::World;
 
 /// `load` newtons on 0.3 m square, `back` cells behind the edge of the trench whose face is the line x = 0.
 fn beside(load: f64, back: i64) -> Bearing {
@@ -129,4 +133,28 @@ fn shoring_holds_a_face_until_it_is_pulled() {
     world.set_shores(Vec::new());
     assert!(cave_pass(&mut world) > 0);
     assert!(world.solid_units(CellPos::new(-1, 0)) < 0);
+}
+
+/// Among pits 10 to 40 cm deep, dug where some of the ground is made and some not, no load that has ground 25 cm under it on one of its eight lines is told
+/// that it has none, and some of the others are.
+#[test]
+fn no_load_near_a_face_is_told_it_has_none() {
+    let mut w = World::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
+    for n in 0..9 {
+        w.set_bank(CellPos::new(n * 61 % 200, n * 83 % 200), i32::try_from(-PER_METER * (1 + n % 4) / 10).unwrap());
+    }
+    let loads: Vec<Bearing> = (0..400)
+        .map(|n| Bearing { cell: CellPos::new(n * 37 % 260 - 30, n * 53 % 260 - 30), ..beside(1e4, 0) })
+        .collect();
+    let falls = near_falls(&w, &loads);
+    let low = |b: &Bearing| {
+        let under = |c: CellPos| w.solid_units(b.cell) - w.solid_units(c) >= PER_METER / 4;
+        DIRS.iter().any(|d| (1..=REACH).any(|n| under(CellPos::new(b.cell.x + d.dx * n, b.cell.z + d.dz * n))))
+    };
+    for (b, &falls) in loads.iter().zip(&falls) {
+        assert!(falls || !low(b), "{b:?}");
+    }
+    let near = loads.iter().filter(|b| low(b)).count();
+    let told = falls.iter().filter(|&&falls| !falls).count();
+    assert!(near > 0 && told > 100, "{near} {told}");
 }

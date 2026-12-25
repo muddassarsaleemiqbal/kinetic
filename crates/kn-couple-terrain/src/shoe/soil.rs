@@ -122,11 +122,12 @@ pub(super) fn settled(carries: impl Fn(f64) -> f64, load: f64, deepest: f64) -> 
 /// The height of the highest bedrock under `cells`, each brought to `at` along the hill `lie`: each cell's first surface less its soil's depth (the strata's
 /// soil over bedrock); minus infinity under ground with no strata.
 pub(super) fn bedrock(ground: &Ground, cells: &[CellPos; MAX_SAMPLES], (at, lie): (DVec3, &Lie)) -> f64 {
-    let new = |i: usize, cell: &CellPos| !cells.iter().take(i).any(|c| c == cell);
+    let new = |i: usize, cell: &CellPos| !cells.iter().take(i).rev().any(|c| c == cell);
     let each = cells.iter().enumerate().filter(|&(i, cell)| new(i, cell));
+    let mut walk = ground.walk();
     each.map(|(_, &cell)| cell)
         .filter_map(|cell| {
-            let spot = ground.spot(cell);
+            let spot = walk.spot(cell);
             let rock = spot.strata().map(|s| units_m(spot.original_units() - s.soil_depth()))?;
             Some(rock - lie.rise(middle(cell) - at))
         })

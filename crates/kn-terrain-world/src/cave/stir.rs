@@ -26,6 +26,16 @@ impl Stir {
         set(&mut self.moved, cell);
     }
 
+    /// The ground of each of the `cells` of the block whose first cell is `corner` has moved: a bit each, row by row.
+    pub(crate) fn move_block(&mut self, corner: CellPos, cells: &[u64; 4]) {
+        let [x, z] = [corner.x, corner.z].map(|n| n.rem_euclid(PATCH_CELLS));
+        let rows =
+            cells.iter().flat_map(|word| (0..4).map(move |n| u32::try_from(word >> (16 * n) & 0xffff).unwrap_or(0)));
+        for (row, bits) in self.moved.iter_mut().skip(usize::try_from(z).unwrap_or(0)).zip(rows) {
+            *row |= bits << x;
+        }
+    }
+
     /// `cell`'s soil holds by other strength than it did.
     pub(crate) fn weaken_at(&mut self, cell: CellPos) {
         set(&mut self.weaker, cell);

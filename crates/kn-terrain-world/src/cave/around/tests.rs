@@ -12,7 +12,7 @@ fn every_crest_over_a_steep_toe_is_told() {
         };
         let surfaces: Vec<f64> = (0..ACROSS * ACROSS).map(|_| next()).collect();
         let lowest = surfaces.iter().copied().fold(f64::INFINITY, f64::min);
-        let around = Around { from, surfaces, lowest };
+        let around = Around { from, surfaces, lowest, rows: (0, WIDE) };
         let steep = around.steep(0.25);
         for (z, row) in (MARCH..).zip(steep) {
             for x in 0..PATCH_CELLS {

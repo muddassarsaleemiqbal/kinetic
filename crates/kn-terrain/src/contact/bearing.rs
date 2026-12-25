@@ -23,10 +23,11 @@ pub fn firm_beside(world: &World, q: &PatchQuery) -> Meters {
     let centre = DVec3::from_array(q.centre.map(Meters::value));
     let (forward, right) = (level(q.forward), level(q.right));
     let out = 0.5 * (q.width.value() + CELL.value());
-    let side = |out: f64| {
+    let mut walk = world.walk();
+    let mut side = |out: f64| {
         let along = [-0.375, -0.125, 0.125, 0.375].map(|f| {
             let p = centre + forward * (f * q.length.value()) + right * out;
-            units_m(world.solid_units(CellPos::under(Meters::new(p.x), Meters::new(p.z))))
+            units_m(walk.solid_units(CellPos::under(Meters::new(p.x), Meters::new(p.z))))
         });
         along.iter().sum::<f64>() / 4.0
     };

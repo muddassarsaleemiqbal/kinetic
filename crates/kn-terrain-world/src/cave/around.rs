@@ -1,6 +1,7 @@
 //! The ground a patch's crests look at when it is checked for faces that cave, and which of them have a face before them at all.
 
 use crate::cave::pass::MARCH;
+use crate::cave::stir::Cells;
 use crate::coord::{CELL, CellPos, DIRS, PATCH_CELLS, PatchKey, UNIT};
 use crate::world::World;
 
@@ -59,15 +60,34 @@ pub(super) struct Around {
     /// No number where the solid is past any height.
     surfaces: Vec<f64>,
     lowest: f64,
+    /// The first of the rows that are read, and how many: the others have no number.
+    rows: (usize, usize),
 }
 
 impl Around {
-    pub(super) fn new(world: &World, key: PatchKey) -> Self {
+    /// The ground the crests `looks` of patch `key` can see: what lies further than the march from all of them is not read.
+    pub(super) fn new(world: &World, key: PatchKey, looks: &Cells) -> Self {
         let o = key.origin();
         let from = CellPos::new(o.x - MARCH, o.z - MARCH);
-        let surfaces = world.tops(from, [ACROSS, ACROSS]);
-        let lowest = surfaces.iter().copied().fold(f64::INFINITY, f64::min);
-        Self { from, surfaces, lowest }
+        let mut surfaces = vec![f64::NAN; WIDE * WIDE];
+        let any = looks.iter().fold(0, |any, row| any | row);
+        let (Some(north), Some(south)) = (looks.iter().position(|&r| r != 0), looks.iter().rposition(|&r| r != 0))
+        else {
+            return Self { from, surfaces, lowest: f64::INFINITY, rows: (0, 0) };
+        };
+        let (west, east) = (any.trailing_zeros(), 31 - any.leading_zeros());
+        let (down, across) = (south - north + 1 + 2 * REACH, i64::from(east - west) + 1 + 2 * MARCH);
+        let corner = CellPos::new(from.x + i64::from(west), from.z + i64::try_from(north).unwrap_or(0));
+        let read = world.tops(corner, [across, i64::try_from(down).unwrap_or(0)]);
+        let wide = usize::try_from(across).unwrap_or(0).max(1);
+        let rows = surfaces.as_chunks_mut::<WIDE>().0.iter_mut().skip(north);
+        for (row, tops) in rows.zip(read.chunks(wide)) {
+            if let Some(row) = usize::try_from(west).ok().and_then(|west| row.get_mut(west..west + tops.len())) {
+                row.copy_from_slice(tops);
+            }
+        }
+        let lowest = read.iter().copied().fold(f64::INFINITY, f64::min);
+        Self { from, surfaces, lowest, rows: (north, down) }
     }
 
     /// `cell`'s place in the lists.
@@ -107,8 +127,9 @@ impl Around {
         let bits = core::array::from_fn(|n| 1 << n);
         // The cell each bit stands for, in its own row and in the other's.
         let (skip, on) = (usize::from(dx < 0), usize::from(dx > 0));
+        let bits_of = down.iter_mut().zip(up.iter_mut().skip(below));
         for ((here, there), (down, up)) in
-            rows().zip(rows().skip(below)).zip(down.iter_mut().zip(up.iter_mut().skip(below)))
+            rows().zip(rows().skip(below)).zip(bits_of).skip(self.rows.0).take(self.rows.1)
         {
             let (from, to) = steeper(&bits, here.get(skip..).unwrap_or(&[]), there.get(on..).unwrap_or(&[]), least);
             *down = from << skip;
