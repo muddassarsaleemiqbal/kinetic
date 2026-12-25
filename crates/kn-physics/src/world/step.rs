@@ -4,6 +4,7 @@
 use rayon::prelude::*;
 
 use super::World;
+use super::machine::Taken;
 use kn_body::Place;
 use kn_body::profile::phase;
 use kn_math::DVec3;
@@ -168,7 +169,7 @@ impl World {
     pub(super) fn solve_step(&mut self, detect: bool) {
         // The ropes' own weight on the bodies awake now, read before the lone bodies are gathered.
         phase("ropes.weight", || self.hang_rope_weights());
-        if phase("machine", || self.machine_step()) {
+        if phase("machine", || self.machine_step()) == Taken::Whole {
             return;
         }
         // Who slept as the last step was solved, against who is awake now: woken by the wake above or from outside
@@ -252,6 +253,12 @@ impl World {
             phase("finish", || self.machine_finish());
         } else {
             phase("finish", || self.finish_step(h, sleeps));
+            if self.sitting.is_some() {
+                phase("finish.machines", || {
+                    self.take_in();
+                    self.machine_finish();
+                });
+            }
         }
         // The ropes' mass nodes split in and merged out for the next step, before the sleep update reads the trees.
         phase("ropes.nodes", || self.update_rope_nodes());
@@ -351,18 +358,31 @@ impl World {
         let ratio = h / old;
         // An impulse's scale by the share of it that persisted.
         let scale = |steady: f64| if ratio > 1.0 { 1.0 + (ratio - 1.0) * steady } else { ratio };
-        for p in self.contacts.points_mut() {
+        let turn = |p: &mut kn_contact::ContactPoint| {
             let by = scale(1.0 - p.blow);
             p.lambda_n *= by;
             p.lambda_t = p.lambda_t.map(|t| t * by);
+        };
+        // In a part of a step, that part's alone (`machine/parted.rs`).
+        if self.sitting.is_some() {
+            let out: Vec<bool> = self.contacts.pairs().iter().map(|p| self.sits(p.a) || self.sits(p.b)).collect();
+            let runs = self.contacts.runs_mut().into_iter().zip(out).filter(|(_, out)| !out);
+            runs.for_each(|((_, run), _)| run.iter_mut().for_each(turn));
+        } else {
+            self.contacts.points_mut().iter_mut().for_each(turn);
         }
-        for j in &mut self.joints {
+        let out: Vec<bool> = match self.sitting {
+            Some(_) => self.joints.iter().map(|j| self.sits(j.parent) || self.sits(j.child)).collect(),
+            None => Vec::new(),
+        };
+        let sits = |j: usize| out.get(j).copied().unwrap_or(false);
+        for (_, j) in self.joints.iter_mut().enumerate().filter(|(i, _)| !sits(*i)) {
             // Each with the force before it (`kn-constraint`, `store_impulse`).
             for (l, &before) in j.lambda.iter_mut().zip(&j.before).skip(3) {
                 *l *= scale(kn_constraint::persisted(*l * before * old, *l * *l));
             }
         }
-        for c in &mut self.couplings {
+        for c in self.couplings.iter_mut().filter(|c| !c.terms.iter().any(|t| sits(t.0))) {
             c.lambda *= ratio;
             if let Some(compliant) = c.compliant.as_deref_mut() {
                 compliant.lambda.iter_mut().for_each(|l| *l *= ratio);

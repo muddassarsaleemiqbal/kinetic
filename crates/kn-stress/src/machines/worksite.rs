@@ -87,6 +87,8 @@ impl Scene {
     pub fn new(k: u32) -> Option<Self> {
         let sites = k.max(1);
         let mut world = World::new(Settings::default());
+        // Each machine on the solver that fits it (decision §1467).
+        world.set_machine_solver(true);
         let map = ground(sites);
         let (mut machines, mut gauges) = (Vec::new(), Gauges::default());
         for site in 0..sites {

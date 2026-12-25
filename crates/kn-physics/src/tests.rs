@@ -56,6 +56,7 @@ mod machine;
 mod momentum;
 mod mounting;
 mod parked;
+mod parted;
 mod parting;
 mod payload;
 mod pour;

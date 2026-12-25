@@ -161,6 +161,7 @@ impl World {
             cargo: Some(super::cargo::CargoState::new(super::Cargo::default())),
             machine: None,
             before: None,
+            sitting: None,
             asked: super::asked::Asked::default(),
         }
     }

@@ -548,6 +548,8 @@ pub fn scene(k: u32) -> Site {
     let m = |x: i64| x * PER_METER;
     let map = MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, m(3) / 10), (SoilKind::Clay, m(3))]));
     let mut world = World::new(Settings::default());
+    // Each machine on the solver that fits it (decision §1467).
+    world.set_machine_solver(true);
     let mut machines: Vec<Box<dyn Machine>> = Vec::new();
     let strip = FIELD / f64::from(STRIPS);
     let mut id = 1u32;

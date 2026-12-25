@@ -22,7 +22,9 @@ use kn_rail::creep::{Adhesion, Railhead};
 use kn_rail::table::ContactTable;
 use kn_rail_network::{Edge, EdgeId, Network};
 use kn_storage::tank::{Shape, Tank, TankSpec};
+use kn_terrain_world::least;
 use kn_units::{CubicMeters, Meters, Radians};
+use rayon::prelude::*;
 
 use crate::save::part;
 use crate::traction::train::brake::{self, Air};
@@ -38,6 +40,8 @@ const START: f64 = 20.0;
 const SPACING: f64 = 5.0;
 /// Standard gauge, m.
 const GAUGE: f64 = 1.435;
+/// About how long one wagon takes after the world's step, µs: four wheelsets read, its brake and its barrel.
+const WAGON_AFTER: usize = 15;
 /// Gravity, m/s².
 const G: f64 = 9.81;
 
@@ -106,6 +110,36 @@ pub struct TankerReading {
 type Kept = (Vec<Wheelset>, Tank, brake::Kept, (DVec3, (DVec3, DVec3)), [Option<f64>; 2], [f64; 4]);
 
 impl Tanker {
+    /// What follows the world's step to `time`, `dt` long: its wheelsets read, its brake and its barrel stepped. False where it is lost, and how
+    /// long its brake and all of it took, s.
+    fn after(&mut self, world: &World, (time, dt): (f64, f64)) -> (bool, [f64; 2]) {
+        let start = Instant::now();
+        for s in &mut self.sets {
+            s.finish(world);
+        }
+        let mark = Instant::now();
+        let fine = self.air.step(&[]);
+        let took = mark.elapsed().as_secs_f64();
+        let (Some(pose), Some((velocity, _))) = (world.pose(self.body), world.velocity(self.body)) else {
+            return (false, [took, start.elapsed().as_secs_f64()]);
+        };
+        let acceleration = (velocity - self.velocity) / dt;
+        self.velocity = velocity;
+        self.acceleration = acceleration.x;
+        let felt = pose.rotation.inverse() * (acceleration + DVec3::new(0.0, G, 0.0));
+        let [along, _] = self.tank.advance(felt, dt).push;
+        self.push = along;
+        if self.stopped.is_none() && self.braked.is_some() && velocity.x <= 0.0 {
+            self.stopped = Some(time);
+        }
+        match (self.braked, self.stopped) {
+            (Some(_), None) => self.surge = self.surge.max(along.0.x),
+            (_, Some(t)) if time >= t + 2.0 => self.held = self.held.max(along.0.x.abs()),
+            _ => {}
+        }
+        (fine, [took, start.elapsed().as_secs_f64()])
+    }
+
     fn save(&self) -> Result<Vec<u8>, String> {
         // Every field, so one added later cannot be left out of the save unseen; the body is the world's to keep.
         let Self { body: _, sets, tank, air, velocity, push, braked, acceleration, surge, held, stopped, from } = self;
@@ -150,6 +184,8 @@ impl Siding {
     #[must_use]
     pub fn new(baffles: &[u16], speed: f64) -> Option<Self> {
         let mut world = World::new(Settings::default());
+        // Each machine on the solver that fits it (decision §1467).
+        world.set_machine_solver(true);
         let dt = world.settings().step.value();
         let table = table()?;
         let lift = table.at(Meters::new(0.0)).lift.value();
@@ -218,12 +254,12 @@ impl Siding {
     pub fn step_timed(&mut self) -> (f64, f64) {
         let start = Instant::now();
         let rails = Rails { network: &self.network, table: &self.table, head: self.head, flange: self.flange };
-        let mut fine = true;
         for w in &mut self.wagons {
             w.air.apply(0, &mut w.sets);
-            for s in &mut w.sets {
-                fine &= s.prepare(&mut self.world, &rails);
-            }
+        }
+        let mut sets: Vec<&mut Wheelset> = self.wagons.iter_mut().flat_map(|w| &mut w.sets).collect();
+        let mut fine = Wheelset::prepare_all(&mut self.world, &mut sets, &rails);
+        for w in &self.wagons {
             if let Some(pose) = self.world.pose(w.body) {
                 let (force, point) = w.push;
                 self.world.apply_force(w.body, pose.rotation * force, pose.position + pose.rotation * point);
@@ -233,36 +269,18 @@ impl Siding {
         self.world.step();
         let stepped = start.elapsed().as_secs_f64();
         self.time += self.dt;
-        let mut networks = 0.0;
-        for w in &mut self.wagons {
-            for s in &mut w.sets {
-                s.finish(&self.world);
-            }
-            let mark = Instant::now();
-            fine &= w.air.step(&[]);
-            networks += mark.elapsed().as_secs_f64();
-            let (Some(pose), Some((velocity, _))) = (self.world.pose(w.body), self.world.velocity(w.body)) else {
-                fine = false;
-                continue;
-            };
-            let acceleration = (velocity - w.velocity) / self.dt;
-            w.velocity = velocity;
-            w.acceleration = acceleration.x;
-            let felt = pose.rotation.inverse() * (acceleration + DVec3::new(0.0, G, 0.0));
-            let [along, _] = w.tank.advance(felt, self.dt).push;
-            w.push = along;
-            if w.stopped.is_none() && w.braked.is_some() && velocity.x <= 0.0 {
-                w.stopped = Some(self.time);
-            }
-            match (w.braked, w.stopped) {
-                (Some(_), None) => w.surge = w.surge.max(along.0.x),
-                (_, Some(t)) if self.time >= t + 2.0 => w.held = w.held.max(along.0.x.abs()),
-                _ => {}
-            }
-        }
+        let (world, time, dt) = (&self.world, self.time, self.dt);
+        // Each wagon reads the world and steps its own brake and barrel.
+        let few = least(self.wagons.len(), WAGON_AFTER);
+        let after = |w: &mut Tanker| w.after(world, (time, dt));
+        let ends: Vec<(bool, [f64; 2])> = self.wagons.par_iter_mut().with_min_len(few).map(after).collect();
+        fine &= ends.iter().all(|e| e.0);
+        // The brakes' networks are no part of the machines' time: their share of what the wagons took, side by side.
+        let [networks, all] = ends.iter().fold([0.0, 0.0], |[n, a], (_, [its, whole])| [n + its, a + whole]);
+        let own = if all > 0.0 { 1.0 - networks / all } else { 1.0 };
         self.fault |= !fine;
         let total = start.elapsed().as_secs_f64();
-        (prepared + total - stepped - networks, total)
+        (prepared + (total - stepped) * own, total)
     }
 
     /// Wagon `k`'s state.

@@ -60,6 +60,8 @@ impl Shared {
     #[must_use]
     pub fn new() -> Option<Self> {
         let mut world = World::new(Settings { step: Seconds::new(DT_COUPLED), ..Settings::default() });
+        // Each machine on the solver that fits it (decision §1467).
+        world.set_machine_solver(true);
         let Fleet { terrain, machines, clocks, vehicles } = Fleet::new(&mut world)?;
         let party = party(&mut world)?;
         let count = u32::try_from(vehicles.len()).ok()?;

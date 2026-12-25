@@ -117,6 +117,7 @@ impl Solver {
             joints,
             couplings,
             ropes,
+            drags,
             units,
             contacts,
             pairs,
@@ -155,6 +156,10 @@ impl Solver {
             );
             stiffen(bodies, (joints, &scratch.frames), ropes, group_of, pattern, factor, &mut scratch.stiffen_k, h);
             carry_on(bodies, group_of, (scratch, pattern), x);
+            for (body, c) in drags.iter() {
+                let Some(g_idx) = group_of[*body] else { continue };
+                factor.a[pattern.diag[g_idx]].iter_mut().zip(c.as_flattened()).for_each(|(to, c)| *to += h * c);
+            }
             for g_idx in 0..n_body_groups {
                 scratch.base_diag[g_idx] = factor.a[pattern.diag[g_idx]];
             }

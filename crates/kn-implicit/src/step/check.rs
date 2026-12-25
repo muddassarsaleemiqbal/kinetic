@@ -94,6 +94,38 @@ fn update_contact(c: &mut crate::rows::Contact, mu: [f64; 3], pv: DVec3, off_her
     (changed, mat_changed)
 }
 
+/// How far to go from the rates the external rows' lines were laid at to those Newton's step on them found: where the
+/// convex function the step minimises is least on the way (Castro, Permenter and Han, "An unconstrained convex formulation of
+/// compliant contact", *IEEE Trans. Robotics* 39(2), 2023), so the passes come down to its least from anywhere, and never go round.
+///
+/// Along the way its slope is `s(a) = −Q + A + a Q − B(a)`: `Q` what the bodies' masses put in, `mass`, `A` what the rows' lines take
+/// out at the end and `B` what the rows themselves do at `a`, the two that `sum` gives. Joints hold at both ends, and add nothing.
+pub(crate) fn least(mass: f64, sum: impl Fn(f64) -> [f64; 2]) -> f64 {
+    /// The slope that is least enough, as a share of the one it starts with.
+    const FLAT: f64 = 0.05;
+    let [line, law] = sum(1.0);
+    let from = line - mass;
+    let enough = FLAT * from.abs();
+    if line - law <= enough {
+        return 1.0;
+    }
+    let (mut lo, mut hi) = ((0.0, from), (1.0, line - law));
+    // The Illinois rule: false position, the end that stays halved.
+    for _ in 0..24 {
+        let a = lo.0 - lo.1 * (hi.0 - lo.0) / (hi.1 - lo.1);
+        let s = from + a * mass - sum(a)[1];
+        if s.abs() <= enough {
+            return a;
+        }
+        if s < 0.0 {
+            (lo, hi.1) = ((a, s), 0.5 * hi.1);
+        } else {
+            (hi, lo.1) = ((a, s), 0.5 * lo.1);
+        }
+    }
+    lo.0
+}
+
 /// Marks row group `k` to be filled again.
 fn mark(dirty: &mut [bool], k: usize) {
     if let Some(d) = dirty.get_mut(k) {
@@ -126,15 +158,8 @@ impl Solver {
         c || r || s || e
     }
 
-    /// How far to go from the velocities the external rows' lines were laid at to `vel`, those Newton's step on them found: where the
-    /// convex function the step minimises is least on the way (Castro, Permenter and Han, "An unconstrained convex formulation of
-    /// compliant contact", *IEEE Trans. Robotics* 39(2), 2023), so the passes come down to its least from anywhere, and never go round.
-    ///
-    /// Along the way its slope is `s(a) = −Q + A + a Q − B(a)`: `Q` what the bodies' masses put in, `A` what the rows' lines take
-    /// out at the end and `B` what the rows themselves do at `a`. Joints hold at both ends, and add nothing.
+    /// [`least`] on the way from the velocities the external rows' lines were laid at to `vel`, those Newton's step on them found.
     fn search(&self, vel: &[(DVec3, DVec3)]) -> f64 {
-        /// The slope that is least enough, as a share of the one it starts with.
-        const FLAT: f64 = 0.05;
         let mut mass = 0.0;
         for (i, (b, (&(v, w), t))) in self.bodies.iter().zip(vel.iter().zip(&self.scratch.trial)).enumerate() {
             if self.group_of.get(i).copied().flatten().is_some() {
@@ -144,28 +169,7 @@ impl Solver {
                     + dw.dot(turning.map_or_else(|| b.world_inertia(), |t| t.inertia) * dw);
             }
         }
-        let sum = |a: f64| self.units.iter().map(|u| u.along(vel, a)).fold([0.0; 2], |s, [x, y]| [s[0] + x, s[1] + y]);
-        let [line, law] = sum(1.0);
-        let from = line - mass;
-        let enough = FLAT * from.abs();
-        if line - law <= enough {
-            return 1.0;
-        }
-        let (mut lo, mut hi) = ((0.0, from), (1.0, line - law));
-        // The Illinois rule: false position, the end that stays halved.
-        for _ in 0..24 {
-            let a = lo.0 - lo.1 * (hi.0 - lo.0) / (hi.1 - lo.1);
-            let s = from + a * mass - sum(a)[1];
-            if s.abs() <= enough {
-                return a;
-            }
-            if s < 0.0 {
-                (lo, hi.1) = ((a, s), 0.5 * hi.1);
-            } else {
-                (hi, lo.1) = ((a, s), 0.5 * lo.1);
-            }
-        }
-        lo.0
+        least(mass, |a| self.units.iter().map(|u| u.along(vel, a)).fold([0.0; 2], |s, [x, y]| [s[0] + x, s[1] + y]))
     }
 
     /// Every external row's impulse and rate `share` of the way to the velocities `vel`, and its line for the next pass; whether any

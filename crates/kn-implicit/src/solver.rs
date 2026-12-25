@@ -125,6 +125,9 @@ pub struct Solver {
     pub(crate) joint_of: Vec<Option<usize>>,
     pub(crate) couplings: Vec<Coupling>,
     pub(crate) ropes: Vec<Rope>,
+    /// The bodies that something round them slows as they move, each with its six by six of it (`Solver::set_drag`).
+    #[serde(default)]
+    pub(crate) drags: Vec<(usize, [[f64; 6]; 6])>,
     /// The caller's rows, what each did last, and how the system takes them (`rows/external.rs`).
     pub(crate) externals: Vec<External>,
     pub(crate) given: Vec<Given>,
@@ -245,6 +248,7 @@ impl Solver {
             couplings,
             ropes,
             externals: Vec::new(),
+            drags: Vec::new(),
             given: Vec::new(),
             units: Vec::new(),
             joined: Vec::new(),
@@ -323,7 +327,8 @@ impl Solver {
     /// the factor's pattern; laid out again when a rope's path changes (`rope/path.rs`), its bodies' groups kept.
     pub(crate) fn lay_out_rows(&mut self, groups: usize) {
         let mut dims = vec![6; groups];
-        let mut rows = Vec::new();
+        let spans: usize = self.ropes.iter().map(|r| r.spans.len()).sum();
+        let mut rows = Vec::with_capacity(self.joints.len() + self.couplings.len() + spans + self.units.len());
         for (ji, j) in self.joints.iter_mut().enumerate() {
             let list = moving(&[j.a, j.b], &self.bodies);
             if !list.is_empty() {
@@ -589,6 +594,18 @@ impl Solver {
         }
         b.asleep = false;
         b.still = 0.0;
+    }
+
+    /// What slows model body `body` as it moves, until it is set again: a force `−c (v, ω)` and a moment about its centre, `c` the rows of a
+    /// symmetric six by six, world axes, that takes motion from it whichever way it goes (none if it is all nought). It is taken by the speed
+    /// the step ends with, so it holds back however strong it is. Not on a body that neither a joint nor a row holds, which is not
+    /// in the system.
+    pub fn set_drag(&mut self, body: usize, c: [[f64; 6]; 6]) {
+        let Some(at) = self.members.get(body).map(|m| m.group) else { return };
+        self.drags.retain(|d| d.0 != at);
+        if c != [[0.0; 6]; 6] {
+            self.drags.push((at, c));
+        }
     }
 
     /// Dynamically adds a loose (unjointed) body to the simulation and returns its model body index.

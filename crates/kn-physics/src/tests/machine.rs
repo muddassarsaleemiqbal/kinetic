@@ -34,7 +34,7 @@ fn trapeze(aside: f64) -> (World, [JointId; 4], BodyId) {
 }
 
 /// [`trapeze`] in `world`.
-fn hang(world: &mut World, aside: f64) -> ([JointId; 4], BodyId) {
+pub(super) fn hang(world: &mut World, aside: f64) -> ([JointId; 4], BodyId) {
     let steel = Material::STEEL;
     let beam = Shape::Box { half_extents: DVec3::new(2.0, 0.05, 0.05) };
     let beam = world.add_body(&BodyDesc::fixed(beam, steel, straight(DVec3::ZERO))).unwrap();
@@ -369,4 +369,133 @@ fn machines_apart_swing_as_alone_until_something_ties_them() {
         assert!(both.on_machine_solver(), "{:?}", both.machine_refusal());
     }
     assert!(before > 0.05 && apart(&both).abs() < 0.1 * before, "{before} m apart, then {}", apart(&both));
+}
+
+/// Two shafts on a wall, the first with its weight 0.1 m off its axis and a rope's 40 N at 0.2 m down its rim, geared 2 to 1 to the
+/// second, which a drive of 3 N·m turns: solved in their speeds alone they go as they do
+/// where stops far off have them solved as bodies on hinges, and their bearings bear the same. The first's bears
+/// its weight and the rope's pull less what its going round takes, `m (α r + ω² r)` across and along the arm.
+#[test]
+fn shafts_on_a_wall_turn_and_bear_as_bodies_do() {
+    let drive = kn_articulation::Drive::Torque {
+        torque: kn_units::NewtonMeters::new(3.0),
+        damping: kn_units::NewtonMeterSecondsPerRadian::new(0.2),
+    };
+    let make = |stops: Option<f64>| {
+        let mut world = World::new(Settings::default());
+        let wall = Shape::Box { half_extents: DVec3::new(0.01, 0.01, 0.01) };
+        let wall = world.add_body(&BodyDesc::fixed(wall, Material::STEEL, straight(DVec3::X * 5.0))).unwrap();
+        let shafts = [0.1, 0.0].map(|off| {
+            let at = DVec3::new(0.0, 4.0 * off - off, 10.0 * off);
+            let wheel = part(&mut world, straight(at), DVec3::new(0.05, 0.05, 0.2), 6.0);
+            let mut hinge = JointDesc::new(
+                JointKind::Hinge { limits: stops.map(|q| [-q, q].map(kn_units::Radians::new)) },
+                DVec3::ZERO,
+                DVec3::X * -off,
+                DVec3::Z,
+            );
+            hinge.anchor_parent = at - DVec3::X * (off + 5.0);
+            (wheel, world.add_joint(wall, wheel, &hinge).unwrap())
+        });
+        let side = |k: usize, j: f64| RowSide::Joint { joint: shafts[k].1, j: DVec3::X * j };
+        let gear = ExternalKind::Bounded { cap: 1e6, slope: 0.0, rate: 0.0 };
+        world.add_external_row(&[side(0, 1.0), side(1, -2.0)], gear).unwrap();
+        let pull = RowSide::Body {
+            body: shafts[0].0,
+            force: DVec3::NEG_Y,
+            point: DVec3::new(0.1, 0.3, 1.0),
+            moment: DVec3::ZERO,
+        };
+        world.add_external_row(&[pull], ExternalKind::Bounded { cap: 40.0, slope: 0.0, rate: 50.0 }).unwrap();
+        world.set_joint_drive(shafts[1].1, drive);
+        world.set_machine_solver(true);
+        (world, shafts)
+    };
+    let ((mut one, shafts), (mut whole, others)) = (make(None), make(Some(1e6)));
+    let (mut was, mut fastest) = (0.0, 0.0_f64);
+    for k in 0..480 {
+        for (world, shafts) in [(&mut one, &shafts), (&mut whole, &others)] {
+            world.set_joint_drive(shafts[1].1, drive);
+            world.step();
+        }
+        assert!(one.on_machine_solver() && whole.on_machine_solver());
+        let Some(crate::JointMotion::Turning { rate, .. }) = one.joint_motion(shafts[0].1) else { panic!("a hinge") };
+        let (rate, gain) = (rate.value(), (rate.value() - was) * 240.0);
+        (was, fastest) = (rate, fastest.max(rate.abs()));
+        if k % 60 == 59 {
+            for (a, b) in shafts.iter().zip(&others) {
+                let (a, b) = (one.joint_load(a.1).unwrap(), whole.joint_load(b.1).unwrap());
+                // To what the shaft turns in the half step that the bodies' speeds and places stand apart, of the 98.8 N on it.
+                let (force, moment) = ((a.force - b.force).length(), (a.moment - b.moment).length());
+                assert!(force < 0.025 * 98.8 && moment < 0.01, "{a:?} against {b:?}");
+            }
+            let turn = one.pose(shafts[0].0).unwrap().rotation;
+            let arm = turn * DVec3::X * 0.1;
+            let want = 6.0 * (DVec3::Z.cross(arm) * gain - arm * rate * rate) + DVec3::Y * (6.0 * G + 40.0);
+            let axes = JointDesc::new(JointKind::Ball, DVec3::ZERO, DVec3::ZERO, DVec3::Z).frame_child;
+            let force = turn * axes * one.joint_load(shafts[0].1).unwrap().force;
+            // To the half step that a rate and a place stand apart, of the 98.8 N that hang on it.
+            assert!((force - want).length() < 0.015 * 98.8, "{force} N for {want}");
+        }
+    }
+    // To half of what the half step makes at their fastest, by which the bodies' speeds and places stand apart.
+    let turned = |world: &World, body| world.pose(body).unwrap().rotation;
+    let near = 0.5 * 0.5 * fastest / 240.0;
+    for (a, b) in shafts.iter().zip(&others) {
+        let apart = turned(&one, a.0).angle_between(turned(&whole, b.0));
+        assert!(apart < near, "{apart} rad apart after two seconds, {near} asked");
+    }
+}
+
+/// What slows a body as it moves, water or wind, is taken by the speed its step ends with, as the world's own solver takes it: a 40 kg bar on a
+/// slide that a drag of 60 N s/m slows goes `1 / (1 + h c / m)` as fast a step, and one with its weight on a hinge and a damping
+/// about it and along it, both at once, swings as it does on the world's own solver.
+#[test]
+fn what_a_wind_slows_is_slowed_alike() {
+    let drag = |mass: f64, coupling: f64, inertia: f64| {
+        use kn_math::DMat3;
+        crate::BodyDamping {
+            linear: DMat3::from_diagonal(DVec3::splat(mass)),
+            coupling: DMat3::from_cols(DVec3::ZERO, DVec3::Z * coupling, DVec3::NEG_Y * coupling),
+            angular: DMat3::from_diagonal(DVec3::splat(inertia)),
+        }
+    };
+    let settings = Settings { gravity: DVec3::ZERO, ..Settings::default() };
+    let mut world = World::new(settings);
+    let wall = Shape::Box { half_extents: DVec3::splat(0.1) };
+    let wall = world.add_body(&BodyDesc::fixed(wall, Material::STEEL, straight(DVec3::ZERO))).unwrap();
+    let shape = Shape::Box { half_extents: DVec3::splat(0.1) };
+    let inertia = [0.1; 3].map(KilogramMetersSquared::new);
+    let mass = MassProperties { mass: Kilograms::new(BAR), inertia, volume: shape.volume() };
+    let mut bar = BodyDesc::dynamic(shape, Material::STEEL, straight(DVec3::X * 3.0)).with_mass(mass);
+    bar.velocity = DVec3::X * 2.0;
+    let bar = world.add_body(&bar).unwrap();
+    let slide = JointDesc::new(JointKind::Slider { limits: None }, DVec3::X * 3.0, DVec3::ZERO, DVec3::X);
+    world.add_joint(wall, bar, &slide).unwrap();
+    assert!(world.set_body_damping(bar, drag(60.0, 0.0, 0.0)));
+    world.set_machine_solver(true);
+    let mut want = 2.0;
+    for _ in 0..240 {
+        world.step();
+        assert!(world.on_machine_solver(), "{:?}", world.machine_refusal());
+        want /= 1.0 + 60.0 / (240.0 * BAR);
+    }
+    let v = world.velocity(bar).unwrap().0.x;
+    assert!((v - want).abs() < 1e-9, "{v} m/s against {want}");
+
+    let mut swings = [true, false].map(|on| {
+        let (mut world, joints, _) = trapeze(0.6);
+        world.set_machine_solver(on);
+        let link = world.joint_bodies(joints[0]).unwrap().1;
+        assert!(world.set_body_damping(link, drag(5.0, 1.5, 4.0)));
+        (world, joints[0])
+    });
+    for _ in 0..720 {
+        let [one, two] = swings.each_mut().map(|(world, joint)| {
+            world.step();
+            let Some(crate::JointMotion::Turning { angle, .. }) = world.joint_motion(*joint) else { panic!("a hinge") };
+            angle.value()
+        });
+        assert!((one - two).abs() < 0.005, "{one} against {two} rad");
+    }
 }

@@ -246,7 +246,8 @@ impl Closed {
         let (m, t, p0) = (self.mass, self.temperature, at(p, i));
         self.ignite(burn, th0, th1, p0, t, dt);
         let fired = self.ignition.is_some() || matches!(burn, Burn::Spark { .. });
-        let dq = self.available * (self.burned(burn, th1) - self.burned(burn, th0)).max(0.0);
+        let (was, burned) = (self.burned(burn, th0), self.burned(burn, th1));
+        let dq = self.available * (burned - was).max(0.0);
         // Woschni, semi-implicit over the step.
         let p_mot = self.p_ivc * at(&table.motored, i);
         let c2 = if fired { C2 * env.swept * self.t_ivc / (self.p_ivc * at(&table.volume, 0)) } else { 0.0 };
@@ -275,8 +276,8 @@ impl Closed {
         let t1 = 2.0 * e.max(0.0) / (b + det::sqrt((b * b + 4.0 * a * e.max(0.0)).max(0.0)));
         let p1 = m1 * gas::R * t1 / v1;
         let dw = 0.5 * (p0 + p1) * dv + curve;
-        self.knock_step(burn, th0, p0, dt);
-        self.end_gas(burn, th1, (p0, p1), t1, h * at(&table.area, i) * dt / m.max(1e-12), env.wall);
+        self.knock_step(burn, was, p0, dt);
+        self.end_gas(burned, (p0, p1), t1, h * at(&table.area, i) * dt / m.max(1e-12), env.wall);
         self.mass = m1;
         self.temperature = t1;
         self.released += dq;
@@ -312,21 +313,21 @@ impl Closed {
         }
     }
 
-    /// Advances the end gas's knock integral while it is mostly unburned.
-    fn knock_step(&mut self, burn: Burn, th0: f64, p: f64, dt: f64) {
+    /// Advances the end gas's knock integral over a step that began with `burned` of the charge burned, while that is not nearly all.
+    fn knock_step(&mut self, burn: Burn, burned: f64, p: f64, dt: f64) {
         if let Burn::Spark { ron, .. } = burn
-            && self.burned(burn, th0) < 0.95
+            && burned < 0.95
             && p > self.p_ivc
         {
             self.knock += dt / end_gas_delay(p, self.t_end, ron);
         }
     }
 
-    /// Carries the end gas to the step's end at `th1`: the charge's temperature `t1` while nothing has burned; once
+    /// Carries the end gas to the step's end, with `burned` of the charge burned by then: the charge's temperature `t1` while nothing has burned; once
     /// burning, compressed isentropically from `p0` to `p1` at its own `γ` and cooled to the walls (at `wall`) at the
     /// charge's Woschni rate per unit mass, `hAΔt/m` (`loss`), semi-implicitly.
-    fn end_gas(&mut self, burn: Burn, th1: f64, (p0, p1): (f64, f64), t1: f64, loss: f64, wall: f64) {
-        if self.burned(burn, th1) <= 0.0 || p0 <= 0.0 {
+    fn end_gas(&mut self, burned: f64, (p0, p1): (f64, f64), t1: f64, loss: f64, wall: f64) {
+        if burned <= 0.0 || p0 <= 0.0 {
             self.t_end = t1;
             return;
         }

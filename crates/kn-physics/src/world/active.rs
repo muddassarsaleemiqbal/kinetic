@@ -52,6 +52,9 @@ pub(crate) struct Active {
     /// Edits that only added an external row to one tree, or took one from it (a standing foot's row on its ground): they
     /// change neither what touches what nor which trees move together ([`World::touching`]).
     pub(crate) row_edits: u64,
+    /// Every edit of the external rows alone, and of no body, joint or coupling.
+    #[serde(default)]
+    pub(crate) tie_edits: u64,
     /// Searches made on the schedule, and kept turns of a search over several steps, since the world was made.
     pub(crate) scheduled: u64,
 }
@@ -125,7 +128,7 @@ impl World {
     /// Notes that external row `ri` was added, or is about to be taken away: an edit of [`World::touching`] too if it joins
     /// two trees.
     pub(super) fn note_row(&mut self, ri: usize) {
-        self.edits += 1;
+        self.edit_rows();
         if self.external_trees(ri).len() < 2 {
             self.active.row_edits += 1;
         }

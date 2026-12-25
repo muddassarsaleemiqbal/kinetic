@@ -40,6 +40,17 @@ impl World {
                 let Some(l) = t.links.get(link) else { return Now::default() };
                 let pose = b.pose_in(l.pose);
                 let v = t.point_velocity(link, pose.position);
+                if self.untouched(body) {
+                    return Now {
+                        pose: Some(pose),
+                        v,
+                        w: l.v.ang,
+                        reach,
+                        tree: Some(tree),
+                        awake: !t.asleep,
+                        push: 0.0,
+                    };
+                }
                 let own = self.push_on(pushed.on(tree), pose.position, reach)
                     + self.drive_on(tree, link, pose.position, reach);
                 // The tree's response, where it has more than one link (#102): the larger counts.
@@ -83,7 +94,7 @@ impl World {
     /// will stray from the path its contacts were found for, or leave its bounds, by that force or drive: those bodies
     /// are looked at before the step, as every body is after one (round 14 review, finding 1; #83).
     pub(super) fn pushed_escaped(&self) -> bool {
-        let driven = self.trees.iter().filter(|t| !t.asleep && self.driven(t));
+        let driven = self.trees.iter().filter(|t| !t.asleep && self.driven(t) && !self.all_untouched(t));
         let by = self.pushed_trees();
         let mut trees: Vec<usize> = by.0.iter().map(|&(t, _)| t).collect();
         trees.dedup();

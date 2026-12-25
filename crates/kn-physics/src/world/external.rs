@@ -286,6 +286,8 @@ impl World {
                 e.partner = Some(other);
             }
         }
+        // They are solved together from here on.
+        self.edit_rows();
         self.wake_external(ai);
         true
     }
@@ -312,7 +314,11 @@ impl World {
         let law = Some(kn_articulation::Coulomb { normal: normali, mu, cohesion: cohesion.value() });
         // Set again unchanged each step by a contact whose ground is the same, it leaves a sleeping body asleep.
         if let Some(e) = self.externals.get_mut(ri).filter(|e| e.coulomb != law) {
+            let tied = e.coulomb.is_none_or(|c| c.normal != normali);
             e.coulomb = law;
+            if tied {
+                self.edit_rows();
+            }
             self.wake_external(ri);
         }
         true
@@ -407,6 +413,12 @@ impl World {
             });
         }
         if moves { Ok(out) } else { Err(JointError::BothStatic) }
+    }
+
+    /// Counts an edit of the external rows alone: of no body, joint or coupling.
+    pub(super) const fn edit_rows(&mut self) {
+        self.edits += 1;
+        self.active.tie_edits += 1;
     }
 
     /// Wakes the trees an external row's sides are on.

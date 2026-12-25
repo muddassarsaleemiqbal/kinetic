@@ -322,6 +322,8 @@ pub(super) fn lane(world: &mut World, first: u32, z: f64) -> Vec<Vehicle> {
 pub fn scene(k: u32) -> Site {
     let fields = k.max(1);
     let mut world = World::new(Settings::default());
+    // Each machine on the solver that fits it (decision §1467).
+    world.set_machine_solver(true);
     let mut machines: Vec<Box<dyn Machine>> = Vec::new();
     let mut id = 1u32;
     for field in 0..fields {

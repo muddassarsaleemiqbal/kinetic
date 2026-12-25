@@ -260,6 +260,8 @@ impl Scene {
     #[must_use]
     pub fn new(k: u32) -> Option<Self> {
         let mut world = World::new(Settings::default());
+        // Each machine on the solver that fits it (decision §1467).
+        world.set_machine_solver(true);
         let lines: Vec<f64> = (0..k.max(1)).map(|j| SPACING * f64::from(j)).collect();
         let map = ground();
         let mut terrain = Terrain::new(map.clone());

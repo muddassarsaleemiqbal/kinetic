@@ -19,10 +19,11 @@
 //! and what kept the other from it [`World::machine_refusal`].
 //!
 //! **Apart.** What no joint, coupling, row or touch ties together is a machine of its own, with a solver of its own
-//! ([`islands`]). They step side by side on the pool's threads, and each solves its system again only for its own rows.
+//! ([`islands`]). They step side by side on the pool's threads, and each solves its system again only for its own rows. One that
+//! is nothing but shafts on a housing is solved in their speeds alone ([`axles`]).
 
 use kn_articulation::{JointKind, JointPlace, JointPos, Parent};
-use kn_body::{Pose, Si};
+use kn_body::Pose;
 use kn_implicit::{BodyDesc, BodyState, JointDesc, Kind, Solver};
 use kn_math::DVec3;
 use kn_structure::JointLoad;
@@ -30,8 +31,10 @@ use rayon::prelude::*;
 
 use super::World;
 
+mod axles;
 mod back;
 mod islands;
+mod parted;
 mod rows;
 mod touches;
 mod welds;
@@ -53,7 +56,7 @@ pub enum MachineRefusal {
     Rope,
     /// A joint is locked, yields, or has a ball's stops.
     Held,
-    /// A body has added mass or a damping of its own.
+    /// A body has added mass, or is slowed by what is round it and by itself.
     Fluid,
     /// A joint is of a kind it has not: a loose pin, a bushing, a weld that closes a loop, a ball with dry friction.
     Joint,
@@ -70,11 +73,26 @@ pub(crate) struct Machine {
     /// not one it takes.
     built: Option<Built>,
     kept: Option<MachineRefusal>,
-    /// What the world was when it was last looked at, with its trees' sleep.
-    of: Option<(u64, u64, Vec<bool>)>,
-    /// Whether it took the last step, and what kept it from it.
+    /// What the world was when it was last looked at, its external rows aside, with its trees' sleep; and what its rows were.
+    of: Option<((u64, u64, usize), Vec<bool>)>,
+    #[serde(default)]
+    rows: u64,
+    /// Whether it took the last step, all of it, and what kept some machine from it.
     stepped: bool,
     refused: Option<MachineRefusal>,
+    /// The world's trees that the step being made has had apart from its own solver, while that has the rest.
+    aside: parted::Aside,
+}
+
+/// Whose the coming step is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Taken {
+    /// The world's own solver's.
+    Own,
+    /// The world's own, but for the machines that have made it already.
+    Rest,
+    /// The machine solver's, and made.
+    Whole,
 }
 
 /// The working copy of a world's machines.
@@ -93,14 +111,14 @@ struct Seats {
     body: Vec<Option<Seat>>,
     /// Each joint's machine and its joint there.
     joint: Vec<Option<(usize, usize)>>,
-    /// Each external row's machine and its place among its rows, as last lent.
-    row: Vec<(usize, usize)>,
+    /// Each external row's machine and its place among its rows; `None` for one of a machine that is not here.
+    row: Vec<Option<(usize, usize)>>,
 }
 
 /// One machine, apart from every other.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Island {
-    solver: Solver,
+    works: Works,
     /// Each moving model body's tree and link, and its mass and inertia as the solver has them.
     bodies: Vec<Part>,
     /// The world bodies that stand still and that its joints hang on, and each's model body.
@@ -113,6 +131,15 @@ struct Island {
     touches: Vec<usize>,
     /// Its rows as last put to the solver, kept for their storage.
     rows: Vec<kn_implicit::External>,
+}
+
+/// What a machine is solved by.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+enum Works {
+    /// Every body and joint an unknown.
+    Whole(Box<Solver>),
+    /// Its shafts' speeds.
+    Axles(axles::Axles),
 }
 
 /// Where a moving world body is: its machine, its model body there, and where on it (off its own origin only where it is
@@ -135,6 +162,8 @@ struct Part {
     inertia: DVec3,
     /// Where the world last had it and how it moved there: while it still does, the solver goes on from its own ([`World::lend`]).
     told: Option<(Pose, kn_body::Sv)>,
+    /// Whether the solver has something slowing it ([`kn_articulation::Link::damping`]).
+    slowed: bool,
 }
 
 /// A hinge's angle or a slider's travel, with its rate.
@@ -155,34 +184,43 @@ impl World {
         }
     }
 
-    /// Whether the machine solver took the last step.
+    /// Whether the machine solver took the last step, every machine of the world.
     #[must_use]
     pub fn on_machine_solver(&self) -> bool {
         self.machine.as_ref().is_some_and(|m| m.stepped)
     }
 
-    /// What kept the machine solver from the last step, where the world was told to use it.
+    /// What kept the machine solver from the last step, or from the first of the world's machines that it does not take, where the
+    /// world was told to use it.
     #[must_use]
     pub fn machine_refusal(&self) -> Option<MachineRefusal> {
         self.machine.as_ref().and_then(|m| m.refused)
     }
 
-    /// The whole step on the machine solver, if there is one and it takes the world as it stands: its contacts found and
+    /// The step on the machine solver, if there is one, of every machine of the world that it takes: its contacts found and
     /// its sleepers woken, its loads and breaks still to come ([`World::machine_finish`]).
-    pub(super) fn machine_step(&mut self) -> bool {
-        let Some(mut machine) = self.machine.take() else { return false };
-        machine.refused = self.machine_refuses(&mut machine);
-        machine.stepped = machine.refused.is_none();
-        if let Some(built) = machine.built.as_mut().filter(|_| machine.stepped) {
-            self.machine_substeps(built);
-            // The other solver plans afresh when it is next asked.
-            self.lone.planned = false;
-            let asleep = self.trees.iter().map(|t| t.asleep).collect();
-            self.planned = Some((asleep, self.edits, self.structure()));
-        }
-        let stepped = machine.stepped;
+    pub(super) fn machine_step(&mut self) -> Taken {
+        let Some(mut machine) = self.machine.take() else { return Taken::Own };
+        self.look_over(&mut machine);
+        let last = core::mem::take(&mut machine.aside);
+        let taken = match (machine.built.as_mut(), machine.refused) {
+            (None, _) => Taken::Own,
+            (Some(built), None) => {
+                self.machine_substeps(built);
+                // The other solver plans afresh when it is next asked.
+                self.lone.planned = false;
+                let asleep = self.trees.iter().map(|t| t.asleep).collect();
+                self.planned = Some((asleep, self.edits, self.structure()));
+                Taken::Whole
+            }
+            (Some(built), Some(_)) => {
+                machine.aside = self.step_aside(built, &last);
+                Taken::Rest
+            }
+        };
+        machine.stepped = taken == Taken::Whole;
         self.machine = Some(machine);
-        stepped
+        taken
     }
 
     /// The step's substeps on the machine solver: as many as the world's own would take for what turns fast or strikes, its
@@ -192,7 +230,7 @@ impl World {
         let (mut count, mut refind) = self.substeps_needed();
         let most = self.settings.substeps.max(1) * super::step::MAX_SPLIT;
         let h = self.settings.substep_length(count).value();
-        let mut nods = built.islands.iter().map(|i| i.solver.gyroscope_needs(h)).fold(1.0, kn_math::det::max);
+        let mut nods = built.islands.iter().map(|i| i.works.gyroscope_needs(h)).fold(1.0, kn_math::det::max);
         while nods > 1.0 && 2 * count <= most {
             (count, nods) = (2 * count, 0.5 * nods);
         }
@@ -204,11 +242,11 @@ impl World {
             if refind && !first {
                 self.detect_contacts();
                 // Those found now may tie two machines together.
-                if !(self.share(built) || self.make_anew(built)) {
+                if !(self.share_touches(built) || self.make_anew(built, true)) {
                     break;
                 }
             }
-            if !(self.step_apart(built, h) || self.make_anew(built)) {
+            if !(self.step_apart(built, h) || self.make_anew(built, false)) {
                 break;
             }
             (left, first) = (left - 1, false);
@@ -219,9 +257,10 @@ impl World {
         }
     }
 
-    /// The working copy made again of the world as it stands; whether it could be.
-    fn make_anew(&self, built: &mut Built) -> bool {
-        self.machines().is_some_and(|anew| {
+    /// The working copy made again of the world as it stands, what is the same in it `kept` as it is; whether it could be.
+    fn make_anew(&self, built: &mut Built, kept: bool) -> bool {
+        let old = core::mem::replace(built, Built { islands: Vec::new(), seats: Seats::default() });
+        self.machines(Some(old).filter(|_| kept)).0.is_some_and(|anew| {
             *built = anew;
             true
         })
@@ -232,55 +271,41 @@ impl World {
         // A thread takes whole machines, some tens of bodies at the least.
         let bodies: usize = built.islands.iter().map(|i| i.bodies.len()).sum();
         let each = (GRAIN * built.islands.len()).div_ceil(bodies.max(1));
-        let unsettled = |built: &Built| built.islands.iter().map(|i| i.solver.stats().unsettled).sum::<u64>();
+        let unsettled = |built: &Built| built.islands.iter().map(|i| i.works.unsettled()).sum::<u64>();
         let was = unsettled(built);
         let (world, seats) = (&*self, &built.seats);
-        built.islands.par_iter_mut().with_min_len(each).for_each(|island| {
-            island.solver.set_step(h);
-            world.lend(island, seats);
-            island.solver.step();
+        let machines = built.islands.par_iter_mut().with_min_len(each);
+        machines.for_each_init(axles::Desk::default, |desk, island| match &mut island.works {
+            Works::Axles(axles) => world.turn(axles, &island.own, seats, desk, h),
+            Works::Whole(_) => world.step_whole(island, seats, h),
         });
         self.unsettled += unsettled(built) - was;
         self.take_back(built, h)
     }
 
-    /// What keeps the machine solver from the world as it stands; its working copy is made anew if the world has changed.
-    fn machine_refuses(&self, machine: &mut Machine) -> Option<MachineRefusal> {
-        if !self.ropes.is_empty() {
-            return Some(MachineRefusal::Rope);
+    /// Makes the working copy anew if the world has changed since it was made, and says what keeps the solver from any machine of it.
+    fn look_over(&self, machine: &mut Machine) {
+        // Which bodies something slows or loads is no edit of the world's structure, and may keep the solver from them.
+        let wet = self
+            .added
+            .keys()
+            .chain(self.damping.keys())
+            .fold(0, |sum: usize, b| sum.wrapping_mul(31).wrapping_add(b + 1));
+        let rows = self.active.tie_edits;
+        let of = (self.structure() - rows, self.moves, wet);
+        let alike = machine.of.as_ref().is_some_and(|(was, _)| *was == of);
+        let slept = machine.of.as_ref().map(|(_, asleep)| asleep.iter().copied());
+        let same = alike
+            && core::mem::replace(&mut machine.rows, rows) == rows
+            && slept.is_some_and(|a| a.eq(self.trees.iter().map(|t| t.asleep)));
+        // A touch between two machines makes them one from here on.
+        if !(same && machine.built.as_mut().is_none_or(|b| self.share_touches(b))) {
+            machine.rows = rows;
+            // Rows that came or went, as a tyre's do on rough ground, or a thing that fell asleep leave the others their solvers.
+            let old = machine.built.take().filter(|_| alike);
+            (machine.built, machine.refused) = self.machines(old);
+            machine.of = Some((of, self.trees.iter().map(|t| t.asleep).collect()));
         }
-        if !self.externals.iter().all(rows::taken) {
-            return Some(MachineRefusal::Row);
-        }
-        let of = (self.structure(), self.moves);
-        let same = machine.of.as_ref().is_some_and(|(s, m, asleep)| {
-            (*s, *m) == of && asleep.iter().copied().eq(self.trees.iter().map(|t| t.asleep))
-        });
-        // A row or a touch between two machines makes them one from here on.
-        let apart = same && machine.built.as_mut().is_none_or(|b| self.share(b));
-        if !apart {
-            (machine.built, machine.kept) = match self.build() {
-                Ok(built) => (Some(built), None),
-                Err(why) => (None, Some(why)),
-            };
-            machine.of = Some((of.0, of.1, self.trees.iter().map(|t| t.asleep).collect()));
-        }
-        machine.kept
-    }
-
-    /// The working copy of the world's machine, or what in it the solver does not take.
-    fn build(&self) -> Result<Built, MachineRefusal> {
-        if !(self.locks.is_empty() && self.yielding.is_empty() && self.ball_stops.is_empty()) {
-            return Err(MachineRefusal::Held);
-        }
-        if self.couplings.iter().any(|c| c.compliant.is_some()) {
-            return Err(MachineRefusal::Coupling);
-        }
-        let mut links = self.trees.iter().filter(|t| !t.asleep).flat_map(|t| &t.links);
-        if links.any(|l| l.added != Si::ZERO || l.damping != Si::ZERO) {
-            return Err(MachineRefusal::Fluid);
-        }
-        self.machines().ok_or(MachineRefusal::Joint)
     }
 }
 

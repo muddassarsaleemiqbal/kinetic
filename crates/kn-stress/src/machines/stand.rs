@@ -7,7 +7,9 @@ use kn_couple_lod::Domain;
 use kn_couple_machines::DrivelineLink;
 use kn_drivetrain::{Driveline, Shaft};
 use kn_math::DVec3;
-use kn_physics::{BodyDesc, BodyId, JointDesc, JointId, JointKind, JointMotion, MassProperties, Material, Pose};
+use kn_physics::{
+    BodyDesc, BodyId, ContactLayers, JointDesc, JointId, JointKind, JointMotion, MassProperties, Material, Pose,
+};
 use kn_physics::{Settings, Shape, World};
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters, Seconds};
 
@@ -152,6 +154,7 @@ impl Stand {
         let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(at)).with_mass(mass);
         desc.angular_velocity = DVec3::X * rate;
         let body = self.world.add_body(&desc).ok()?;
+        self.world.set_contact_layers(body, ContactLayers::NONE);
         let mut joint = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, DVec3::X);
         joint.anchor_parent = at;
         let j = self.world.add_joint(self.housing, body, &joint).ok()?;

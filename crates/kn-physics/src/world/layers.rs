@@ -21,6 +21,9 @@ impl ContactLayers {
     /// A body's layers until it is given others: a member of the first layer, touching every layer.
     pub const DEFAULT: Self = Self { member: 1, touches: u32::MAX };
 
+    /// The layers of a body that touches nothing, as a shaft inside its gearbox does: no step looks how far a force may carry it.
+    pub const NONE: Self = Self { member: 0, touches: 0 };
+
     /// Whether two bodies with these layers may touch: each is a member of a layer the other touches.
     #[must_use]
     pub fn allow(self, other: Self) -> bool {
@@ -59,6 +62,17 @@ impl World {
     pub fn contact_layers(&self, body: BodyId) -> ContactLayers {
         let bi = self.at(body);
         self.layers.get(bi).copied().unwrap_or_default()
+    }
+
+    /// Whether body `body` (by index) touches nothing, by its layers.
+    pub(super) fn untouched(&self, body: usize) -> bool {
+        self.layers.get(body).is_some_and(|l| l.member == 0 || l.touches == 0)
+    }
+
+    /// Whether nothing on tree `t` touches anything, by its bodies' layers.
+    pub(super) fn all_untouched(&self, t: &kn_articulation::Tree) -> bool {
+        !self.layers.is_empty()
+            && t.links.iter().all(|l| self.untouched(l.body) && l.riders.iter().all(|r| self.untouched(r.body)))
     }
 
     /// Whether the bodies `a` and `b` (by index) may touch by their layers.

@@ -17,11 +17,12 @@ use crate::body::{Body, Light};
 use crate::model::Kind;
 use crate::rows::{Joints, Unit, find_contacts};
 use crate::solver::Solver;
+pub(crate) use check::least;
 pub(crate) use spin::{Fast, find};
 
 /// How many passes find friction's bounds along with the rest, and how many times they are found again after those.
-const TOGETHER: usize = 12;
-const AGAIN: usize = 5;
+pub(crate) const TOGETHER: usize = 12;
+pub(crate) const AGAIN: usize = 5;
 
 impl Solver {
     /// Advances one step.

@@ -135,7 +135,7 @@ impl Solver {
     /// The row groups of the units that join more than one body, each unit told which it is among them.
     pub(crate) fn unit_groups(&mut self) -> Vec<(Rows, Owner)> {
         let joints = Joints { joints: &self.joints, of: &self.joint_of };
-        let mut groups = Vec::new();
+        let mut groups = Vec::with_capacity(self.units.len());
         for (ui, unit) in self.units.iter_mut().enumerate() {
             let list = moving(&unit.named(&self.externals, &self.members, joints), &self.bodies);
             unit.base = Rows::new(&list, unit.count());

@@ -29,6 +29,9 @@ pub const GAMMA_AIR: f64 = 1.4;
 pub const GAMMA_EXHAUST: f64 = CP_EXHAUST / (CP_EXHAUST - R);
 /// The linear knee of orifice flow near zero pressure difference, Pa.
 const KNEE: f64 = 100.0;
+/// A ratio of pressures below which every gas of a `γ` below the second chokes: the critical ratio `(2/(γ+1))^(γ/(γ−1))` falls
+/// from 0.61 at 1 to 0.487 at 1.667, a gas of single atoms.
+const CHOKED: (f64, f64) = (0.48, 1.667);
 
 /// `c_v(T)`, J/(kg·K).
 #[must_use]
@@ -60,13 +63,13 @@ pub fn gamma(t: f64) -> f64 {
 /// `q (q − Π)`, and `Π/q`, the gas's share of its warmth left, falls to `2/(γ + 1)` where it chokes (Heywood, *Internal
 /// Combustion Engine Fundamentals*, appendix C).
 fn psi(ratio: f64, gamma: f64) -> f64 {
-    let q = det::pow(ratio, 1.0 / gamma);
     let least = 2.0 / (gamma + 1.0);
-    if ratio <= least * q {
-        det::sqrt(gamma * det::pow(least, (gamma + 1.0) / (gamma - 1.0)))
-    } else {
-        det::sqrt((2.0 * gamma / (gamma - 1.0) * q * (q - ratio)).max(0.0))
+    let choked = || det::sqrt(gamma * det::pow(least, (gamma + 1.0) / (gamma - 1.0)));
+    if ratio < CHOKED.0 && gamma < CHOKED.1 {
+        return choked();
     }
+    let q = det::pow(ratio, 1.0 / gamma);
+    if ratio <= least * q { choked() } else { det::sqrt((2.0 * gamma / (gamma - 1.0) * q * (q - ratio)).max(0.0)) }
 }
 
 /// Mass flow through an orifice of effective area `area` (m², `C_d` included) from `(p_a, T_a)` to `(p_b, T_b)`,

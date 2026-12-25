@@ -16,10 +16,10 @@
 //! - **Bounded**, **OneWay**, **Resist**: a rate, and its bounds.
 
 use kn_articulation::{ExternalEntry, ExternalKind, ExternalSide, JointPlace};
-use kn_implicit::{External, Given, Grip, Law, Side};
+use kn_implicit::{External, Given, Grip, Law, Side, Solver};
 use kn_math::det;
 
-use super::{Island, Seats};
+use super::Seats;
 use crate::world::World;
 
 /// How fast the solver takes out an overlap, a share a step, and what it keeps of the rate it came in at (`kn-implicit`,
@@ -33,28 +33,29 @@ pub(super) fn taken(e: &ExternalEntry) -> bool {
 }
 
 impl World {
-    /// The rows on `built` for a step of `h`, put to its solver.
-    pub(super) fn lend_rows(&self, built: &mut Island, seats: &Seats, h: f64) {
-        let mut rows = core::mem::take(&mut built.rows);
+    /// The rows `own` and the pairs `touches` of a machine for the coming step, put to its solver, in the storage `rows`.
+    pub(super) fn lend_rows(
+        &self,
+        solver: &mut Solver,
+        (own, touches): (&[usize], &[usize]),
+        seats: &Seats,
+        rows: &mut Vec<External>,
+    ) {
+        let h = solver.step_length();
         rows.clear();
-        let at = |i: usize| seats.row.get(i).map_or(0, |r| r.1);
-        rows.extend(built.own.iter().filter_map(|&i| self.externals.get(i)).map(|e| External {
+        let at = |i: usize| seats.row.get(i).copied().flatten().map_or(0, |r| r.1);
+        rows.extend(own.iter().filter_map(|&i| self.externals.get(i)).map(|e| External {
             sides: e.sides.map(|s| s.and_then(|s| self.lent_side(seats, &s))),
             law: self.law_on(e, h, at),
             partner: e.partner.map(at),
-            was: Given {
-                impulse: if e.lambda_step > 0.0 { e.lambda * h / e.lambda_step } else { 0.0 },
-                rate: e.rate,
-                bound: e.saturated,
-            },
+            was: was(e, h),
         }));
-        self.lend_touches(built, seats, h, &mut rows);
-        built.solver.set_externals(&rows);
-        built.rows = rows;
+        self.lend_touches(touches, seats, h, rows);
+        solver.set_externals(rows);
     }
 
     /// The row `e`'s law, its friction under the row `at` which its normal row is on its machine.
-    fn law_on(&self, e: &ExternalEntry, h: f64, at: impl Fn(usize) -> usize) -> Law {
+    pub(super) fn law_on(&self, e: &ExternalEntry, h: f64, at: impl Fn(usize) -> usize) -> Law {
         let law = law(e, h, if e.mean { self.rate_now(e) } else { 0.0 });
         Law { grip: law.grip.map(|g| Grip { normal: at(g.normal), ..g }), ..law }
     }
@@ -137,6 +138,15 @@ fn law(e: &ExternalEntry, h: f64, came: f64) -> Law {
             let (soft, back) = if s > 0.0 { (1.0 / (h * s), stiffness * deflection / s) } else { (0.0, 0.0) };
             Law { soft: soft + det::max(tread, 0.0) / h, target: drift - back, ..within(h * det::max(cap, 0.0)) }
         }
+    }
+}
+
+/// How the row `e` stood as its last step ended, its impulse as over a step of `h`.
+pub(super) fn was(e: &ExternalEntry, h: f64) -> Given {
+    Given {
+        impulse: if e.lambda_step > 0.0 { e.lambda * h / e.lambda_step } else { 0.0 },
+        rate: e.rate,
+        bound: e.saturated,
     }
 }
 

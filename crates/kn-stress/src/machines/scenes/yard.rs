@@ -10,7 +10,9 @@ use kn_couple_machines::PackLink;
 use kn_net::dc::{Resistor, Switch};
 use kn_net::{Domain, Handle, Network, Node};
 use kn_storage::pack::Pack;
+use kn_terrain_world::least;
 use kn_units::{Ohms, Seconds};
+use rayon::prelude::*;
 
 use super::Split;
 use crate::machines::specs::{EV_AMP_HOURS, ev_pack, starting_battery};
@@ -22,6 +24,8 @@ const DT: f64 = 1.0 / 240.0;
 const BURST: f64 = 3.7 * 96.0 / (2.0 * EV_AMP_HOURS);
 /// The cold-crank rig's load, Ω (ST-02's, §308: about 760 A).
 const CRANK: f64 = 0.01;
+/// About how long a pack takes before or after the network's step, µs.
+const PACK: usize = 4;
 /// The wagons' speed before their brakes, m/s.
 const SPEED: f64 = 10.0;
 
@@ -118,28 +122,31 @@ impl Yard {
         let start = Instant::now();
         let dt = Seconds::new(DT);
         let mut models = 0.0;
-        for l in self.packs.iter_mut().chain(&mut self.rigs) {
+        // The packs are looked at side by side, and put on the network in their order.
+        let few = least(self.packs.len() + self.rigs.len(), PACK);
+        let mut all: Vec<&mut Loaded> = self.packs.iter_mut().chain(&mut self.rigs).collect();
+        let lines: Vec<_> = all.par_iter_mut().with_min_len(few).map(|l| l.pack.stamp(dt)).collect();
+        for (l, line) in all.into_iter().zip(lines) {
             let phase = (self.time - l.at).rem_euclid(l.period);
             if let Some(s) = self.net.get_mut(l.switch) {
                 s.closed = self.time >= l.at && phase < l.on;
             }
-            l.link.before(&mut self.net, &mut l.pack, dt);
+            l.link.stamp(&mut self.net, line);
         }
         let mark = Instant::now();
         if self.net.solve(dt).is_ok() {
             self.net.commit();
         }
         let solved = Instant::now();
-        let (mut low, mut high, mut cranking) = (f64::INFINITY, 0.0_f64, f64::INFINITY);
-        for l in &mut self.packs {
-            l.link.after(&self.net, &mut l.pack, dt);
-            for &v in l.pack.volts() {
-                (low, high) = (low.min(v), high.max(v));
-            }
+        let net = &self.net;
+        let mut all: Vec<&mut Loaded> = self.packs.iter_mut().chain(&mut self.rigs).collect();
+        let after = |l: &mut &mut Loaded| l.link.after(net, &mut l.pack, dt).voltage.value();
+        let across: Vec<f64> = all.par_iter_mut().with_min_len(few).map(after).collect();
+        let (mut low, mut high) = (f64::INFINITY, 0.0_f64);
+        for &v in self.packs.iter().flat_map(|l| l.pack.volts()) {
+            (low, high) = (low.min(v), high.max(v));
         }
-        for l in &mut self.rigs {
-            cranking = cranking.min(l.link.after(&self.net, &mut l.pack, dt).voltage.value());
-        }
+        let cranking = across.iter().skip(self.packs.len()).fold(f64::INFINITY, |low, &v| low.min(v));
         let packed = Instant::now();
         for (k, &at) in self.brakes.iter().enumerate() {
             if self.time >= at {
@@ -165,13 +172,15 @@ impl Yard {
 
     /// One 60 fps frame: four steps, timed.
     pub fn frame(&mut self) -> Split {
-        let mut split = Split::default();
-        for _ in 0..4 {
-            let (machines, total) = self.step();
-            split.machines += machines * 1e3;
-            split.total += total * 1e3;
-        }
-        split
+        kn_physics::wide(|| {
+            let mut split = Split::default();
+            for _ in 0..4 {
+                let (machines, total) = self.step();
+                split.machines += machines * 1e3;
+                split.total += total * 1e3;
+            }
+            split
+        })
     }
 
     /// Its save: its network's, its packs, its wagons' and where it is in its schedule.

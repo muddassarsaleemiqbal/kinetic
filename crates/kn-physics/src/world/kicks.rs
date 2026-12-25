@@ -32,7 +32,7 @@ type Sources = (Vec<(usize, DVec3, DVec3)>, Vec<(usize, f64, f64)>);
 
 impl World {
     /// Finds every pushed or awake driven tree's links' velocity changes over the coming step into `self.kicks`. A lone
-    /// body's is `push_on`'s own, exactly, and is not repeated.
+    /// body's is `push_on`'s own, exactly, and is not repeated; nor is one found for a tree that touches nothing.
     pub(super) fn find_kicks(&mut self) {
         self.kicks.clear();
         let mut sources: BTreeMap<usize, Sources> = BTreeMap::new();
@@ -44,8 +44,10 @@ impl World {
         for j in self.lone.roster.driven.iter().filter_map(|&ji| self.joints.get(ji)) {
             let JointPlace::Tree { tree, link } = j.place else { continue };
             let one_axis = matches!(j.desc.kind, JointKind::Hinge { .. } | JointKind::Slider { .. });
-            let awake = self.trees.get(tree).is_some_and(|t| !t.asleep);
-            if one_axis && awake && (j.drive != 0.0 || j.drive_damping != 0.0) {
+            if one_axis
+                && (j.drive != 0.0 || j.drive_damping != 0.0)
+                && self.trees.get(tree).is_some_and(|t| !t.asleep && !self.all_untouched(t))
+            {
                 sources.entry(tree).or_default().1.push((link, j.drive, j.drive_damping));
             }
         }
@@ -59,7 +61,7 @@ impl World {
     /// its inertia is singular.
     fn kick_of(&self, tree: usize, (pushes, drives): Sources) -> Option<Vec<(DVec3, Sv)>> {
         let h = self.settings.step.value();
-        let t = self.trees.get(tree).filter(|t| !t.is_lone())?;
+        let t = self.trees.get(tree).filter(|t| !t.is_lone() && !self.all_untouched(t))?;
         if let Some(kick) = self.kick_of_one(t, &pushes, &drives) {
             return Some(vec![kick]);
         }

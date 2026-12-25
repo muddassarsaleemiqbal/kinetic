@@ -81,6 +81,8 @@ fn ground(sites: u32) -> MacroMap {
 pub fn scene(k: u32) -> Site {
     let sites = k.max(1);
     let mut world = World::new(Settings::default());
+    // Each machine on the solver that fits it (decision §1467).
+    world.set_machine_solver(true);
     let map = ground(sites);
     let mut machines: Vec<Box<dyn Machine>> = Vec::new();
     let (mut trenches, mut lanes, mut fields) = (Vec::new(), Vec::new(), Vec::new());

@@ -11,7 +11,7 @@ use kn_contact::{shared_point, tangents};
 use kn_implicit::{External, Given, Grip, Law, Side};
 use kn_math::{DVec3, det};
 
-use super::{Built, Island, Seats, World};
+use super::{Built, Seats, World};
 
 /// The fastest an overlap is drawn out where its bodies have no speed of their own for it, m/s (`kn-constraint`'s own).
 const MAX_PUSH: f64 = 3.0;
@@ -23,9 +23,9 @@ const SHARE: f64 = 4.0 / 9.0;
 const SELF_FIT: f64 = 1e-3;
 
 impl World {
-    /// Adds the rows of every contact point on `built` to `rows`, for a step of `h`: three a point, in the points' order.
-    pub(super) fn lend_touches(&self, built: &Island, seats: &Seats, h: f64, rows: &mut Vec<External>) {
-        for pair in built.touches.iter().filter_map(|&i| self.contacts.pairs().get(i)) {
+    /// Adds the rows of every contact point of the pairs `touches` to `rows`, for a step of `h`: three a point, in the points' order.
+    pub(super) fn lend_touches(&self, touches: &[usize], seats: &Seats, h: f64, rows: &mut Vec<External>) {
+        for pair in touches.iter().filter_map(|&i| self.contacts.pairs().get(i)) {
             let points = self.contacts.points_of(pair);
             let (qa, qb) = (self.pose_of(pair.a), self.pose_of(pair.b));
             let cap = |b: usize| self.bodies.get(b).and_then(|e| e.push_out).unwrap_or(MAX_PUSH);
@@ -94,7 +94,7 @@ impl World {
                 continue;
             };
             for p in run {
-                let [n, t1, t2] = [0, 1, 2].map(|k| island.solver.external(*next + k).impulse);
+                let [n, t1, t2] = [0, 1, 2].map(|k| island.works.external(*next + k).impulse);
                 p.blow = if n == 0.0 { 0.0 } else { 1.0 - kn_constraint::persisted(n * p.lambda_n, n * n) };
                 (p.lambda_n, p.lambda_t) = (n, [t1, t2]);
                 *next += 3;

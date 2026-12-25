@@ -215,6 +215,9 @@ pub struct World {
     /// The world as it stood before this step's solve, where a blow could break a member in it (`struck.rs`).
     #[serde(skip)]
     pub(crate) before: Option<Box<World>>,
+    /// The trees that sit out the part of a step being made (`world/machine/parted.rs`); `None` between steps.
+    #[serde(skip)]
+    pub(crate) sitting: Option<Vec<bool>>,
     /// What was found for those who asked since the last step (`asked.rs`): no part of the world's state.
     #[serde(skip)]
     pub(crate) asked: super::asked::Asked,
