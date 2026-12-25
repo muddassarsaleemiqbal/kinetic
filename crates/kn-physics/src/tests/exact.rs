@@ -355,7 +355,7 @@ fn arch(blocks: u32, radius: f64, thick: f64, steps: u32, grip: f64) -> f64 {
 /// The engine's own threshold, with twenty stones, lies between 0.13, where the arch falls, and 0.15, where it stands
 /// with 16 mm of settle: it needs stones about four tenths thicker than the mathematics says. Gate row R3 asks for it
 /// to stand at 0.115 and fall at 0.100, which it does not do yet, so this test reads only the two sides it is sure
-/// of. What the gap is NOT is in §1419 and §1453: not the manifold (a settled joint carries four to eight points,
+/// of. What the gap is NOT is in §1419 and §1454: not the manifold (a settled joint carries four to eight points,
 /// sitting on the stones' faces), not the step, not the contacts' own give, not the sweeps, and not friction, because
 /// a grip of 0.8 and a grip of 5 give the same threshold to the millimetre. It is per joint, because eight stones and
 /// twelve stand at 0.13 where twenty and forty fall, and about a fifth of it is left once the step is made fine.

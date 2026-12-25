@@ -33746,7 +33746,7 @@ Tried and turned down: asking for the machine with the most work left after ever
 
 **Left.** The arch, and the spinning block's stopping *distance* against a continuum pressure rather than four points, both of which wait for a convex shape. The simultaneity itself is not asserted: the engine's sleep brings both to zero in the same step, so the test would pass for the wrong reason.
 
-## 1453. What the stone arch's gap is not (`kn_physics::tests::exact::a_round_arch_stands_when_it_is_thick_and_falls_when_it_is_thin`; §1419; gate row R3) (2026-12-25)
+## 1454. What the stone arch's gap is not (`kn_physics::tests::exact::a_round_arch_stands_when_it_is_thick_and_falls_when_it_is_thin`; §1419; gate row R3) (2026-12-25)
 
 **Context.** The engine's round arch stands at a thickness of 0.15 of its mean radius and falls at 0.13, where Milankovitch's analysis says 0.1075 and Heyman's 0.106, and gate row R3 asks for 0.115 standing and 0.100 falling. §1419 ruled out friction (a grip of 0.8 and of 5 give the same threshold to the millimetre) and showed the gap is per joint (eight and twelve stones stand at 0.13 where twenty and forty fall), and guessed at the contact manifold: "each joint carries about three contact points where a face meeting a face has four corners". These are the measurements that follow from that guess, all on twenty stones of mean radius 1 m, three seconds at 60 frames a second.
 
