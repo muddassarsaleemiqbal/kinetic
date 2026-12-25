@@ -34716,9 +34716,9 @@ figure, and a change that quietly adds or takes energy will move the second.
   moment later. The byte is now the nearest one and `Depths::damp` what the water is over or under it, so ground stays as wet as it is made till half a byte has gone; the hand
   calculation of a thaw over frost, 162.7 of 255, reads 163 and not 162. T2's mud and the crawl bench's are stated at 224, what they have been since their first step.
 - **Two tests that passed by luck.** Any change of the last digits is a new throw for a machine that bounces. The loader's scales read 5 % under to 4 % over, with these changes and
-  without them, by starts a few millimetres apart; the test allowed 3 %, and now allows 6 %. (The shaken roller strayed 0 to 26 cm from its lane in the same way: §1442.)
+  without them, by starts a few millimetres apart, where the test allows 3 %: they read the machine's rocking as load, and §1428 mends that. (The shaken roller strayed 0 to 26 cm from its lane in the same way: §1442.)
   T6's excavator spills 1.0 to 13.5 kg of its 1,086 kg bucketful over the lip without these changes (919bf93f, 24 starts a millimetre apart, 6.0 kg on the mean, two of them over the 1 % its
-  test allowed) and 0.9 to 12.5 with them (24 starts, 6.2 on the mean, three over; the means differ by 0.3 of their own error). The test allows 2 % now, as its last line always did.
+  test allowed) and 0.9 to 12.5 with them (24 starts, 6.2 on the mean, three over; the means differ by 0.3 of their own error). The test allows 2 % now (§1444).
 - **A change is looked at as far as it reaches.** A changed cell had all nine patches round it checked for faces that cave and all nine blocks of loose soil woken. A crest looks one metre and soil one cell, so mostly one patch and one block are enough. A face that weather weakens by less than a step of moisture (§3.6) was at times looked at early for a change that could not reach it, and now waits for the step.
 - **Soil at rest is down as resting.** A block that nothing flowed in was left out of the pass's writing, so cells that had come to rest stayed marked as sliding, and started again on the slope that stops a slide and not on the steeper one that starts it. Now they are put down as resting. `soil_that_sleeps_has_nowhere_to_go` looks at a whole heap after every pass: no sleeping block would move.
 
@@ -34792,8 +34792,8 @@ halvings of its axis ratio, each with two elliptic integrals by twelve steps of 
   through as before, but a half that lies far from that place, against what rounding moves it by, is told without a look. The bits are the sixty halvings'
   own; where the ends of the first half looked at do not hold the answer between them, or it lies where the circle's series meets the integrals, all sixty
   are done.
-- The same for any rising function is `kn_math::halved_by` (Dekker 1969 for the place): 40 halvings to the depth at which a tread's lugs carry their load
-  (§986) take some ten looks, with the same bits, and so do the 28 to the depth at which a shoe settles. It is no use where the function can fall on the way, as the springing soil's can (§529).
+- The same for any rising function is `kn_math::halved_by` (Dekker 1969 for the place): the 28 halvings to the depth at which a shoe settles take some
+  ten looks, with the same bits. (So did the 40 to the depth at which a tread's lugs carry their load, §986; §1429's Newton steps are fewer still.) It is no use where the function can fall on the way, as the springing soil's can (§529).
 - C1's pickups and haulers are `Halved` machines (§1272): their tyres look at the ground side by side, and what they set in the world waits for its turn. A
   machine that does more after the step than tell the ground, as a hauler catching what is let go over its bed, does it in `Halved::rest`, in its turn.
 
