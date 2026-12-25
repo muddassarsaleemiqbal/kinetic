@@ -159,9 +159,17 @@ mod tests {
         let mut smoke = Smoke::default();
         (0..40).for_each(|_| smoke.step([(DVec3::ZERO, Watts::new(10e6))], DVec3::X * 5.0, dt));
         (0..20).for_each(|_| smoke.step([(DVec3::ZERO, Watts::new(10e6))], DVec3::Z * 5.0, dt));
-        let at = |age: f64| smoke.puffs().iter().find(|p| (p.age - age).abs() < 1e-9).unwrap().at;
-        assert!((at(25.0) - DVec3::new(75.0, at(25.0).y, 50.0)).length() < 1e-9, "{}", at(25.0));
-        assert!((at(5.0) - DVec3::new(0.0, at(5.0).y, 25.0)).length() < 1e-9, "{}", at(5.0));
+        // A puff is one batch of what the fire gave, so their ages run in steps of the gather's own second.
+        let nearest = |age: f64| {
+            let near = |p: &&&Billow| (p.age - age).abs();
+            *smoke.puffs().iter().min_by(|a, b| near(&a).total_cmp(&near(&b))).expect("a puff")
+        };
+        // Older than the ten seconds since the wind turned, it ran with the old wind first and then across it.
+        for age in [25.0, 5.0] {
+            let puff = nearest(age);
+            let (x, z) = (5.0 * (puff.age - 10.0).max(0.0), 5.0 * puff.age.min(10.0));
+            assert!((puff.at - DVec3::new(x, puff.at.y, z)).length() < 1e-9, "{age}: {}", puff.at);
+        }
         assert!(smoke.puffs().iter().all(|p| p.goes.length() < 8.0));
     }
 

@@ -119,7 +119,7 @@ impl Nose {
             self.built.bumper / (s - a).max(1e-9)
         };
         // Folded to its end, a rail gives no more.
-        let rail = if rail > 0.0 { rail * 2.0 * a / (a + s.min(a)) } else { f64::INFINITY };
+        let rail = if rail > 0.0 { rail * 2.0 * a / (a + s) } else { f64::INFINITY };
         (bumper.min(rail), rail < bumper)
     }
 

@@ -2,7 +2,7 @@ use kn_body::{BodyEntry, Material, Place, Pose};
 use kn_geom::{Shape, collider};
 use kn_math::{DQuat, DVec3};
 
-use super::Broad;
+use super::{Bounds, Broad};
 use crate::Now;
 use crate::narrow::MARGIN;
 
@@ -70,4 +70,15 @@ fn a_body_whose_swept_box_would_leave_its_bounds_has_escaped() {
     let at = |x: f64| read(&shape, Pose::at(DVec3::X * x), v);
     assert!(!broad.escaped(0, &entry, &at(0.020), 0.020, step), "within its bounds");
     assert!(broad.escaped(0, &entry, &at(0.023), 0.023, step), "its swept box leaves its bounds");
+}
+
+/// A box flung out past where a cell and the next are one number still covers a number of cells that ends.
+#[test]
+fn a_box_out_of_all_measure_covers_cells_that_end() {
+    for far in [1e3, 1e16, -1e17, 1e300, f64::INFINITY] {
+        let at = DVec3::new(far, -far, 0.5 * far);
+        let mut cells = 0;
+        Bounds { min: at - DVec3::ONE, max: at + DVec3::ONE }.for_each_cell(|_| cells += 1);
+        assert!((1..=64).contains(&cells), "{cells} at {far}");
+    }
 }

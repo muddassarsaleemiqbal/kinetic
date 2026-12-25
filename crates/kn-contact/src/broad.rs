@@ -23,6 +23,8 @@ use crate::path::Path;
 const CELL: f64 = 2.0;
 /// A box spanning more cells than this along any axis is tested against everything instead of gridded.
 const BIG: f64 = 24.0;
+/// The furthest cell that is told from the next, 2⁵²: a body flung further out than that, 10¹⁶ m, was walked cell by cell for ever.
+const FURTHEST: f64 = 4_503_599_627_370_496.0;
 /// How far an enlarged box reaches beyond the bounds, in metres (Box2D's `B2_AABB_MARGIN`).
 const FAT: f64 = 0.1;
 /// Cells between two entries of the cell directory.
@@ -84,10 +86,11 @@ impl Bounds {
     }
 }
 
-/// The grid cell of a coordinate, as a whole number of cells (`+0.0` for the cell at zero, never `-0.0`).
+/// The grid cell of a coordinate, as a whole number of cells (`+0.0` for the cell at zero, never `-0.0`). Past [`FURTHEST`],
+/// where one more no longer makes the next, and for what is no number, it is the cell at zero.
 fn cell(x: f64) -> f64 {
     let c = (x / CELL).floor() + 0.0;
-    if c.is_finite() { c } else { 0.0 }
+    if c.abs() < FURTHEST { c } else { 0.0 }
 }
 
 /// A cell's hash (a multiplicative mix of its coordinates' bits; Knuth, *TAOCP* vol. 3, section 6.4).

@@ -91,3 +91,12 @@ fn outside_the_rails_little_holds_it() {
     let (nose, [start, end], turned) = crash(1.1, 50.0 / 3.6);
     assert!(nose.met.is_none() && (end - start).abs() < 1.0 && turned.abs() < 1e-9);
 }
+
+/// 5 cm outside a rail the bumper's end would bear `M / 0.05` = 260 kN, so the rail gives first, by the bumper as a lever on both: at
+/// `2 a / (a + s)` = 1 / 1.05 of what it takes right before it.
+#[test]
+fn a_post_beside_the_rail_meets_the_lever() {
+    let nose = Nose::new(crash(0.0, 1.0).0.body, built(), RateLaw::MILD_STEEL);
+    let ((before, folds), (beside, still)) = (nose.gives(0.5, 0.0, 0.0), nose.gives(0.55, 0.0, 0.0));
+    assert!(folds && still && (beside / before - 1.0 / 1.05).abs() < 1e-12, "{beside} {before}");
+}
