@@ -34,8 +34,9 @@ pub fn sole_on(normal: DVec3, heading: DVec3, outward: DVec3) -> SoleTurn {
     let n = normal.normalize_or(DVec3::Y);
     let r = range(Joint::AnkleRight);
     // The slope along the foot raises the toes; across it, rolls the foot.
-    let pitch_raw = det::atan2(-n.dot(heading), n.y);
+    // The roll is taken in the pitched foot, about its own long axis: the two together turn the sole's normal onto `n`.
     let roll_raw = det::atan2(-n.dot(outward), n.y);
+    let pitch_raw = det::atan2(-n.dot(heading), det::hypot(n.y, n.dot(outward)));
     let pitch = det::clamp(pitch_raw, r.flexion[0].value(), r.flexion[1].value());
     let roll = det::clamp(roll_raw, r.abduction[0].value(), r.abduction[1].value());
     let clamped = (pitch - pitch_raw).abs() > 1e-12 || (roll - roll_raw).abs() > 1e-12;
@@ -84,6 +85,18 @@ mod tests {
         let t = sole_on(across, DVec3::X, DVec3::Z);
         assert!(t.clamped);
         assert!((t.roll.value().abs() - 22_f64.to_radians()).abs() < 1e-12, "{}", t.roll.value());
+    }
+
+    /// On ground that rises ahead and to the side at once, 20° and 15°, the sole still lies on it: pitched and rolled, its normal
+    /// is the ground's.
+    #[test]
+    fn sole_lies_on_a_slope_across_its_way() {
+        let (a, b) = (20_f64.to_radians(), 15_f64.to_radians());
+        let n = DVec3::new(-kn_math::det::tan(a), 1.0, kn_math::det::tan(b)).normalize();
+        for outward in [DVec3::Z, DVec3::NEG_Z] {
+            let t = sole_on(n, DVec3::X, outward);
+            assert!(!t.clamped && (t.rotation * DVec3::Y - n).length() < 1e-12, "{}", t.rotation * DVec3::Y);
+        }
     }
 
     /// Standing with one foot on a 180 mm stair, the pelvis drops just enough for the lower foot.

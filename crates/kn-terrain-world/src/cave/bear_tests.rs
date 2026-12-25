@@ -105,6 +105,18 @@ fn loads_on_one_block_add_up() {
     assert!(bear_pass(&mut world.clone(), &[a, b]) > 0);
 }
 
+/// The other axle, two metres and a half behind the wheel at the edge, stands on ground that does not go with the block: the face bears what it bears
+/// alone.
+#[test]
+fn a_load_behind_the_block_adds_nothing() {
+    let mut world = trench(SoilKind::Clay, 2);
+    let _ = settle(&mut world);
+    let one = breaks(SoilKind::Clay, 2, 1);
+    let both = |share: f64| bear_pass(&mut world.clone(), &[beside(share * one, 1), beside(one, 21)]);
+    assert_eq!(both(0.99), 0);
+    assert!(both(1.01) > 0);
+}
+
 /// Sheet piles down the face hold a sand trench that caves without them, and one with a wheel beside it; gone, both go.
 /// A plate whose foot hangs a metre over the floor holds nothing.
 #[test]

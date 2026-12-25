@@ -96,7 +96,11 @@ impl World {
     pub(crate) fn held_over(&self, cell: CellPos, kind: SoilKind, drowned: f64) -> Held {
         let state = self.condition(cell);
         let deep = f64::from(self.ground.base_moisture(cell)) / 255.0;
-        let drowned = self.table(cell).map_or(drowned, |t| drowned.min((self.surface(cell) - t.value()).max(0.0)));
+        // Under the bank's own top, whatever loose soil lies on it.
+        let drowned = self.table(cell).map_or(drowned, |t| {
+            let top = i32::try_from(self.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value();
+            drowned.min((top - t.value()).max(0.0))
+        });
         let mut ends = [TOPSOIL.value(), state.thawed.value(), state.frozen.value(), drowned, f64::INFINITY];
         ends.sort_unstable_by(f64::total_cmp);
         let mut from = 0.0;
@@ -298,4 +302,31 @@ fn change(patch: &mut FinePatch, cell: CellPos, moisture: u8, depths: Depths) ->
     let centimetres = |d: Depths| (d.frozen / 10_000_000, d.thawed / 10_000_000);
     let hard = |d: Depths| d.frozen > 0 && d.thawed == 0;
     [wetter || centimetres(was.1) != centimetres(depths), wetter || (hard(was.1) && !hard(depths))]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::macro_tile::MacroMap;
+    use crate::strata::Strata;
+
+    /// Clay with its water a metre down holds the same between one metre and two whether or not half a metre of loose soil lies on it, and less than dry clay.
+    #[test]
+    fn a_heap_on_the_bank_leaves_its_water_where_it_stands() {
+        let mut world = World::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Clay, 125_000)])));
+        let cell = CellPos::new(3, 3);
+        let under = |w: &World| w.hold(cell, SoilKind::Clay, [1.0, 2.0].map(Meters::new));
+        let dry = under(&world);
+        world.make(PatchKey::of(cell));
+        world.set_tables(vec![(PatchKey::of(cell), Meters::new(-1.0))]);
+        let wet = under(&world);
+        let half_a_metre = SoilKind::Clay.params().loose_density.value() * 0.5 / UNIT.value();
+        assert!(world.deposit(
+            cell,
+            SoilKind::Clay,
+            crate::relax::floor_u64(half_a_metre).unwrap().try_into().unwrap()
+        ));
+        assert_eq!(under(&world), wet);
+        assert!(wet.0 < dry.0, "{wet:?} {dry:?}");
+    }
 }

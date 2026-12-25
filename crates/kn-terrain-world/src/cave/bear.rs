@@ -12,11 +12,13 @@
 //!   where it stands, of exactly its mass; the relaxation runs it out over the toe, and what stood on it goes down
 //!   with it. Its sides and back are then faces for the next pass.
 //! - **Shoring** between a load and a toe raises the toe to its top (`shore.rs`).
+//! - **Water** in the ground weakens it by the weather's wetting alone here: what open water or the water table soaks from beside or below is the
+//!   caving pass's.
 
 use core::cell::RefCell;
 
 use kn_terrain_soil::{Slice, Slip, SoilKind};
-use kn_units::{Meters, Newtons};
+use kn_units::{Meters, Newtons, floor_i64};
 use rayon::prelude::*;
 
 use super::face::GRAVITY;
@@ -256,7 +258,7 @@ impl<'a> Line<'a> {
         let mut out: Vec<Slice> = (-behind..toe)
             .map(|n| Slice { top: Self::at(&self.bank, self.back, n), load: Self::at(&self.over, self.back, n) })
             .collect();
-        // Each load whose middle stands on the block, over the cells its contact covers along the line.
+        // Each load whose middle stands on the block's width, over the cells of it that its contact covers along the line: none for one behind it.
         let (dx, dz) = (float(self.way.dx), float(self.way.dz));
         let square = dx * dx + dz * dz;
         for l in loads {
@@ -266,7 +268,7 @@ impl<'a> Line<'a> {
                 continue;
             }
             let half = whole(0.5 * l.breadth.value() / self.pace);
-            let middle = whole(on + float(behind) + 0.5) - behind;
+            let Some(middle) = floor_i64(on + 0.5) else { continue };
             let covered = float(2 * half + 1) * self.pace;
             for n in middle - half..=middle + half {
                 if let Some(s) = usize::try_from(n + behind).ok().and_then(|i| out.get_mut(i)) {

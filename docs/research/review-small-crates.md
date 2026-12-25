@@ -1,4 +1,4 @@
-# A fresh review of forty-seven small crates and kn-implicit (quality gate row W3)
+# A fresh review of fifty-three small crates, kn-implicit and kn-terrain-world (quality gate row W3)
 
 Static review at 12e2142b by a session that wrote none of them (session 5), reading the code against the sources it cites and working the
 limits by hand. Locations are under each crate's `src/`.
@@ -312,3 +312,26 @@ Notes, left as they are:
 Checked and right: SPOOK's `Σ` and right side, a held row's spring and damper at the step's end, and a stop's sign; the hinge's second-order terms; Catto's gyroscopic step; the spatial inertia of merged cargo and its centripetal and gravity terms; the patch's Newton-Euler load, its twist and its tip; the capstan's
 ratio, its one row and the pushes that make it two tensions; the spool's layers; a rim's leaving and coming back; the ellipse's nearest point, Newton's step on `1 / size` and its tangent's stiffness; the hull and the four points a patch keeps; the box pair's fifteen axes, its clipping and its edges' closest points; the
 limit surface's scaling and the relaxing pass; the kept manifold's bound on how far a point can have moved; the elimination's fill, its updates' order, the shares' order, the partial factorisation's reach and the kept forward half; the dense kernels and where they keep the pivots' reciprocals.
+
+## The seventh round: kn-person, kn-person-motion, kn-person-interact, kn-person-crowd, kn-loadbench, kn-platform-mac and kn-terrain-world
+
+Read at c3bda01d by the same session, which wrote none of them. Three small faults, all mended, each with a test that failed before; none in kn-person, kn-person-interact, kn-person-crowd, kn-loadbench and kn-platform-mac.
+
+- **A sole on ground that slopes both ahead and to the side did not lie on it** (kn-person-motion, `foot.rs`). Its pitch and its roll were each taken as if the other were nought, and one after the other they left it a degree or two off a steep slope walked across. The roll is taken in the pitched
+  foot now, and the sole's normal is the ground's. On a slope walked straight up, or straight along, nothing changes.
+- **A load behind a block of ground weighed on it** (kn-terrain-world, `cave/bear.rs`). A wheel near a trench may bring down the ground from the trench's foot to a metre behind it, with whatever stands there. A load further back was put on the block's last cell instead of being left out, so that a truck's
+  far axle, two metres and a half behind the near one, helped to break an edge it did not stand on.
+- **Loose soil on a bank put its ground water deeper** (kn-terrain-world, `world/hold.rs`). How far down the water stands was measured from the top of whatever lay on the bank, and what the bank holds together with from the bank's own top: half a metre of spoil dried out half a metre of wet clay.
+
+Notes, left as they are:
+
+1. A climber looks for a sound rung at the next one and the one after it, and below two broken in a row waits there for good. Whether to come down is whoever sends them up's to say.
+2. Walkers in a lane keep going when they will be clear in time, though to step back might be sooner; the words say whichever is sooner.
+3. `PersonWorld::hash` holds the physiology's readouts and not the state under them, so that two worlds that will part in a minute can have one hash now.
+4. The slips under a load on an edge know the ground as the weather has wetted it, and not what open water or the water table has soaked from beside or below, which the caving pass does know. The module says so now.
+5. Ground that comes back under a sea has no water on it until the next second lays it again. A bank's own soaking is kept meanwhile, so it is weighed heavy and not held up for that second; only a change in that same second would look at it.
+
+Checked and right: Bollo's quintic; the walk ratio and the Froude limit; Minetti's polynomial; the footfall's look ahead and its swing's apex; minimum jerk; Tolani's limb with its swivel, and mirrored; Buss's damped least squares; a wheel turned hand over hand; the ladder's statics; NIOSH's bands; the critical headway of the
+Highway Capacity Manual; Helbing and Molnár's force and its ellipse; Tobler; the schedule's closed form; a level's hysteresis; what a person handed over keeps of their speed; macOS's classes and its clock. In the ground: the keys along the Z curve; Culmann's height, its quick test and the halvings; the look for steep crests a row at a
+time; a plate's line; the slip's slices and widths; what each cut gives to the tick, through fill, strata and ground raised over its own height; Boussinesq's rectangle (Das 2010, §10.10) and the kneading's share; a rut's soil and its berm; the memory's log scale, its rounding, and thin cuts that add up to one deep one; the relaxing pass, its
+shares by largest remainder, its nine blocks and who stays awake; a clod's rest; the table of places and the keys that move back (Knuth's Algorithm R); runs, regions and what is away; Bishop and Morgenstern's `r_u`; roofs, walls and crowns against the sun's slope; bilinear heights in whole numbers.
