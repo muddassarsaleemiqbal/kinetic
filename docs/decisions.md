@@ -37187,3 +37187,37 @@ dump and dig are the ones it was set for.
 Refused, and not by a feeling: the gain is 10 % of one scene's ground, against doubling a settling time that the design
 tuned by eye and wrote down. The way to T2's budget is level of detail, which is the user's to decide, and that is
 where it stands.
+
+## §1651 The weather reads a whole field that cannot change, and what it would take to stop it (2026-12-25, speed T4)
+
+T4-tillage stands at 3.11 ms of ground against a budget of 1.00. Where its step goes, by instruction count inside
+`Site::step` (8.29 M a step, one thread, eight frames after 240): the ground's own step 44.7 %, the rig's look (its
+wheels and tines reading the ground) 26.9 %, THE WEATHER'S TICK 18.4 %, the physics the rest. The weather tick reads
+every cell of every patch once a second, 1,024 cells a patch, about 600,000 instructions a patch.
+
+Counted what that reading finds (probe build, ten frames after 240): T4-TILLAGE 2,254 PATCH TURNS, 2,254 OF THEM
+CHANGED NOTHING, 100 %. T6-everything 34 % changed nothing. T2-mud 0 %: its mud is saturated and drying, so every cell
+moves every turn. So in a field at equilibrium the whole 18.4 % is spent learning that nothing happened, and in T2
+there is nothing to win.
+
+The rule that would stop it is the one the caving got in §1526: a patch whose turn changed nothing, under weather that
+is the same as that turn's, and that nothing has touched since, cannot change. `Weather` is `PartialEq`, so "the same
+weather" is exact and cheap to check. I built it and three tests stopped it, each naming a thing the set has to be
+carried through:
+
+- `a_restored_terrain_goes_on_as_the_saved_one` and `ground_put_away_and_brought_back_ends_as_ground_kept`: these
+  compare whole `Terrain`s with `==`, so the set is state like any other and has to be saved and restored with the
+  world. Adding it to `save/state.rs` and to the terrain's own saved tuple was not enough on its own.
+- `bodies_apart_change_the_ground_side_by_side_as_in_turn` (§1279): the step lends pieces of the world to threads, and
+  a set kept in `World` diverges between one thread and four, because each piece carries its own and the merge does
+  not reconcile it.
+
+So the set does not belong in `World` at all. It belongs in `Terrain`, which is not lent out and which already knows
+every patch its step touched: the commits name their cells (`Commit::edit::names`), the caving pass returns what it
+caved, the blocks with moving soil are `World::active`, and the water step names its own patches. A set there, added to
+the terrain's saved tuple, cleared for a patch when something touches it and when the weather differs from the last
+tick's, is exact and needs no new bookkeeping inside the world.
+
+Left to whoever owns the weather, with the numbers above. Not built here: a missed stir leaves a patch's water, frost
+or snow standing where it should have moved, which is a wrong answer in the thing the whole terrain rests on, and that
+wants the time to do properly rather than the end of a long day. Reverted whole; nothing of it is on main.
