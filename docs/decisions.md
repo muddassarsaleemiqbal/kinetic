@@ -36952,3 +36952,37 @@ fold in every step. Counting the patch-steps that press and do not saturate is a
 
 Left open with the ceiling written down, not taken, because the work itself is a change to how the solver holds a
 row and belongs with the one who owns the solver.
+
+## 1567. A tall stack's step split is its accuracy, not its waste (`kn-physics`, `MAX_SPLIT`) (2026-12-25)
+
+**Context.** Gate row F4 asks why Box3D runs loose bodies so much faster at equal error. With the biased pass now
+capped at four (§1566), Box3D's pyramid of 5,050 cubes still takes 538 ms a frame here. The profile says where:
+the world takes 3.6 to 4.8 substeps for every step although `Settings::substeps` is one, and the counter names
+the cause, which is not a tumbling cube but the load split, `load_splits(MAX_SPLIT)`. A hundred cubes stand on
+the bottom row, and a heavily loaded contact is given a finer step so that it does not sink.
+
+Measured on one machine, four threads, 60 frames of the pyramid, `bias_sweeps` four, changing only the cap:
+
+| `MAX_SPLIT` | 1 | 2 | 4 | 16 (today) |
+| --- | --- | --- | --- | --- |
+| a frame | 177.8 ms | 281.3 ms | 462.5 ms | 538.6 ms |
+| farthest a cube moved | 0.695 m | 0.175 m | 0.054 m | 0.047 m |
+
+**Decision.** Leave the cap at sixteen. The split is not waste: without it the pyramid is three times faster and
+the stack squashes by 695 mm rather than 47. Between four and sixteen there is a sixth of the time for 7 mm, and
+between two and four the stack begins to give way. An engine whose case is its accuracy does not spend that to
+look better on one benchmark scene.
+
+**What it says about F4.** The ratio to Box3D has to be read at equal error, and this is the curve that fixes
+our end of it: at 47 mm we pay 538 ms a frame, and the 178 ms we could pay buys a stack that has sunk two thirds
+of a cube's height. Box3D's 4.7 ms at 46 mm is therefore not met by any setting of this cap, and the gap belongs
+to the loose-contact work of `docs/design/loose-contacts.md`, not to a knob.
+
+**Rejected.** Capping at four for every world, which is a sixth of this scene's time and nothing on the eleven
+others, since their splits already sit under four. The arch, the card tower and the ten-to-one stack all lean on
+this split, and a sixth is not worth asking them to prove themselves again.
+
+**Left.** The split is still the whole world's: one heavily loaded island makes every other body take the fine
+substeps too. `lone_fast_set` already carries the machinery for stepping a subset finely, and refuses when the
+fast set's members pass half the bodies, which a loaded pile does at once. Making the load split per island, not
+per world, is the piece §125 leaves open, and the pyramid is the scene that would show it.
