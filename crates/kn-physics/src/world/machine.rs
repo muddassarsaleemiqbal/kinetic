@@ -129,7 +129,8 @@ struct Island {
     /// The external rows on it and the touching pairs, by their places in the world's lists, as last lent.
     own: Vec<usize>,
     touches: Vec<usize>,
-    /// Its rows as last put to the solver, kept for their storage.
+    /// Where its rows are written for its solver, which gives the last step's back in their place.
+    #[serde(skip)]
     rows: Vec<kn_implicit::External>,
 }
 
@@ -260,7 +261,7 @@ impl World {
     /// The working copy made again of the world as it stands, what is the same in it `kept` as it is; whether it could be.
     fn make_anew(&self, built: &mut Built, kept: bool) -> bool {
         let old = core::mem::replace(built, Built { islands: Vec::new(), seats: Seats::default() });
-        self.machines(Some(old).filter(|_| kept)).0.is_some_and(|anew| {
+        self.machines(kept.then_some(old)).0.is_some_and(|anew| {
             *built = anew;
             true
         })

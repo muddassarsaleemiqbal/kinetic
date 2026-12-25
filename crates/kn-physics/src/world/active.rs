@@ -129,7 +129,7 @@ impl World {
     /// two trees.
     pub(super) fn note_row(&mut self, ri: usize) {
         self.edit_rows();
-        if self.external_trees(ri).len() < 2 {
+        if self.trees_under(ri).into_iter().flatten().count() < 2 {
             self.active.row_edits += 1;
         }
     }

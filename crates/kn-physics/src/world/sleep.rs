@@ -107,7 +107,8 @@ impl World {
         let mut fast: Vec<Option<bool>> = seen.iter().map(|s| s.fast).collect();
         // So can a row that holds a rate: a jack's, a winch's.
         let drives = kn_articulation::drives(self.lone.roster.driven.iter().filter_map(|&ji| self.joints.get(ji)));
-        let rows: Vec<usize> = self.lone.roster.rated.iter().flat_map(|&ei| self.external_trees(ei)).collect();
+        let rows: Vec<usize> =
+            self.lone.roster.rated.iter().flat_map(|&ei| self.trees_under(ei).into_iter().flatten()).collect();
         for tree in drives.keys().map(|&(tree, _)| tree).chain(rows) {
             if let (Some(f @ Some(false)), Some(true)) = (fast.get_mut(tree), seen.get(tree).map(|s| s.strays)) {
                 *f = Some(true);
@@ -229,7 +230,7 @@ impl World {
     /// solve from when they wake.
     fn still_rows(&mut self) {
         let asleep: Vec<bool> = (0..self.externals.len())
-            .map(|ei| self.external_trees(ei).iter().all(|&t| self.trees.get(t).is_some_and(|x| x.asleep)))
+            .map(|ei| self.trees_under(ei).into_iter().flatten().all(|t| self.trees.get(t).is_some_and(|x| x.asleep)))
             .collect();
         for (e, still) in self.externals.iter_mut().zip(asleep) {
             if still {

@@ -99,15 +99,15 @@ impl External {
 
 impl Solver {
     /// Puts `rows` to the solver for the next step, in place of those before. The factor's pattern is found again only
-    /// where other bodies are joined than before: a row on one body adds nothing to it.
-    pub fn set_externals(&mut self, rows: &[External]) {
+    /// where other bodies are joined than before: a row on one body adds nothing to it. They change places with the last step's,
+    /// which `rows` holds after it.
+    pub fn set_externals(&mut self, rows: &mut Vec<External>) {
         let like = rows.len() == self.externals.len() && rows.iter().zip(&self.externals).all(|(a, b)| a.like(b));
-        self.externals.clear();
-        self.externals.extend_from_slice(rows);
+        core::mem::swap(&mut self.externals, rows);
         self.given.clear();
-        self.given.extend(rows.iter().map(|e| e.was));
+        self.given.extend(self.externals.iter().map(|e| e.was));
         if !like {
-            self.units = Unit::all(rows);
+            self.units = Unit::all(&self.externals);
             self.seat_units();
         }
     }

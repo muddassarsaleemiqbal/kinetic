@@ -156,13 +156,14 @@ impl Solver {
             );
             stiffen(bodies, (joints, &scratch.frames), ropes, group_of, pattern, factor, &mut scratch.stiffen_k, h);
             carry_on(bodies, group_of, (scratch, pattern), x);
-            for (body, c) in drags.iter() {
-                let Some(g_idx) = group_of[*body] else { continue };
-                factor.a[pattern.diag[g_idx]].iter_mut().zip(c.as_flattened()).for_each(|(to, c)| *to += h * c);
+            for (at, c) in drags.iter().filter_map(|(body, c)| Some((pattern.diag[group_of[*body]?], c))) {
+                factor.a[at].iter_mut().zip(c.as_flattened()).for_each(|(to, c)| *to += h * c);
             }
-            for g_idx in 0..n_body_groups {
-                scratch.base_diag[g_idx] = factor.a[pattern.diag[g_idx]];
-            }
+            scratch
+                .base_diag
+                .iter_mut()
+                .zip(&pattern.diag[..n_body_groups])
+                .for_each(|(kept, &at)| *kept = factor.a[at]);
         } else {
             start_again(group_of, scratch, pattern, factor, x);
         }
@@ -186,26 +187,16 @@ impl Solver {
             let gk = first + k;
             let ok = pattern.offset[gk];
             let blk = &mut factor.a[pattern.diag[gk]];
-            for r in 0..group.n {
-                if refill {
-                    blk[r * 6 + r] = -group.sigma[r];
-                }
-                x[ok + r] = group.rhs[r];
+            x[ok..ok + group.n].copy_from_slice(&group.rhs[..group.n]);
+            for r in (0..group.n).filter(|_| refill) {
+                blk[r * 6 + r] = -group.sigma[r];
             }
             for slot in 0..group.nb {
                 let Some(gb) = group_of[group.bodies[slot]] else { continue };
                 let (at, transposed) = pattern.edge[e];
                 e += 1;
-                let blk = &mut factor.a[at];
-                for r in (0..group.n).filter(|_| refill) {
-                    for c in 0..6 {
-                        let v = group.jac[r][slot][c];
-                        if transposed {
-                            blk[c * 6 + r] = v;
-                        } else {
-                            blk[r * 6 + c] = v;
-                        }
-                    }
+                if refill {
+                    lay_edge(&mut factor.a[at], group, slot, transposed);
                 }
                 if let Some((fr, force)) = drive {
                     let ob = pattern.offset[gb];
@@ -218,6 +209,15 @@ impl Solver {
                     units[u].push_on(slot, &mut x[ob..ob + 6]);
                 }
             }
+        }
+    }
+}
+
+/// Writes the rows of `group` on its body `slot` into their block, by rows or, `transposed`, by columns.
+fn lay_edge(blk: &mut [f64; 36], group: &Rows, slot: usize, transposed: bool) {
+    for (r, row) in group.jac.iter().enumerate().take(group.n) {
+        for (c, &v) in row[slot].iter().enumerate() {
+            blk[if transposed { c * 6 + r } else { r * 6 + c }] = v;
         }
     }
 }

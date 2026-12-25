@@ -423,7 +423,7 @@ impl World {
 
     /// Wakes the trees an external row's sides are on.
     pub(super) fn wake_external(&mut self, ei: usize) {
-        for tree in self.external_trees(ei) {
+        for tree in self.trees_under(ei).into_iter().flatten() {
             if let Some(t) = self.trees.get_mut(tree) {
                 t.asleep = false;
                 t.still_time = 0.0;
@@ -434,18 +434,19 @@ impl World {
 
     /// The trees an external row's sides are on.
     pub(crate) fn external_trees(&self, ei: usize) -> Vec<usize> {
-        let Some(e) = self.externals.get(ei) else { return Vec::new() };
-        e.sides
-            .iter()
-            .flatten()
-            .filter_map(|side| match *side {
-                ExternalSide::Body { body, .. } => self.tree_of(body),
-                ExternalSide::Dof { joint, .. } => match self.joints.get(joint).map(|j| j.place) {
-                    Some(JointPlace::Tree { tree, .. }) => Some(tree),
-                    _ => None,
-                },
-            })
-            .collect()
+        self.trees_under(ei).into_iter().flatten().collect()
+    }
+
+    /// The tree each of an external row's sides is on, side by side.
+    pub(super) fn trees_under(&self, ei: usize) -> [Option<usize>; 3] {
+        let tree = |side: ExternalSide| match side {
+            ExternalSide::Body { body, .. } => self.tree_of(body),
+            ExternalSide::Dof { joint, .. } => match self.joints.get(joint)?.place {
+                JointPlace::Tree { tree, .. } => Some(tree),
+                _ => None,
+            },
+        };
+        self.externals.get(ei).map_or([None; 3], |e| e.sides.map(|side| tree(side?)))
     }
 
     /// Clears the kept impulse of every external row on one of `bodies` or one of the joints `joints`.

@@ -59,7 +59,7 @@ fn pushes(force: DVec3) -> [Option<Side>; 3] {
 fn go(solver: &mut Solver, rows: &[External], steps: usize) {
     let mut rows = rows.to_vec();
     for _ in 0..steps {
-        solver.set_externals(&rows);
+        solver.set_externals(&mut rows.clone());
         solver.step();
         for (i, r) in rows.iter_mut().enumerate() {
             r.was = solver.external(i);
@@ -86,7 +86,7 @@ fn a_sliding_pair_takes_the_most_work_its_ellipse_can() {
         External { sides: pushes(DVec3::X), law: within(30.0), partner: Some(1), was: Given::default() },
         External { sides: pushes(DVec3::Z), law: within(20.0), partner: Some(0), was: Given::default() },
     ];
-    solver.set_externals(&rows);
+    solver.set_externals(&mut rows.to_vec());
     solver.step();
     let force = [0, 1].map(|i| solver.external(i).impulse / STEP);
     let v = solver.body_state(0).velocity;
@@ -161,7 +161,7 @@ fn a_block_rests_on_its_spring_and_its_grip_follows_its_weight() {
             let x = solver.body_state(0).at.y;
             let law = Law { soft, target: -k * x / (STEP * k + c), least: 0.0, most: f64::INFINITY, ..Law::default() };
             let grip = Law { grip: Some(Grip { normal: 0, mu, hold: 0.0 }), ..Law::default() };
-            solver.set_externals(&[
+            solver.set_externals(&mut vec![
                 External { sides: pushes(DVec3::Y), law, partner: None, was: was[0] },
                 External { sides: pushes(DVec3::X), law: grip, partner: None, was: was[1] },
             ]);

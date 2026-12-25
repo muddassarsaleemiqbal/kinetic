@@ -59,8 +59,11 @@ impl World {
             }
         } else {
             for ei in 0..self.externals.len() {
-                if let [a, b] = *self.external_trees(ei).as_slice() {
-                    sets.join(a, b);
+                let mut trees = self.trees_under(ei).into_iter().flatten();
+                if let Some(first) = trees.next() {
+                    trees.for_each(|other| {
+                        sets.join(first, other);
+                    });
                 }
             }
         }

@@ -10,13 +10,13 @@ use crate::{
     Settings, Shape, World,
 };
 
-/// A world with no gravity and two equal 0.2 m steel cubes, each hinged about x through its centre to a post of its
-/// own, turning at `spins`: the world, the two joints and each cube's moment of inertia about x.
-fn rotors(spins: [f64; 2]) -> (World, [JointId; 2], f64) {
+/// A world with no gravity and some equal 0.2 m steel cubes, each hinged about x through its centre to a post of its
+/// own, turning at `spins`: the world, the joints and each cube's moment of inertia about x.
+fn rotors<const N: usize>(spins: [f64; N]) -> (World, [JointId; N], f64) {
     let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
     let shape = Shape::cuboid(DVec3::splat(0.2));
     let inertia = crate::MassProperties::of(&shape, &Material::STEEL).inertia[0].value();
-    let mut joints = [JointId(0, 0); 2];
+    let mut joints = [JointId(0, 0); N];
     for (k, (slot, spin)) in joints.iter_mut().zip(spins).enumerate() {
         let at = DVec3::new(0.0, 2.0, 2.0 * f64::from(u8::try_from(k).unwrap()));
         let post = BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(at - DVec3::X * 0.4));
@@ -487,4 +487,29 @@ fn a_shaft_driven_by_oil_against_a_load_turns_at_the_rate_it_reads() {
         let (reads, turned) = (rate(&w, joints[0]), (angle(&w) - before) / h);
         assert!((reads - 5.0).abs() < 1e-9 && (turned - 5.0).abs() < 1e-9, "{load:?}: reads {reads}, turns {turned}");
     }
+}
+
+/// An epicyclic gear's three shafts, `u₀ + 2 u₁ − 3 u₂ = 0`, the second standing while the other two turn: it is one machine with
+/// them, so it does not fall asleep, and a torque `T` on the third's shaft alone moves it at once as the gear asks, by
+/// `6 T t / (14 I)`. A row on three trees joined none of them, and a sleeping shaft held the gear as if it were locked.
+#[test]
+fn a_shaft_that_stands_in_a_turning_epicyclic_gear_stays_awake() {
+    let (mut w, joints, i) = rotors([3.0, 0.0, 1.0]);
+    let side = |k: usize, j: f64| RowSide::Joint { joint: joints[k], j: DVec3::X * j };
+    let row = [side(0, 1.0), side(1, 2.0), side(2, -3.0)];
+    let holds = ExternalKind::Bounded { cap: 1e9, slope: 0.0, rate: 0.0 };
+    w.add_external_row(&row, holds).unwrap();
+    for _ in 0..960 {
+        w.step();
+    }
+    assert!(rate(&w, joints[1]).abs() < 1e-9 && (rate(&w, joints[0]) - 3.0).abs() < 1e-9);
+    let (torque, h) = (0.5, w.settings().step.value());
+    let on = Drive::Torque { torque: NewtonMeters::new(torque), damping: NewtonMeterSecondsPerRadian::new(0.0) };
+    w.set_joint_drive(joints[2], on);
+    for _ in 0..24 {
+        w.step();
+    }
+    let asked = 6.0 * torque * 24.0 * h / (14.0 * i);
+    let went = rate(&w, joints[1]);
+    assert!((went - asked).abs() < 1e-6 * asked, "it turns at {went} rad/s where the gear asks {asked}");
 }

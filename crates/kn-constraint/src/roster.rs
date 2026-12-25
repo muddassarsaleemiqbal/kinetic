@@ -125,14 +125,13 @@ impl Roster {
         self.told |= e.line.is_some() || matches!(e.kind, ExternalKind::Series { .. });
     }
 
-    /// The external rows on two trees, each its trees: what they join moves together.
+    /// The trees that the external rows join, in pairs: a row's first with each of its others. What they join moves together, the three
+    /// shafts of an epicyclic gear too.
     pub fn across(&self) -> impl Iterator<Item = [usize; 2]> {
-        self.sides.iter().filter_map(|sides| {
+        self.sides.iter().flat_map(|sides| {
             let mut trees = sides.iter().filter(|&&t| t != NO_TREE).map(|&t| usize::try_from(t).unwrap_or(usize::MAX));
-            match (trees.next(), trees.next(), trees.next()) {
-                (Some(a), Some(b), None) => Some([a, b]),
-                _ => None,
-            }
+            let first = trees.next();
+            trees.filter_map(move |other| first.map(|first| [first, other]))
         })
     }
 
