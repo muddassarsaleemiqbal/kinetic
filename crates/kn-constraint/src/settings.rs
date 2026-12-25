@@ -26,7 +26,9 @@ pub struct Settings {
     pub contact_sweeps: usize,
     /// The most sweeps the packed solver's biased pass gives one contact's rows, where `contact_sweeps` caps its
     /// relaxing pass (`lone/stages.rs`). At least one. Four of every five sweeps a step are the biased pass's, so a
-    /// pile's worst frame hangs on this one number; what it costs in holding a slope is measured in decision §1455.
+    /// pile's worst frame hangs on this one number. Four since decision §1566, where thirty-two was measured to buy
+    /// nothing: the held ladder of `tests::pour` moves 7.4 nm at four against 8.4 at thirty-two, of the 10 µm it is
+    /// allowed, and the stress collapse costs a third more at thirty-two. Decision §1455 has the cap's own history.
     pub bias_sweeps: usize,
     /// How fast a contact pressed out of rest swings back, Hz: its stiffness. A load `F` on a body of mass `m` sags it by `F / (m ω²)`,
     /// 0.28 mm for a body under its own weight at 30 Hz. The solver takes at most a quarter of its substeps' rate, so stiffer contacts than
@@ -53,7 +55,7 @@ impl Default for Settings {
             branch_blocks: true,
             detect_steps: 1,
             contact_sweeps: 32,
-            bias_sweeps: 32,
+            bias_sweeps: 4,
             contact_hertz: contact_hertz(),
         }
     }

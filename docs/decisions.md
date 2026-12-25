@@ -36859,3 +36859,41 @@ the cubes are measured in the tenth session's own harness, not in ours.
 **Found.** With §1505's numbers under it, 4 of 4 get out onto a barge of 150 t at 0.1, 0.3 and −0.3 m/s toward and from it and 0.6 m/s along it, in 24 to 62 s, with §1509 for getting up on it.
 
 **Tests.** `hauls_out_onto_a_barge_that_drifts`.
+
+## 1566. The pushing-out pass is capped at four sweeps, not thirty-two (`kn_constraint::Settings::bias_sweeps`) (2026-12-25)
+
+**Context.** §1455 gave the biased pass its own cap and left it at the relaxing pass's 32, with the measurement
+that mattered then: `kn_physics::tests::pour::a_ladder_its_foot_friction_holds_does_not_creep` failed at a
+biased cap of 8 and held at 16 and above, so the default kept two sweeps of margin over where the engine's own
+suite said a slope stopped holding. About a hundred and fifty decisions have landed since, among them the
+anchored contacts and the friction work, and that cost is no longer there to pay.
+
+Measured today on one machine, the test printing its own figure rather than only passing: the ladder's centre
+moves 7.4 nm at a cap of four, and 8.4 nm at eight, sixteen and thirty-two, against the 10 µm it is allowed. Four
+is not worse than thirty-two; it is a thousandth of the line either way.
+
+**What it buys**, the probe over 1,200 steps of the stress collapse, one machine, builds alternated:
+
+| biased cap | 32 | 16 | 8 | 4 | 2 |
+| --- | --- | --- | --- | --- | --- |
+| G-collapse | 59.8 | — | 48.0 | 40.9 | 39.8 ms a step |
+
+The knee is at four: two sweeps more buy a tenth of a millisecond, eight give half the gain back. Box3D's
+pyramid of 5,050 cubes, the widest gap in gate row F4, goes from 1,134 to 513 ms a frame over 60 frames, and its
+stack sinks 47.1 mm where it sank 45.0, a twentieth more for less than half the time.
+
+**Decision.** Default `bias_sweeps` to four. Ten of the twelve stress scenes come out bit for bit as before,
+because their biased pass settles inside four sweeps anyway: only G-collapse and H-pile change, and H-pile's
+time does not move. Every test that stands on `kn-constraint` was run against it: 2,251 of 2,251 pass, plus all
+398 of `kn-physics`, the held ladder, the block on the slope, #90's sliding weld and the stone arch among them.
+
+**Why the two passes differ.** The biased pass pushes overlaps out against a bias, which is a strong drive and
+converges in a few sweeps, and whatever it leaves is driven again at the next substep. The relaxing pass carries
+the contact's own impulses, friction and restitution with them, where the engine's precision cases live: §1563
+measured four sweeps there and eight `kn-physics` tests fail.
+
+**Rejected.** Two, which is a tenth of a millisecond faster on G and halves the margin for nothing. Sixteen,
+which is where §1455 left the lever and gives back more than half of what four buys.
+
+**Left.** The pyramid's remaining gap to Box3D, which is the loose-contact work of `docs/design/loose-contacts.md`,
+and the scene budgets on the Mac, which are set from runs there and not from this machine.
