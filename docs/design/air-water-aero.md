@@ -150,8 +150,8 @@ lift on that wing).
   $\alpha_s$. Pitching moment $C_m$ shifts the centre of pressure smoothly from $0.25 c$ (attached) to $0.50 c$ at
   $\alpha = 90^\circ$ and $0.75 c$ in reversed flow ($180^\circ$).
 - **Compressibility (Prandtl–Glauert + drag divergence):** For local Mach $M = V / a < 0.85$, lift slope scales by
-  $1 / \sqrt{1 - \min(M, 0.82)^2}$, and wave drag rises steeply above drag-divergence Mach $M_{dd}$ (Korn equation,
-  Mason 1990): $\Delta C_{d,w} = 20 \max(0, M - M_{dd})^4$.
+  $1 / \sqrt{1 - \min(M, 0.82)^2}$, and wave drag rises past the critical Mach $M_{crit} = M_{dd} - (0.1/80)^{1/3}$, a tenth short
+  of drag divergence $M_{dd}$ (Korn equation, Mason 1990): $\Delta C_{d,w} = 20 \max(0, M - M_{crit})^4$.
 
 ### 2.3 Control surfaces and hinge moments
 

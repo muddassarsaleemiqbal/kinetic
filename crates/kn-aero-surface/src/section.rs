@@ -10,8 +10,9 @@
 //!   drag are continuous with their slopes there.
 //! - **Centre of pressure:** at the quarter chord while attached, moving to 0.5 c at 90° and 0.75 c at 180° (§2.2).
 //! - **Compressibility:** the lift slope grows by Prandtl–Glauert's `1/√(1 − M²)`, held at `M = 0.82`, and wave drag
-//!   `20 (M − M_dd)⁴` rises past Korn's drag-divergence Mach number `M_dd = 0.87 − t/c − c_l/10` (Mason, *Analytic
-//!   models for technology integration in aircraft design*, AIAA 90-3262, 1990).
+//!   `20 (M − M_crit)⁴` rises past the critical Mach number `M_crit = M_dd − (0.1/80)^(1/3)`, which is where it has to start for its slope
+//!   to come to the 0.1 that defines divergence at Korn's `M_dd = 0.87 − t/c − c_l/10` (Mason, *Analytic models for technology integration
+//!   in aircraft design*, AIAA 90-3262, 1990).
 //!
 //! - **Reynolds number** ([`Section::at`]): away from the one its numbers are for, the greatest lift goes by 0.3 of itself for a tenfold change and the least drag as its `−1/6` power, which join the NACA 0012's 1.6 and 0.0058 at 6 million (Abbott & von
 //!   Doenhoff) with some 1.0 and 0.0093 at a third of a million (Jacobs & Sherman, NACA TR-586, 1937).
@@ -39,8 +40,9 @@ const KORN: f64 = 0.87;
 /// How the greatest lift goes with the Reynolds number, of itself for a tenfold change, the power that the least drag goes by, and the numbers that either is taken between.
 const SCALES: (f64, f64) = (0.3, -1.0 / 6.0);
 const BETWEEN: (f64, f64) = (1.0e5, 2.0e7);
-/// Wave drag's coefficient past drag divergence (§2.2).
+/// Wave drag's coefficient past the critical Mach number (§2.2), and how far short of drag divergence that is: `(0.1 / (4 · 20))^(1/3)`.
 const WAVE: f64 = 20.0;
+const EARLY: f64 = 0.107_721_734_501_594_2;
 
 /// An airfoil section's shape, as numbers: its lift slope, stall and drag polar.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -131,7 +133,7 @@ impl Section {
         };
         c.moment += self.moment * self.attached_weight(alpha, slope);
         let divergence = KORN - self.thickness - c.lift.abs() / 10.0;
-        let over = det::max(mach - divergence, 0.0);
+        let over = det::max(mach - (divergence - EARLY), 0.0);
         c.drag += WAVE * over * over * over * over;
         c
     }

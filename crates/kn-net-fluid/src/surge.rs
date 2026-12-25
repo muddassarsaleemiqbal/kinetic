@@ -15,9 +15,12 @@
 //! The line is solved as `REACHES` reaches by the method of characteristics on its own fixed step, the one every
 //! textbook sets out, with the Darcy friction of each reach: a reservoir at the top, a valve at the foot whose
 //! opening is `τ`, and the wave running up and down at `4 L / a` a cycle until friction has eaten it. Two things
-//! besides come out of it: where the pressure falls to the water's vapour pressure the column parts, and the slam
-//! when it comes back together is worse than the first surge; and an air vessel at the valve, a volume of gas on the
-//! line, takes the surge out of it.
+//! besides come out of it: where the pressure falls to the water's vapour pressure the column parts, and what it slams with when it
+//! comes back together can pass the first surge; and an air vessel at the valve, a volume of gas on the line, takes the surge out of it.
+//!
+//! A hollow is Wylie and Streeter's discrete one (chapter 8): it stands at a node at the vapour pressure, so the water either side goes its own
+//! way, `Q_in = (C⁺ − H_v)/B` and `Q_out = (H_v − C⁻)/B`, and it grows by the difference. Once it is filled again the two columns meet and the node
+//! is an ordinary one.
 
 use kn_units::{Meters, MetersPerSecond, Pascals, Seconds};
 
@@ -27,7 +30,7 @@ const REACHES: usize = 16;
 const G: f64 = 9.806_65;
 /// Water: its density, kg/m³, its bulk modulus, Pa, and its vapour pressure at 20 °C, Pa absolute.
 const WATER: (f64, f64, f64) = (998.2, 2.15e9, 2_340.0);
-/// The air a vessel holds is taken as perfect and its change as slow enough to stay at the one temperature.
+/// The exponent of a vessel's air: between one that keeps its heat, 1.4, and one that stays at the same temperature, 1 (Wylie and Streeter's 1.2).
 const GAS: f64 = 1.2;
 
 /// A pipe's make.
@@ -108,14 +111,33 @@ pub struct Surged {
     pub vessel: f64,
 }
 
+/// The water at one place along the line.
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    /// Its head, m.
+    head: f64,
+    /// The flow that comes to it from above and the flow that leaves it below, m³/s: the same but where the column has parted.
+    comes: f64,
+    leaves: f64,
+    /// The hollow there, m³.
+    hollow: f64,
+}
+
+impl Place {
+    /// Unbroken water at `head` going by at `flow`.
+    const fn whole(head: f64, flow: f64) -> Self {
+        Self { head, comes: flow, leaves: flow, hollow: 0.0 }
+    }
+}
+
 /// A line from a reservoir to a valve, solved by characteristics.
 #[derive(Clone, Debug)]
 pub struct Surge {
     spec: PipeSpec,
     /// The head the reservoir stands at above the valve, m.
     head: f64,
-    /// Each node's head, m, and the flow leaving it, m³/s.
-    nodes: Vec<(f64, f64)>,
+    /// The line from its reservoir to its valve.
+    nodes: Vec<Place>,
     /// The time step the reaches set, s, and `B = a / (g A)`.
     step: f64,
     b: f64,
@@ -154,7 +176,7 @@ impl Surge {
         let nodes = (0..=REACHES)
             .map(|i| {
                 let share = f64::from(u32::try_from(i).unwrap_or(u32::MAX)) / reaches;
-                (head - share * rubs, flow)
+                Place::whole(head - share * rubs, flow)
             })
             .collect();
         let mut out = Self {
@@ -178,7 +200,7 @@ impl Surge {
     /// Puts an air vessel holding `volume` m³ of gas on the line at the valve, its gas at the line's own pressure.
     pub fn vessel(&mut self, volume: f64) {
         let volume = volume.max(1e-6);
-        let p = self.at_valve().0 * G * WATER.0 + 101_325.0;
+        let p = self.at_valve().head * G * WATER.0 + 101_325.0;
         self.vessel = Some((volume, p * libm::pow(volume, GAS)));
     }
 
@@ -208,9 +230,9 @@ impl Surge {
         self.reading
     }
 
-    /// The head and flow at the valve.
-    fn at_valve(&self) -> (f64, f64) {
-        self.nodes.last().copied().unwrap_or((self.head, 0.0))
+    /// The water at the valve.
+    fn at_valve(&self) -> Place {
+        self.nodes.last().copied().unwrap_or(Place::whole(self.head, 0.0))
     }
 }
 
@@ -220,29 +242,23 @@ impl Surge {
         let was = self.nodes.clone();
         let (b, r) = (self.b, self.r);
         // The characteristic brought down from the node above, and up from the one below.
-        let down =
-            |i: usize| was.get(i - 1).map_or((0.0, 0.0), |&(h, q): &(f64, f64)| (h + b * q - r * q.abs() * q, q));
-        let up = |i: usize| was.get(i + 1).map_or((0.0, 0.0), |&(h, q): &(f64, f64)| (h - b * q + r * q.abs() * q, q));
+        let down = |i: usize| was.get(i - 1).map_or(0.0, |p| p.head + b * p.leaves - r * p.leaves.abs() * p.leaves);
+        let up = |i: usize| was.get(i + 1).map_or(0.0, |p| p.head - b * p.comes + r * p.comes.abs() * p.comes);
         let mut parted = false;
         for i in 1..REACHES {
-            let (cp, _) = down(i);
-            let (cm, _) = up(i);
-            let (mut head, mut flow) = (0.5 * (cp + cm), (cp - cm) / (2.0 * b));
-            // Where the water would be pulled below its vapour pressure the column parts and holds there.
-            if head < self.vapour() {
-                (head, parted) = (self.vapour(), true);
-                flow = (cp - head) / b;
-            }
+            let (cp, cm) = (down(i), up(i));
+            let whole = Place::whole(0.5 * (cp + cm), (cp - cm) / (2.0 * b));
+            let vapour = self.vapour();
             if let Some(n) = self.nodes.get_mut(i) {
-                *n = (head, flow);
+                *n = Self::hollowed(n.hollow, whole, (vapour, (cp - vapour) / b, (vapour - cm) / b), self.step);
+                parted |= n.hollow > 0.0;
             }
         }
         // The reservoir holds its head.
-        if let Some(n) = self.nodes.get_mut(0) {
-            let (cm, _) = up(0);
-            *n = (self.head, (self.head - cm) / b);
+        if let Some(n) = self.nodes.first_mut() {
+            *n = Place::whole(self.head, (self.head - up(0)) / b);
         }
-        self.valve(down(REACHES).0);
+        parted |= self.valve(down(REACHES));
         self.advance(parted);
     }
 
@@ -251,11 +267,22 @@ impl Surge {
         (WATER.2 - 101_325.0) / (WATER.0 * G)
     }
 
-    /// The valve at the foot, with its air vessel if it has one: what it passes at the head the line brings it.
-    fn valve(&mut self, cp: f64) {
+    /// A node that had a hollow of `hollow` after a step of `dt`: at the vapour's head, with what comes to it and what leaves it there, while that
+    /// leaves any of it, and `whole` once the water has met again.
+    fn hollowed(hollow: f64, whole: Place, (head, comes, leaves): (f64, f64, f64), dt: f64) -> Place {
+        if hollow <= 0.0 && whole.head >= head {
+            return whole;
+        }
+        let hollow = hollow + (leaves - comes) * dt;
+        if hollow > 0.0 { Place { head, comes, leaves, hollow } } else { whole }
+    }
+
+    /// The valve at the foot, with its air vessel if it has one: what it passes at the head the line brings it. Whether the water has parted there.
+    fn valve(&mut self, cp: f64) -> bool {
         let k = (self.was * self.open).powi(2) / (2.0 * self.across.max(1e-9));
         let least = self.vapour();
-        let (head, flow) = match self.vessel {
+        let was = self.at_valve().hollow;
+        let now = match self.vessel {
             // The gas it holds sets the head at the valve; the line's flow goes partly into the vessel.
             Some((gas, constant)) => {
                 let p = constant / libm::pow(gas.max(1e-6), GAS);
@@ -264,16 +291,19 @@ impl Surge {
                 let out = if k > 0.0 { b_root(0.0, k, head) } else { 0.0 };
                 let gas = (gas - (line - out) * self.step).clamp(1e-6, 1e3);
                 self.vessel = Some((gas, constant));
-                (head, line)
+                Place::whole(head.max(least), line)
             }
             None => {
                 let flow = if k > 0.0 { b_root(self.b, k, cp) } else { 0.0 };
-                (cp - self.b * flow, flow)
+                let whole = Place::whole(cp - self.b * flow, flow);
+                // Under the air's pressure the valve lets nothing out, and it is taken to let no air in.
+                Self::hollowed(was, whole, (least, (cp - least) / self.b, 0.0), self.step)
             }
         };
         if let Some(n) = self.nodes.last_mut() {
-            *n = (head.max(least), flow);
+            *n = now;
         }
+        now.hollow > 0.0
     }
 
     /// Moves the valve on and writes the reading.
@@ -290,7 +320,7 @@ impl Surge {
 
     /// Writes what the line is doing.
     fn observe(&mut self) {
-        let (head, flow) = self.at_valve();
+        let Place { head, comes: flow, .. } = self.at_valve();
         let pressure = head * WATER.0 * G;
         let (highest, lowest) = if self.shuts.is_some() {
             (self.reading.highest.max(pressure), self.reading.lowest.min(pressure))

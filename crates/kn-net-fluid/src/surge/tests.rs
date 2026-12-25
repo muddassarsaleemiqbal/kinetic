@@ -35,14 +35,15 @@ fn a_valve_shut_dead_gives_the_whole_joukowsky_rise_and_bursts_a_pn_16_main() {
     assert!(was > 1.0, "it ran at {was:.2} m/s");
     let still = line.reading().pressure;
     line.shut(Seconds::new(0.0));
-    for _ in 0..400 {
+    // Until the wave is back from the reservoir, 32 steps on: what comes after it parts the column, and its slam is another test's.
+    for _ in 0..31 {
         line.step();
     }
     let r = line.reading();
     let rise = r.highest - still;
     let joukowsky = line.spec().joukowsky(MetersPerSecond::new(was)).value();
     assert!(
-        (0.85..1.15).contains(&(rise / joukowsky)),
+        (0.97..1.03).contains(&(rise / joukowsky)),
         "the rise was {:.1} bar of {:.1}",
         1e-5 * rise,
         1e-5 * joukowsky
@@ -85,4 +86,34 @@ fn an_air_vessel_takes_the_surge_out_of_a_valve_shut_dead() {
     }
     let (alone, with) = (bare.reading().highest - still, helped.reading().highest - still);
     assert!(with < 0.5 * alone, "the vessel left {:.1} bar of {:.1}", 1e-5 * with, 1e-5 * alone);
+}
+
+/// A main with no friction under 50 m, its 2 m/s stopped dead. The wave comes back from the reservoir after `T = 2 L/a` and would pull the
+/// valve down as far as it rose, 276 m; the water parts there instead and stands at its vapour's −10.11 m. It then runs off from the valve
+/// at `2 − c`, `c = g (50 + 10.11)/a` = 0.4350 m/s, and `2 c` slower each `T`: −1.565, −0.695, 0.175, 1.045, 1.915 m/s. After four of them the
+/// hollow is 1.040 m of pipe long, which the fifth fills in 0.543 of a `T`. It is met at 1.915 m/s, `a v/g` = 264.6 m over the vapour's
+/// head, and what was still on its way up and back puts `2 × 60.11` on that at the end of the fifth: 374.7 m, over the first surge's 327.
+#[test]
+fn a_parted_column_comes_together_when_its_hollow_is_filled_and_slams_harder() {
+    let spec = PipeSpec { friction: 0.0, ..PipeSpec::MAIN };
+    let Some(mut line) = Surge::new(spec, Meters::new(50.0), MetersPerSecond::new(2.0)) else { panic!("no line") };
+    line.step();
+    line.shut(Seconds::new(0.0));
+    let wide = |line: &Surge| line.nodes.last().is_some_and(|n| n.hollow > 0.0);
+    let steps = |line: &mut Surge, until: bool| {
+        let mut n = 0.0;
+        while wide(line) != until && n < 1e4 {
+            line.step();
+            n += 1.0;
+        }
+        n * line.beat().value() / line.spec().there_and_back().value()
+    };
+    let (parts, lasts) = (steps(&mut line, true), steps(&mut line, false));
+    for _ in 0..30 {
+        line.step();
+    }
+    let most = line.reading().highest / (998.2 * 9.806_65);
+    println!("it parts after {parts:.3} T, for {lasts:.3} T, and slams to {most:.1} m");
+    assert!((parts - 1.0).abs() < 0.07 && (lasts - 4.543).abs() < 0.07, "{parts}, {lasts}");
+    assert!((most / 374.7 - 1.0).abs() < 0.03, "{most} m");
 }

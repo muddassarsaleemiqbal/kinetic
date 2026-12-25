@@ -6,7 +6,6 @@ use kn_aero_surface::Wrench;
 use kn_math::{DVec3, det};
 use kn_units::Seconds;
 
-use super::broken::cube;
 use super::element::{Air, Loads};
 use super::{Controls, Flap, Hub, Motion, Rotor, State, rough};
 use crate::{Propagator, ground};
@@ -216,7 +215,7 @@ impl State {
             Hub::Articulated => {
                 let mut at = 0.0;
                 for (b, flap) in self.flaps.iter_mut().enumerate() {
-                    let (psi, share) = (mid + spacing * at, cube(left(b)));
+                    let (psi, share) = (mid + spacing * at, rotor.share(left(b)));
                     if share > 0.0 {
                         let half = Flap { angle: flap.angle + 0.5 * h * flap.rate, rate: flap.rate };
                         let loads = air.blade((b, left(b)), psi, precone + half.angle, half.rate);
@@ -231,7 +230,7 @@ impl State {
                 }
             }
             Hub::Teetering => {
-                let shares = [cube(left(0)), cube(left(1))];
+                let shares = [rotor.share(left(0)), rotor.share(left(1))];
                 let whole = shares[0] + shares[1];
                 if let Some(flap) = self.flaps.first_mut().filter(|_| whole > 0.0) {
                     let half = Flap { angle: flap.angle + 0.5 * h * flap.rate, rate: flap.rate };

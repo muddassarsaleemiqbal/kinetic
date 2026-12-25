@@ -51,7 +51,7 @@ pub enum SpecError {
     CompressionRatio,
     /// Cylinder count outside 1–16, or a layout that cannot hold it.
     Cylinders,
-    /// Connecting rod shorter than 1.4 cranks or longer than 5.
+    /// Connecting rod shorter than 1.4 strokes or longer than 5.
     Rod,
 }
 

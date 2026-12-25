@@ -35814,3 +35814,33 @@ Every number stays as it was, bit for bit, in all eleven scenes. Counted with ca
 - **Lanes and ledges** read each point and each cell once for all the questions about it.
 
 Tried and taken out: carrying each line's next border along from cell to cell in place of finding it afresh. It came to a tenth more instructions, for a line crosses only some seven cells.
+
+## 1476. Wave drag starts at the critical Mach number, a tenth short of drag divergence (`kn-aero-surface` `section.rs`; gate row W3) (2026-12-25)
+
+A fresh reading (`docs/research/review-air-engines-and-fluids.md`) found the section's wave drag, `20 (M − M_dd)⁴`, counted from Korn's divergence Mach number. The law it is taken from (Lock's, as Mason gives it) counts from
+the **critical** one. Divergence is by its definition where the drag grows by 0.1 for each Mach number, so `80 (M_dd − M_crit)³ = 0.1` and `M_crit = M_dd − 0.10772`. Counted from `M_dd` the drag there was nothing in place of 0.0027, about a third of a thin
+section's own, and a tenth past it 0.002 in place of 0.037. The design's own line (`docs/design/air-water-aero.md` §2.2) had the same slip and is put right with it.
+
+It bites on propeller and rotor tips past some Mach 0.6 and on nothing slower: no scene of the ground or the roads moves by it. Test by hand: `wave_drag_has_its_slope_at_divergence`.
+
+## 1477. A parted water column keeps the size of its hollow (`kn-net-fluid` `surge.rs`; gate row W3) (2026-12-25)
+
+A main whose valve is slammed shut pulls its water apart when the wave comes back from the reservoir: the pressure cannot fall under the water's vapour. The line held the head there but kept no account of the hollow, so the water came to rest at the
+valve at once and the wave was lost in it. What the file promised, that the column slams when it comes together again, could not happen.
+
+Each node now has the flow that comes and the flow that leaves, and a hollow that grows by their difference (Wylie and Streeter's discrete vapour cavity). While there is any, the head is the vapour's; when it is filled the node is whole again and both columns
+meet at the speed they have. Without friction it can be followed by hand for a valve shut dead: 2 m/s under 50 m of head in a 100 mm main of 200 m parts after `T = 2 L/a`, stays so for 4.543 `T` and slams to 374.7 m, where the first surge was 327:
+`a_parted_column_comes_together_when_its_hollow_is_filled_and_slams_harder`. With the main's friction it slams to 370.5 m on sixteen reaches and to 370.7 on 256. The known weakness of the method stays: many small hollows closing one after another make spikes shorter than a reach, and it is not to be trusted where they fill more than a tenth of one.
+
+## 1478. A brittle member's pull is told from its push (`kn-structure` `member.rs`, `kn-articulation` `JointDesc::on_member`; gate row W3) (2026-12-25)
+
+What does not yield breaks where it is pulled (§1173): iron at 250 MPa pulled and 840 pressed, plain concrete at 2.9 and 30. A joint's load is what its child is given, so with `x` from the parent to the child a child that is pulled off is held back along `−x`. The frames' beams, the bending of booms
+and the welds' toes all read it so. `Section::stress` read it the other way round: a concrete post with a weight on it came apart at a tenth of what crushes it, and the same post hung from a beam held ten times what tears it. The one bench that shows it broke its arms by bending, which has no sign, and gave
+its pressed posts a push of the wrong sign, so nothing showed.
+
+- `JointLoad::axial` is the pull along the member, `−F_x`, and every section takes it from there.
+- **Which way a joint's `x` runs was never said.** Most run from the parent to the child, some back. `JointDesc::on_member` looks at which side of its anchor the child stands and turns the axial part to match, so a member is judged alike whichever way it was laid.
+- What a blow could break (`could_break`) is asked of a push and of a pull, whichever is worse.
+
+Steel, aluminium and rubber are judged by von Mises, which has no sign: nothing of theirs changes, and no scene of the core list holds a member that is brittle. `a_concrete_post_bears_what_a_hanger_of_it_does_not` has 100 kg on, and under, a post of 10 × 10 mm, by all eight ways of laying the joint: 9.8 MPa,
+a third of what crushes it and three times what tears it.

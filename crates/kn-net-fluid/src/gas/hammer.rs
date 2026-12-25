@@ -162,9 +162,9 @@ impl AirHammer {
         let (open, opens) = (x * x * (3.0 - 2.0 * x), if x < 1.0 { 6.0 * x * (1.0 - x) / over } else { 0.0 });
         let (rate, _) = self.spec.blows(w);
         let air = self.fill * (p + ATMOSPHERE.value());
-        // The rate goes with the root of the pressure it works with, and the band and the rate both follow the ice.
+        // The rate goes with the root of the pressure it works with, which the ice cuts, and the air with all of it.
         let share = 1.0 - self.ice;
-        let (full, slope) = (rate * air, share * (rate * self.fill + 0.5 * rate / w * air));
+        let (full, slope) = (rate * air, rate * self.fill + share * 0.5 * rate / w * air);
         (open * full, open * slope + share * opens * full)
     }
 }

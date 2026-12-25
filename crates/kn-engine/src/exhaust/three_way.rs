@@ -8,7 +8,7 @@
 //! ```
 //!
 //! **It ages by heat.** Its metals clump together, at the rate the EPA's bench ageing law gives (40 CFR 86.1823-08(d)(3)):
-//! `t_e = t exp(R/T_r − R/T)` with `R` = 17,500 K. An hour at 950 °C does as much as four at 850 or two hundred at 600. An aged one lights
+//! `t_e = t exp(R/T_r − R/T)` with `R` = 17,500 K. An hour at 950 °C does as much as three and a half at 850 or three hundred at 600. An aged one lights
 //! later and does less. **A dead plug kills it**: the unlit charge, fuel and air, burns in the catalyst and heats it by some 400
 //! to 500 K, which at full load ages it out in hours; two dead of four melt its cordierite, and a melted one chokes the pipe.
 //!

@@ -44,3 +44,22 @@ fn a_broken_blade_leaves_the_other_pulling() {
     let by_hand = (3.0 * inertia / (radius * radius)) * (0.5 * radius) * spin * spin * 0.75;
     assert!((force - DVec3::X * by_hand).length() < 1e-4 * by_hand, "{force} against {by_hand}");
 }
+
+/// The same on hinges a twentieth of the radius out: a rod from 0.05 to 1 of the radius that has the inertia `I` about its inner end weighs
+/// `3 I / 0.95²` over `R²`, its middle 0.525 out. Broken at half, 0.45 of it is left of 0.95, its middle at 0.275; at the hinge, nothing.
+#[test]
+fn a_hinge_out_from_the_shaft_moves_the_blades_weight_out() {
+    let mut rotor = light(Hub::Articulated);
+    let (radius, inertia, spin) = (rotor.blade.radius.value(), rotor.inertia.value(), 55.5);
+    rotor.hinge = kn_units::Meters::new(0.05 * radius);
+    let mass = 3.0 * inertia / (0.95 * 0.95 * radius * radius);
+    for (left, by_hand) in [(1.0, mass * 0.525), (0.5, mass * (0.45 / 0.95) * 0.275), (0.05, 0.0), (0.02, 0.0)] {
+        let by_hand = by_hand * radius * spin * spin;
+        let pull = rotor.pull(left, spin);
+        assert!((pull - by_hand).abs() <= 1e-9 * mass * radius * spin * spin, "{left}: {pull} N for {by_hand}");
+    }
+    let mut state = State::new(&rotor);
+    state.cut(&rotor, 1, 0.5);
+    let kept = 1.0 + (0.45_f64 / 0.95).powi(3);
+    assert!((state.inertia(&rotor).value() / inertia - kept).abs() < 1e-9);
+}

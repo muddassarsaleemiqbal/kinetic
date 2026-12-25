@@ -22,6 +22,17 @@ fn a_thin_airfoil_has_its_lift_slope() {
     assert!((fast.lift - 1.25 * 2.0 * PI * 5.0 * DEG).abs() < 1e-12, "lift at M 0.6 {}", fast.lift);
 }
 
+/// Drag divergence is where the drag grows by 0.1 for each Mach number: for 12 % of thickness and no lift at Korn's 0.87 − 0.12 = 0.75. Lock's
+/// `20 (M − M_crit)⁴` has that slope 0.10772 past where it starts, and has come to 0.0026930 there; at Mach 0.64 there is none yet.
+#[test]
+fn wave_drag_has_its_slope_at_divergence() {
+    let s = Section::thin(0.008);
+    let wave = |mach: f64| s.coefficients(Radians::new(0.0), mach).drag - 0.008;
+    let slope = (wave(0.751) - wave(0.749)) / 0.002;
+    assert!((slope - 0.1).abs() < 1e-5 && (wave(0.75) - 0.002_693_0).abs() < 1e-7, "{slope}, {}", wave(0.75));
+    assert!(wave(0.64).abs() < 1e-15, "{}", wave(0.64));
+}
+
 /// Broadside, at 90°, the section is a flat plate: Viterna–Corrigan's `c_d = C_D,max = 2.0` (the cap; AR 1,000),
 /// no lift, and the centre of pressure at mid-chord, so `c_m = −0.25 · 2.0 = −0.5` (to 1e-9). At 180° the lift is
 /// zero again, and the section is the same at −90° with lift and moment mirrored.
