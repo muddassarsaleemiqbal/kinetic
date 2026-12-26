@@ -153,6 +153,24 @@ every part at or above its slice target on `look.md` §1's scale. Any part under
 
 ---
 
+## 5b. Rules for drawing's own speed (from `research/speed-tricks-2026-12.md`, 2026-12-26)
+
+These bind whoever builds the look, and they are the drawing half of the user's word of 2026-12-25 that a trick is
+welcome if the player will not notice it.
+
+- **A screen, gauge or dial is not drawn while nobody looks at it.** Foundry's screen panels took up to a third of
+  its frame's drawing time, and caching them into one atlas, re-rendering one a frame, moved its benchmark 27 to
+  32 frames a second. Stormworks does the same. The rule is the user's own example, so it holds for every screen
+  Kinetic ever draws.
+- **What feeds a screen keeps running when something else depends on it.** A gauge that reads a pressure may stop
+  being drawn; the pressure itself is a network's state and goes on being solved. Only the drawing stops.
+- **A screen that comes back into view shows the state it would have had**, not a stale picture: it is redrawn
+  from the current reading on the frame it is seen again, so nothing pops.
+- **Near the player, nothing is cached or coarsened.** Foundry's atlas is used "only at far distances and smaller
+  resolutions"; ours likewise, and what is near stays exactly as good as it is now.
+- Nothing in these rules may change what the simulation computes, because the gate asks for the same bits on any
+  machine whether or not anyone is watching.
+
 ## 6. What the owner is asked, and when
 
 Nothing here waits before 2.24. The choices are in [`assets.md`](../design/assets.md) §6: own photographs and machine
