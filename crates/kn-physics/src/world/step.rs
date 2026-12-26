@@ -575,6 +575,16 @@ impl World {
     /// Hands the step's substeps to the profile, and when the step was split, the tree that split it.
     fn profile_split(&self) {
         kn_math::profile::count("world: steps", 1);
+        for t in self.trees.iter().filter(|t| !t.asleep) {
+            let riders: usize = t.links.iter().map(|l| l.riders.len().max(1)).sum();
+            let group = match riders {
+                0 | 1 => "awake bodies in groups of 1",
+                2..=5 => "awake bodies in groups of 2 to 5",
+                6..=20 => "awake bodies in groups of 6 to 20",
+                _ => "awake bodies in groups over 20",
+            };
+            kn_math::profile::count(group, u64::try_from(riders).unwrap_or(0));
+        }
         kn_math::profile::count("world: substeps", u64::try_from(self.substeps_now).unwrap_or(0));
         if self.substeps_now <= self.settings.substeps.max(1) {
             return;
