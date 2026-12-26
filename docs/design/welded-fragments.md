@@ -73,9 +73,24 @@ stress:
 | readings | 2,038,280 | 447 | 7 | 0 | 0 |
 
 A single-precision solve moves a load by about a part in ten million. The nearest the collapse ever reads is a
-thousandth, four orders of magnitude away, and it reads that seven times in 1,200 steps. So the break test cannot
+thousandth, four orders of magnitude away, and it reads that seven times in 1,200 steps. The other eleven stress
+scenes were held to the same question over 400 steps each and none reads within a hundred-thousandth either. So the break test cannot
 be flipped by the fast path's precision, and the loads do not need recovering in 64 bits. The counter stays in
 `breaks.rs` so that any other scene can be held to the same question before it is let in.
+
+## The margin excludes almost nothing but the break front
+
+The rule above lets a clump go fast while every member it holds stays under a margin of its strength. What that
+costs is the second measurement, from the same 2,038,734 readings:
+
+| using | under a tenth of its strength | under half | under nine tenths | over nine tenths |
+| --- | --- | --- | --- | --- |
+| readings | 1,967,323 | 56,651 | 8,634 | 6,126 |
+| share | 96.5 % | 2.8 % | 0.42 % | 0.30 % |
+
+At a margin of half, 99.3 % of readings qualify. Three readings in a thousand are over nine tenths of strength,
+and those are the break front itself, which is what the margin is there to keep out. So the margin costs the
+reach almost nothing: a clump is excluded when it is about to break, and that is the whole point of it.
 
 ## What would say it is wrong
 

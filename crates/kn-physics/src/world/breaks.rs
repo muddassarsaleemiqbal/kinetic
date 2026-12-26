@@ -90,6 +90,16 @@ impl World {
                         _ => "members further from breaking",
                     };
                     kn_math::profile::count(band, 1);
+                    // And how much of its strength it is using at all, which is what a margin for the fast path
+                    // would be set against.
+                    let u = stress.utilisation;
+                    let load = match u {
+                        _ if u < 0.1 => "members under a tenth of their strength",
+                        _ if u < 0.5 => "members under half their strength",
+                        _ if u < 0.9 => "members under nine tenths of their strength",
+                        _ => "members over nine tenths of their strength",
+                    };
+                    kn_math::profile::count(load, 1);
                 }
                 if stress.utilisation >= 1.0 {
                     over.push((stress.utilisation, ji));
