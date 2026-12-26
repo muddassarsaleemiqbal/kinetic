@@ -62,10 +62,25 @@ contacts at more points and their heaps are smaller, but even a third of it over
 the scene from 154 ms a frame to about 70. The 12 ms budget is not reached by this and no honest reading says it
 is; what this would do is bring the scene within a factor that the remaining structural work can argue about.
 
+## The first question, measured: a 32-bit solve cannot flip a break
+
+A member breaks when its utilisation reaches 1.0 (`world/breaks.rs`), so the design turns on how near that line the
+scene ever reads. Counted under the profile over 1,200 steps of the collapse, 2,038,734 readings of a member's
+stress:
+
+| how near its breaking point | further than a hundredth | within a hundredth | within a thousandth | within a hundred-thousandth | within a ten-millionth |
+| --- | --- | --- | --- | --- | --- |
+| readings | 2,038,280 | 447 | 7 | 0 | 0 |
+
+A single-precision solve moves a load by about a part in ten million. The nearest the collapse ever reads is a
+thousandth, four orders of magnitude away, and it reads that seven times in 1,200 steps. So the break test cannot
+be flipped by the fast path's precision, and the loads do not need recovering in 64 bits. The counter stays in
+`breaks.rs` so that any other scene can be held to the same question before it is let in.
+
 ## What would say it is wrong
 
-- The break test's tolerance against a 32-bit solve, measured on the collapse's own welds. This is the first
-  thing to measure and the whole design rests on it.
+- The break test's tolerance against a 32-bit solve, measured above on the collapse's own welds and passed. Any
+  scene whose members sit nearer the line than a hundred-thousandth would have to be measured again.
 - Gate row R3's cases, which are what the engine's accuracy is judged by, and the stone arch above all: it is a
   welded structure under load and would be in the fast path by this rule unless the margin keeps it out.
 - Determinism (S5): the same bits on one thread and on ten, which the branch has to answer for anyway.

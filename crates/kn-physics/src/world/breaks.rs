@@ -78,6 +78,19 @@ impl World {
             if let Some(m) = j.desc.member {
                 let stress = m.section.stress(&j.desc.on_member(&j.load), &m.material);
                 j.stress = Some(stress);
+                // How near its limit each member sits, for the welded-fragments design: a 32-bit solve moves a load
+                // by about a part in ten million, so only a member inside that band could break a step early or late.
+                if kn_math::profile::ENABLED {
+                    let d = (stress.utilisation - 1.0).abs();
+                    let band = match d {
+                        _ if d <= 1e-7 => "members within a ten-millionth of breaking",
+                        _ if d <= 1e-5 => "members within a hundred-thousandth of breaking",
+                        _ if d <= 1e-3 => "members within a thousandth of breaking",
+                        _ if d <= 1e-2 => "members within a hundredth of breaking",
+                        _ => "members further from breaking",
+                    };
+                    kn_math::profile::count(band, 1);
+                }
                 if stress.utilisation >= 1.0 {
                     over.push((stress.utilisation, ji));
                 }
