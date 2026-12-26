@@ -130,12 +130,20 @@ impl Soaked {
         self.stretches.iter().map(|s| s.checked).sum()
     }
 
-    /// How much the lowest reading of the last stretch differs from the lowest of the first, as a fraction of the
-    /// first's; `None` until there are two stretches with a reading each. This is the row's leak reading: a leak
-    /// lifts the floor the allocator falls back to, where the end reading only says where the swing stood.
+    /// How much the lowest reading of the last stretch differs from the lowest of the stretch the run settled in,
+    /// as a fraction of that one's; `None` until there are two stretches with a reading each. This is the row's
+    /// leak reading: a leak lifts the floor the allocator falls back to, where the end reading only says where
+    /// the swing stood.
+    ///
+    /// The baseline is the second stretch where the run has three or more, as row S3 asks for the memory
+    /// "after the first hour": a scene fills its world in its first stretch, so that stretch's floor is taken
+    /// while the terrain is still being churned and the caches filled, and M4's run of 2026-12-25 read 60.1 MB in
+    /// its first hour against 75.2 and 75.5 in its second and third. Counting the first would call the settling a
+    /// leak of 25 %, where between the settled stretches the floor moved 0.4 %.
     #[must_use]
     pub fn floor_drift(&self) -> Option<f64> {
-        let first = self.stretches.first()?.resident_low?;
+        let settled = if self.stretches.len() >= 3 { 1 } else { 0 };
+        let first = self.stretches.get(settled)?.resident_low?;
         let last = self.stretches.last()?.resident_low?;
         (self.stretches.len() >= 2 && first > 0.0).then(|| (last - first) / first)
     }

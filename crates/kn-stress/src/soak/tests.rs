@@ -78,7 +78,8 @@ fn the_drifts_are_the_last_stretch_against_the_first() {
         peak_mb: Some(102.0),
     };
     assert!((out.memory_drift().expect("two stretches with a reading") - 0.02).abs() < 1e-12);
-    assert!((out.floor_drift().expect("two stretches with a lowest reading") - 0.02).abs() < 1e-12);
+    // Three stretches, so the floor is read from the second, the one the run settled in: 101 to 102 MB.
+    assert!((out.floor_drift().expect("a settled stretch and a last one") - 1.0 / 101.0).abs() < 1e-12);
     assert!((out.frame_drift().expect("two stretches with frames") - 0.1).abs() < 1e-12);
     let one = Soaked { stretches: vec![stretch(10, 4.0, 100.0)], seconds: 1.0, peak_mb: None };
     assert_eq!(one.memory_drift(), None);
@@ -132,4 +133,27 @@ fn a_finished_stretch_reads_as_the_report_does() {
     assert!(line.ends_with("2 of 38243 frames did not balance\n"), "{line}");
     let blind = log_line(1, &Stretch { frames: 4, ..Stretch::default() });
     assert!(blind.contains("memory NaN to NaN MB"), "a machine that does not say still gets a line: {blind}");
+}
+
+/// A scene fills its world in its first stretch, so the floor of that stretch is not the floor of a settled run:
+/// row S3 asks for the memory after the first hour, and M4's run of 2026-12-25 read 60.1 MB in its first hour
+/// against 75.2 and 75.5 in its second and third.
+#[test]
+fn the_settling_stretch_is_not_the_floor_a_leak_is_read_against() {
+    let low = |low: f64| Stretch {
+        frames: 10,
+        average: 4.0,
+        worst: 4.0,
+        resident_mb: Some(low),
+        resident_low: Some(low),
+        resident_high: Some(low),
+        ..Stretch::default()
+    };
+    let settled = Soaked { stretches: vec![low(60.1), low(75.2), low(75.5)], seconds: 3.0, peak_mb: Some(99.9) };
+    let drift = settled.floor_drift().expect("three stretches with a lowest reading each");
+    assert!((drift - (75.5 - 75.2) / 75.2).abs() < 1e-12, "{drift}");
+    assert!(drift.abs() < 0.01, "the settled stretches are flat: {drift}");
+    let two = Soaked { stretches: vec![low(60.1), low(75.2)], seconds: 2.0, peak_mb: None };
+    let both = two.floor_drift().expect("two stretches");
+    assert!((both - (75.2 - 60.1) / 60.1).abs() < 1e-12, "with only two, both are read: {both}");
 }

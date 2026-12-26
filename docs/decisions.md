@@ -37390,3 +37390,20 @@ no body that moves may touch anything by its layers and nothing was found before
 not, since the search's own books are in it. M1 18.3 to 17.6 ms (four runs of each in turn).
 
 Test: hinged blocks whose layers touch nothing swing as they do beside a loose block far off, for whose sake their world searches.
+
+## 1612. A leak is read from the stretch a run settled in, not from the one that filled its world (`roadmap/phase-1-gate.md` row S3) (2026-12-25)
+
+§1459 had a long run judge its memory by the floor of its swing, the lowest reading the allocator falls back to,
+and compare the last stretch's floor with the first's. M4's run under that reading shows why the first is the
+wrong baseline: its hours read 60.1, 75.2 and 75.5 MB at their lowest. A scene fills its world in its first
+stretch, churning terrain and filling caches, so that stretch's floor is taken before the run has settled, and
+comparing against it calls 25 % of settling a leak where between the settled stretches the floor moved 0.4 %.
+
+Row S3 says it already: the memory at the end is to be within 1 % of "memory after the first hour". So
+`floor_drift` now takes the second stretch as its baseline where a run has three or more, and still compares both
+where a run has only two, since with two there is nothing else to compare. The 1 % allowance is untouched again.
+
+The alternative was to warm the scene up before the first stretch, as the shorter benches do. It was rejected
+because the row asks for four hours of a scene that has just been built, and a warm-up of the length that settles
+a machines scene, a quarter of an hour by this run, would be a quarter of the hour the row judges by; and because
+the first stretch's own numbers are worth having, the settling being the thing they show.
