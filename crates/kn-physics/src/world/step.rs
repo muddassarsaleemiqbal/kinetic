@@ -575,8 +575,26 @@ impl World {
     /// Hands the step's substeps to the profile, and when the step was split, the tree that split it.
     fn profile_split(&self) {
         kn_math::profile::count("world: steps", 1);
-        for t in self.trees.iter().filter(|t| !t.asleep) {
+        // How much of its strength the worst member of each tree is using, for the welded-fragments design: a
+        // clump may only go to a fast path while every member it holds is far from breaking.
+        let mut worst = vec![0.0_f64; self.trees.len()];
+        for j in self.joints.iter().filter(|j| j.place != kn_articulation::JointPlace::Broken) {
+            let Some(s) = j.stress else { continue };
+            for t in [self.tree_of(j.parent), self.tree_of(j.child)].into_iter().flatten() {
+                if let Some(w) = worst.get_mut(t) {
+                    *w = kn_math::det::max(*w, s.utilisation);
+                }
+            }
+        }
+        for (i, t) in self.trees.iter().enumerate().filter(|(_, t)| !t.asleep) {
             let riders: usize = t.links.iter().map(|l| l.riders.len().max(1)).sum();
+            let near = worst.get(i).copied().unwrap_or(0.0);
+            let fast = if near < 0.5 {
+                "awake bodies whose clump is far from breaking"
+            } else {
+                "awake bodies whose clump is near breaking"
+            };
+            kn_math::profile::count(fast, u64::try_from(riders).unwrap_or(0));
             let group = match riders {
                 0 | 1 => "awake bodies in groups of 1",
                 2..=5 => "awake bodies in groups of 2 to 5",

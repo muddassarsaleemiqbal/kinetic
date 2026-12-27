@@ -88,7 +88,9 @@ costs is the second measurement, from the same 2,038,734 readings:
 | readings | 1,967,323 | 56,651 | 8,634 | 6,126 |
 | share | 96.5 % | 2.8 % | 0.42 % | 0.30 % |
 
-At a margin of half, 99.3 % of readings qualify. Three readings in a thousand are over nine tenths of strength,
+At a margin of half, 99.3 % of readings qualify. Counted clump by clump rather than member by member, which is
+how the rule would read it, 2,211.4 of the collapse's 2,232.3 awake bodies a step sit in a clump whose worst
+member is under half its strength, and 20.9 a step in one that is not: the rule reaches 99.1 % of the scene. Three readings in a thousand are over nine tenths of strength,
 and those are the break front itself, which is what the margin is there to keep out. So the margin costs the
 reach almost nothing: a clump is excluded when it is about to break, and that is the whole point of it.
 
