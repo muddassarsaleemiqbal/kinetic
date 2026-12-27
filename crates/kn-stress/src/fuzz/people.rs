@@ -19,8 +19,10 @@ use crate::rng::Rng;
 /// Steps of the world to one of the case's, and how many of those what is asked of them holds.
 const BEATS: u32 = 10;
 const HOLDS: u32 = 18;
-/// The ground's half length, m, and how far from its middle blocks stand on it.
-const HALF: f64 = 200.0;
+/// The ground's half length, m, and how far from its middle blocks stand on it. Longer than anybody slides in the longest run: ten
+/// minutes down its steepest slope on ice, at the 15 m/s that the air lets them. Off the edge of one of 200 m they fell, and came to be
+/// under it.
+const HALF: f64 = 20_000.0;
 const NEAR: f64 = 6.0;
 /// The fastest any part of a person goes by themselves or in a fall, m/s: a sprinter's foot passes at 20 (estimate).
 const LIMBS: f64 = 45.0;
