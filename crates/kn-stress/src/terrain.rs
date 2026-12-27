@@ -28,5 +28,6 @@ mod wells;
 
 pub use budget::{TerrainBudget, TerrainKind};
 pub use halved::Halved;
+pub(crate) use site::far;
 pub use site::{Machine, Site, SiteSplit, Trace, Works};
 pub use wells::{Pump, Wells};

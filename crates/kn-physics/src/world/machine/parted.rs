@@ -40,7 +40,7 @@ impl World {
             self.stretch(own / kept);
             self.impulse_step = own;
         }
-        self.machine_substeps(built);
+        self.machine_parts(built);
         let (h, substeps) = (self.impulse_step, self.substeps_now);
         (self.impulse_step, self.substeps_now, self.contact_scale) = was;
         self.rise(&rest);
@@ -61,7 +61,7 @@ impl World {
             self.stretch(*kept / *own);
             self.sitting = None;
             if let Some(built) = &machine.built {
-                self.take_efforts(built, *kept);
+                self.take_efforts(built, *kept, |_| true);
             }
         }
         self.machine = Some(machine);
@@ -93,7 +93,7 @@ impl World {
     }
 
     /// The impulses of what does not sit out as `by` times as long a substep would have had them.
-    fn stretch(&mut self, by: f64) {
+    pub(super) fn stretch(&mut self, by: f64) {
         if by == 1.0 {
             return;
         }
@@ -122,18 +122,18 @@ impl World {
     }
 
     /// Sits the awake trees `who` out.
-    fn sit_out(&mut self, who: &[usize]) {
+    pub(super) fn sit_out(&mut self, who: &[usize]) {
         self.sitting = Some(self.mask(who));
         who.iter().for_each(|&t| self.set_asleep(t, true));
     }
 
     /// Takes them in again.
-    fn rise(&mut self, who: &[usize]) {
+    pub(super) fn rise(&mut self, who: &[usize]) {
         self.sitting = None;
         who.iter().for_each(|&t| self.set_asleep(t, false));
     }
 
-    fn set_asleep(&mut self, tree: usize, asleep: bool) {
+    pub(super) fn set_asleep(&mut self, tree: usize, asleep: bool) {
         if let Some(t) = self.trees.get_mut(tree) {
             t.asleep = asleep;
         }

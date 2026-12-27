@@ -10,6 +10,7 @@ use kn_terrain_world::{MacroCell, MacroMap, MacroTile, Strata};
 use super::YardSize;
 use crate::machines::field::Kind;
 use crate::shared::field_machine;
+use crate::terrain::far::Parts;
 use crate::terrain::mud::Lane;
 use crate::terrain::{Machine, dozer::heap, trench};
 use crate::traction::dozer::machine::dozer;
@@ -43,8 +44,9 @@ pub(super) struct Ground {
     /// The loose soil laid as the dozers' heaps.
     pub(super) placed: Ledger,
     pub(super) machines: Vec<Box<dyn Machine>>,
-    /// Their main bodies, in their order.
+    /// Their main bodies, in their order, and all of each one's, that first.
     pub(super) bodies: Vec<BodyId>,
+    pub(super) parts: Parts,
 }
 
 /// Where number `k` of a kind on `lines` works, m along z.
@@ -83,34 +85,39 @@ impl Ground {
     pub(super) fn new(world: &mut World, size: YardSize) -> Option<Self> {
         let map = map(size.haulers.div_ceil(HAULERS).max(1));
         let (mut machines, mut bodies): (Vec<Box<dyn Machine>>, Vec<BodyId>) = (Vec::new(), Vec::new());
+        let mut parts = Parts::new(world);
+        let mut stands = |world: &World, main: BodyId| {
+            bodies.push(main);
+            parts.built(world, main);
+        };
         let trenches: Vec<f64> = (0..size.excavators).map(|k| line(TRENCHES, k)).collect();
         for (id, &z) in (EXCAVATOR..).zip(&trenches) {
             let (machine, _, hull) = excavator(world, &map, (id, z))?;
             machines.push(machine);
-            bodies.push(hull);
+            stands(world, hull);
         }
         let heaps: Vec<f64> = (0..size.dozers).map(|k| line(HEAPS, k)).collect();
         for (id, &z) in (DOZER..).zip(&heaps) {
             let (machine, _, hull) = dozer(world, &map, (id, false), z)?;
             machines.push(Box::new(machine));
-            bodies.push(hull);
+            stands(world, hull);
         }
         for k in 0..size.loaders {
             let at = DVec3::new(LEVELLING, 0.0, line(HEAPS, k));
             let (machine, chassis) = field_machine(world, at, Kind::loader(), LOADER + 4 * k)?;
             machines.push(machine);
-            bodies.push(chassis);
+            stands(world, chassis);
         }
         for k in 0..size.haulers {
             let road = Lane { z: ROAD.z + SITE * f64::from(k / HAULERS), ..ROAD };
             let s = road.length() * f64::from(k % HAULERS) / f64::from(HAULERS);
             let hauler = Hauler::new(world, HAULER + k, (road, s), SPEED)?.stopping_at(LOADING);
-            bodies.push(hauler.front());
+            stands(world, hauler.front());
             machines.push(Box::new(hauler));
         }
         let mut terrain = Terrain::new(map);
         trench::pit(&mut terrain, &trenches);
         let placed = heap(&mut terrain, &heaps);
-        Some(Self { terrain, placed, machines, bodies })
+        Some(Self { terrain, placed, machines, bodies, parts })
     }
 }

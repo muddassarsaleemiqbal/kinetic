@@ -144,3 +144,32 @@ fn a_site_saved_goes_on_bit_for_bit() {
     let trip = go_on(yard(), yard(), 6, 6).unwrap();
     assert_eq!(trip.after[0], trip.after[1]);
 }
+
+/// The foreman far off, the machines on the ground go at 60 Hz and do the work they do at 240: over 8 s the excavator, the dozer, the
+/// loader and the hauler are within 50 mm of where they come to at every tick, the bank has lost as much to a twentieth, and the ledger still closes to
+/// the tick.
+#[test]
+fn far_machines_do_the_work_of_near_ones() {
+    let size = YardSize { cranes: 0, sets: 0, ..YardSize::SMALL };
+    let run = |full: bool| {
+        let yard = Yard::new(size).unwrap();
+        let mut yard = if full { yard.in_full() } else { yard };
+        let start: Vec<_> = yard.machines().collect();
+        for _ in 0..480 {
+            let _ = yard.frame();
+        }
+        assert!(yard.works().balanced());
+        assert_eq!(yard.faults(), (0, 0, 0));
+        let ends: Vec<_> = yard.machines().collect();
+        (start, ends, yard.works().dug())
+    };
+    let ((start, near, dug), (_, far, less)) = rayon::join(|| run(true), || run(false));
+    println!("{dug} and {less} ticks dug");
+    for ((a, b), from) in near.iter().zip(&far).zip(&start) {
+        let (apart, went) = ((*a - *b).length(), (*a - *from).length());
+        println!("{apart:.3} m apart after {went:.2} m");
+        assert!(apart < 0.05, "{a} and {b}");
+    }
+    let of = |n: u64| f64::from(u32::try_from(n >> 8).unwrap());
+    assert!((of(less) / of(dug) - 1.0).abs() < 0.05, "{less} of {dug}");
+}

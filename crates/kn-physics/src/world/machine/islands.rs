@@ -355,7 +355,17 @@ impl World {
         };
         let works = axles.map_or_else(whole, Works::Axles);
         let Draft { bodies, still, joints, couplings, .. } = draft;
-        Island { works, bodies, still, joints, couplings, own: Vec::new(), touches: Vec::new(), rows: Vec::new() }
+        Island {
+            works,
+            bodies,
+            still,
+            joints,
+            couplings,
+            own: Vec::new(),
+            touches: Vec::new(),
+            rows: Vec::new(),
+            out: false,
+        }
     }
 
     /// The draft's model body for world body `b`, which stands still, or a sleeper: a fixed one. `None` if it is gone.

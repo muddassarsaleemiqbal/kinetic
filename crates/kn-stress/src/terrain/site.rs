@@ -10,11 +10,11 @@ use kn_couple_terrain::{Boulders, Drainage, Rooted};
 use kn_couple_traction::Decks;
 use kn_dust::Cloud;
 use kn_math::DVec3;
-use kn_physics::{Quicker, World};
+use kn_physics::{BodyId, Quicker, World};
 use kn_terrain::Streamed;
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind, TICK};
-use kn_terrain_world::{CELL, CellPos, Design, PatchKey, Shore, World as Ground};
+use kn_terrain_world::{CELL, CellPos, Design, PatchKey, Shore};
 use kn_units::{Coulombs, Meters, Seconds};
 use kn_weather_synoptic::Sample;
 
@@ -24,6 +24,7 @@ use super::dusty::Dusty;
 use super::spade;
 use super::wells::{Pump, Wells};
 
+pub(crate) mod far;
 mod keep;
 mod machine;
 mod one;
@@ -76,6 +77,10 @@ pub struct Works {
     /// Whether [`Self::before`], and [`Self::after`] by which of the four steps from one settling of the soil to the next it is, are quicker here or on every thread.
     before: Quicker,
     after: [Quicker; 4],
+    /// The bodies of each of its machines, where they may have paces of their own (`site/far.rs`), and how many of the world's steps the
+    /// one being made stands for, for each: 0 for one that sits it out.
+    parts: Vec<Vec<BodyId>>,
+    turns: Vec<u32>,
 }
 
 impl Works {
@@ -101,6 +106,8 @@ impl Works {
             design: None,
             before: Quicker::default(),
             after: [Quicker::default(); 4],
+            parts: Vec::new(),
+            turns: Vec::new(),
         }
     }
 
@@ -390,27 +397,32 @@ impl Works {
                 self.machines.iter_mut().for_each(|m| m.paved(world, &laid));
             }
         }
+        self.take_turns(world);
+        for n in self.lengths() {
+            world.over(n, |world| self.look(world, n));
+        }
+        self.shore(world);
+    }
+
+    /// Has the machines whose coming step stands for `n` of the world's set their controls and rows.
+    fn look(&mut self, world: &mut World, n: u32) {
         let ground = self.terrain.world();
-        for m in &mut self.machines {
+        let mut machines = far::due(&mut self.machines, &self.turns, n);
+        for m in &mut machines {
             match m.halved() {
                 Some(half) => half.begin(world),
                 None => m.prepare(world, ground),
             }
         }
         let seen: &World = world;
-        let noted: Vec<_> = self
-            .machines
-            .par_iter_mut()
-            .with_max_len(1)
-            .map(|m| m.halved().map(|half| half.look(seen, ground)))
-            .collect();
-        for (m, notes) in self.machines.iter_mut().zip(noted) {
+        let noted: Vec<_> =
+            machines.par_iter_mut().with_max_len(1).map(|m| m.halved().map(|half| half.look(seen, ground))).collect();
+        for (m, notes) in machines.iter_mut().zip(noted) {
             if let (Some(half), Some(notes)) = (m.halved(), notes) {
                 world.take(notes);
                 half.set(world, ground);
             }
         }
-        self.shore(world);
     }
 
     /// Tells the ground of every plate its machines hold in it.
@@ -435,24 +447,9 @@ impl Works {
 
     fn take(&mut self, world: &mut World) -> f64 {
         let mut commits = core::mem::take(&mut self.commits);
-        let (seen, ground): (&World, &Ground) = (world, self.terrain.world());
-        let told: Vec<_> = self
-            .machines
-            .par_iter_mut()
-            .with_max_len(1)
-            .map(|m| m.halved().map(|half| half.tell(seen, ground)))
-            .collect();
-        let mut lists = Vec::with_capacity(told.len());
-        for (m, told) in self.machines.iter_mut().zip(told) {
-            match told {
-                Some(told) => {
-                    lists.push(told);
-                    if let Some(half) = m.halved() {
-                        half.rest(world, ground, &mut commits);
-                    }
-                }
-                None => m.commits(world, ground, &mut commits),
-            }
+        let mut lists = Vec::with_capacity(self.machines.len());
+        for n in self.lengths() {
+            world.over(n, |world| self.tell(world, n, &mut lists, &mut commits));
         }
         if let Some(b) = &mut self.boulders {
             b.watch(lists.iter().flatten().chain(&commits));
@@ -490,6 +487,26 @@ impl Works {
             d.step(&self.terrain, &mut self.machines, world, (self.weather.rain, dt));
         }
         ground
+    }
+
+    /// What the machines whose step stood for `n` of the world's did to the ground: a list each of those in halves, the rest on `commits`.
+    fn tell(&mut self, world: &mut World, n: u32, lists: &mut Vec<Vec<Commit>>, commits: &mut Vec<Commit>) {
+        let ground = self.terrain.world();
+        let mut machines = far::due(&mut self.machines, &self.turns, n);
+        let seen: &World = world;
+        let told: Vec<_> =
+            machines.par_iter_mut().with_max_len(1).map(|m| m.halved().map(|half| half.tell(seen, ground))).collect();
+        for (m, told) in machines.iter_mut().zip(told) {
+            match told {
+                Some(told) => {
+                    lists.push(told);
+                    if let Some(half) = m.halved() {
+                        half.rest(world, ground, commits);
+                    }
+                }
+                None => m.commits(world, ground, commits),
+            }
+        }
     }
 
     /// Whether every tick is where it should be: the loose soil on the ground and in the air, the soil cut and not

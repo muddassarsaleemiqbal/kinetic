@@ -244,6 +244,7 @@ impl World {
                 *slot = p;
             }
         }
+        self.paced.take_in(&other.paced, body);
         self.trees.extend(other.trees.iter().map(|t| {
             let mut t = t.clone();
             for link in &mut t.links {

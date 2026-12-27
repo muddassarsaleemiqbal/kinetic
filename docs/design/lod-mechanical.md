@@ -152,7 +152,7 @@ joints; `World::swap_out` and `World::swap_back` make the exchange. The slide fo
 not the hub, or the side force's lift is wrong and the car rides millimetres off. Held functions are named by the caller or
 locked (§4). A brake on a wheel turns its carrier as the linkage does, and the wheels follow a held rack that moves (decision
 §1178). A machine that is no wheeled vehicle is reduced by `Locker` (§4), one degree of freedom for each function that moves. The
-rates of §7 wait for #40.
+rates of §7 are built (decision §1662), but for 30 Hz.
 
 At **LOD2** (typically `150 m – 1,500 m` from the player, up to `1,000` vehicles simultaneously in view per `PLAN.md`
 §3.1), simulating individual double-wishbone control arms, steering knuckles, tie rods, live axles, anti-roll bars,
@@ -263,8 +263,12 @@ at exact static equilibrium. On wake, `sleep_pose` matches `wake_pose` to `0.0 m
 ## 7. Multi-rate island stepping (240 Hz / 60 Hz / 30 Hz)
 
 **As built (decision §557).** For machines in worlds of their own: `World::set_step`, `kn_lod_mech::{Pace, guards_meet}` and
-`World::{recount, absorb}`. A reduced tree's springs are rows of the solver. Islands of one world still step together (#40).
-Near the player too, a machine of the machine solver at ease is stepped once a frame (decision §1670, `kn_lod_mech::Ease`).
+`World::{recount, absorb}`. A reduced tree's springs are rows of the solver.
+Machines of one world have paces of their own since decision §1662 (`World::{set_pace, due, over}`): one on the machine
+solver, apart from every other, sits out the steps between and makes them up in one; it goes at every step while anything
+is within §7.2's guard of it. The building site's machines on the ground go at 60 Hz past 60 m. Not built: 30 Hz with a
+pose drawn between. Near the player too, a machine of the machine solver at ease is stepped once a frame (decision §1670,
+`kn_lod_mech::Ease`).
 
 Running far vehicles at `60 Hz` (LOD1) or `30 Hz` (LOD2) cuts their CPU cost by **`4×` to `8×`** on top of tree
 reduction — without dropping a single conserved quantity.

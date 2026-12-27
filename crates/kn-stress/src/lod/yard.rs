@@ -135,6 +135,8 @@ pub struct Yard {
     film: Option<[DVec3; 2]>,
     flow: Option<(DVec3, f64)>,
     pinned: [usize; 8],
+    /// Whether every machine on the ground goes at every tick, wherever the player is ([`Yard::in_full`]).
+    full: bool,
     /// The work units of what is held.
     cost: WorkUnits,
     changes: u64,
@@ -148,10 +150,10 @@ impl Yard {
     pub fn new(size: YardSize) -> Option<Self> {
         let cranes = (0..size.cranes).map(Crane::new).collect::<Option<Vec<_>>>()?;
         let mut world = World::new(Settings { step: Seconds::new(DT_COUPLED), ..Settings::default() });
-        let Ground { terrain, placed, machines, bodies } = Ground::new(&mut world, size)?;
+        let Ground { terrain, placed, machines, bodies, parts } = Ground::new(&mut world, size)?;
         // Each machine on the soil by itself (docs/decisions.md §1460).
         world.set_machine_solver(true);
-        let works = Works::new(terrain, Weather::default(), machines).with_placed(placed);
+        let works = Works::new(terrain, Weather::default(), machines).with_placed(placed).paced(parts);
         let mut farm = Farm::fleet(usize::try_from(size.sets).ok()?)?;
         farm.set_sharing(Sharing::Line);
         let mut manager = Manager::new(SIM_BUDGET_WU);
@@ -175,6 +177,7 @@ impl Yard {
             film: None,
             flow: None,
             pinned: [0; 8],
+            full: false,
             cost: WorkUnits(0),
             changes: 0,
             steps: 0,
@@ -217,6 +220,12 @@ impl Yard {
     pub(super) const fn lead(&mut self, eye: DVec3, budget: WorkUnits) {
         self.eye = Some(eye);
         self.manager.set_budget(budget);
+    }
+
+    /// The same site, its machines on the ground stepped at every tick however far off: what the far ones' slower pace is held against.
+    #[must_use]
+    pub fn in_full(self) -> Self {
+        Self { full: true, ..self }
     }
 
     /// Sets a camera down on it, at the first of `film` and looking at the second, or takes it away.
@@ -299,6 +308,9 @@ impl Yard {
         for (id, tier) in done.prefetch {
             self.manager.prepared(id, tier);
         }
+        let first = self.cranes.len();
+        let whole = |k: usize| self.full || held.get(first + k).is_some_and(|p| p.any());
+        self.works.seen_from(&mut self.world, foreman, whole);
         for (id, c) in (0u32..).zip(&mut self.cranes) {
             c.gauged = held.get(usize::try_from(id).unwrap_or(usize::MAX)).is_some_and(|p| p.any());
         }

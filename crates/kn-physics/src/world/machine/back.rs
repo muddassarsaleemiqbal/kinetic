@@ -148,7 +148,7 @@ impl World {
             return false;
         }
         self.take_loads(built, h);
-        let whole = built.islands.par_iter_mut().filter(|i| matches!(i.works, Works::Whole(_)));
+        let whole = built.islands.par_iter_mut().filter(|i| !i.out && matches!(i.works, Works::Whole(_)));
         whole.for_each(|island| {
             for part in &mut island.bodies {
                 part.told = self.trees.get(part.tree).and_then(|t| t.links.get(part.link)).map(|l| (l.pose, l.v));
@@ -194,7 +194,7 @@ impl World {
         let trees = self.trees.par_iter_mut().with_min_len(TREES).zip(&built.seats.tree).enumerate();
         trees.for_each(|(ti, (tree, &island))| {
             let Some(island) = island.filter(|_| !(tree.links.is_empty() || lost.contains(&ti))) else { return };
-            let Some(works) = built.islands.get(island).map(|i| &i.works) else { return };
+            let Some(works) = built.islands.get(island).filter(|i| !i.out).map(|i| &i.works) else { return };
             let state = |body: usize| built.state(island, body);
             if let Some(s) = tree.links.first().filter(|l| l.parent == Parent::Free).and_then(|l| state(l.body)) {
                 (tree.root_v, tree.root_w) = (s.velocity, s.spin);
@@ -245,7 +245,7 @@ impl World {
     fn take_loads(&mut self, built: &Built, h: f64) {
         self.joints.par_iter_mut().with_min_len(LISTED).enumerate().for_each(|(ji, j)| {
             let Some((island, k)) = built.seats.joint(ji) else { return };
-            let solver = match built.islands.get(island).map(|i| &i.works) {
+            let solver = match built.islands.get(island).filter(|i| !i.out).map(|i| &i.works) {
                 Some(Works::Whole(solver)) => solver,
                 Some(Works::Axles(axles)) => {
                     j.load = axles.load(k);
@@ -265,10 +265,12 @@ impl World {
                 j.before = [r.force.x, r.force.y, r.force.z, 0.0, 0.0, 0.0];
             }
         });
-        self.take_efforts(built, h);
+        self.take_efforts(built, h, |i| !i.out);
         let rows = self.externals.par_iter_mut().with_min_len(LISTED).zip(&built.seats.row);
         rows.for_each(|(e, on)| {
-            if let Some((island, i)) = on.and_then(|(island, i)| Some((built.islands.get(island)?, i))) {
+            if let Some((island, i)) =
+                on.and_then(|(island, i)| Some((built.islands.get(island).filter(|i| !i.out)?, i)))
+            {
                 rows::keep(e, island.works.external(i), h);
             }
         });
@@ -278,9 +280,9 @@ impl World {
         }
     }
 
-    /// The couplings' efforts, and their impulses over a step of `h`.
-    pub(super) fn take_efforts(&mut self, built: &Built, h: f64) {
-        for island in &built.islands {
+    /// The couplings' efforts, and their impulses over a step of `h`, for those `of` the machines.
+    pub(super) fn take_efforts(&mut self, built: &Built, h: f64, of: impl Fn(&Island) -> bool) {
+        for island in built.islands.iter().filter(|i| of(i)) {
             for (k, &ci) in island.couplings.iter().enumerate() {
                 if let Some(c) = self.couplings.get_mut(ci) {
                     c.load = island.coupling_effort(k);
@@ -292,7 +294,10 @@ impl World {
 
     /// The end of a step the machine solver took: the forces put on it spent, and its pins' friction by their load.
     pub(crate) fn machine_finish(&mut self) {
-        self.trees.par_iter_mut().with_min_len(LISTED).flat_map_iter(|t| &mut t.links).for_each(|l| {
+        let paced = &self.paced;
+        // What was put on one that sat the step out is still to act.
+        let made = self.trees.par_iter_mut().with_min_len(LISTED).enumerate().filter(|(t, _)| !paced.sits_out(*t));
+        made.flat_map_iter(|(_, t)| &mut t.links).for_each(|l| {
             (l.force, l.torque) = (DVec3::ZERO, DVec3::ZERO);
             for r in &mut l.riders {
                 (r.force, r.torque) = (DVec3::ZERO, DVec3::ZERO);

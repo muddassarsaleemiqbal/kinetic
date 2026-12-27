@@ -133,6 +133,9 @@ struct Island {
     /// Where its rows are written for its solver, which gives the last step's back in their place.
     #[serde(skip)]
     rows: Vec<kn_implicit::External>,
+    /// Whether it sits the part of a step being made out, another's by its pace (`world/paced.rs`).
+    #[serde(skip)]
+    out: bool,
 }
 
 /// What a machine is solved by.
@@ -176,6 +179,13 @@ fn coordinate(l: &kn_articulation::Link) -> Option<(f64, f64)> {
     }
 }
 
+impl Machine {
+    /// Each tree's machine, where this took the last step of it.
+    pub(super) fn seated(&self) -> &[Option<usize>] {
+        self.built.as_ref().map_or(&[], |b| &b.seats.tree)
+    }
+}
+
 impl World {
     /// Lets the implicit machine solver step this world whole, each step that it can (`machine.rs`), or no longer. Its
     /// answer is not the other solver's bit for bit; both are the same machine to their order.
@@ -208,7 +218,7 @@ impl World {
         let taken = match (machine.built.as_mut(), machine.refused) {
             (None, _) => Taken::Own,
             (Some(built), None) => {
-                self.machine_substeps(built);
+                self.machine_parts(built);
                 // The other solver plans afresh when it is next asked.
                 self.lone.planned = false;
                 let asleep = self.sleepers();
@@ -223,6 +233,61 @@ impl World {
         machine.stepped = taken == Taken::Whole;
         self.machine = Some(machine);
         taken
+    }
+
+    /// The step on the machine solver, those of each length by themselves where some have a pace of their own (`world/paced.rs`): what the
+    /// world's step is for them is then as long, and the impulses kept between steps are brought to it and back.
+    fn machine_parts(&mut self, built: &mut Built) {
+        if self.paced.is_empty() {
+            built.islands.iter_mut().for_each(|i| i.out = false);
+            return self.machine_substeps(built);
+        }
+        let touched: Vec<bool> = built.islands.iter().map(|i| !i.touches.is_empty()).collect();
+        self.take_turns(&built.seats.tree, &touched);
+        let mut lengths = self.paced.turns.clone();
+        lengths.sort_unstable();
+        lengths.dedup();
+        let (outer, step) = (self.sitting.take(), self.settings.step);
+        for n in lengths.into_iter().filter(|&n| n > 0) {
+            self.sit_by_pace(built, n, outer.as_deref());
+            let was = (self.substeps_now, self.contact_scale, self.impulse_step);
+            if n > 1 {
+                self.settings.step = step * f64::from(n);
+                self.spread_forces(n);
+            }
+            self.machine_substeps(built);
+            if n > 1 {
+                self.settings.step = step;
+                (self.substeps_now, self.contact_scale) = (was.0, was.1);
+                let kept = if was.2 > 0.0 { was.2 } else { self.settings.substep_length(1).value() };
+                self.stretch(kept / self.impulse_step);
+                self.impulse_step = kept;
+            }
+            let aside = core::mem::take(&mut self.paced.aside);
+            self.rise(&aside);
+        }
+        self.sitting = outer;
+    }
+
+    /// Sits out every awake tree of `built` but those whose step is `n` of the world's, with those of `outer`.
+    fn sit_by_pace(&mut self, built: &mut Built, n: u32, outer: Option<&[bool]>) {
+        let turn = |t: usize| self.paced.turns.get(t).copied().unwrap_or(1);
+        let here = built.seats.tree.iter().enumerate().filter(|(_, on)| on.is_some()).map(|(t, _)| t);
+        let aside: Vec<usize> = here.filter(|&t| turn(t) != n).collect();
+        self.paced.now = n;
+        self.call_out(built);
+        let outer = outer.unwrap_or_default().iter().enumerate().filter(|(_, sits)| **sits).map(|(t, _)| t);
+        let all: Vec<usize> = aside.iter().copied().chain(outer).collect();
+        self.sit_out(&all);
+        self.paced.aside = aside;
+    }
+
+    /// Marks the machines of `built` that sit the part of the step being made out.
+    fn call_out(&self, built: &mut Built) {
+        for island in &mut built.islands {
+            let turn = |p: &Part| self.paced.turns.get(p.tree).copied().unwrap_or(1);
+            island.out = island.bodies.first().is_some_and(|p| turn(p) != self.paced.now);
+        }
     }
 
     /// The step's substeps on the machine solver: as many as the world's own would take for what turns fast or strikes, its
@@ -269,12 +334,20 @@ impl World {
     }
 
     /// The working copy made again of the world as it stands, what is the same in it `kept` as it is; whether it could be.
-    fn make_anew(&self, built: &mut Built, kept: bool) -> bool {
+    fn make_anew(&mut self, built: &mut Built, kept: bool) -> bool {
         let old = core::mem::replace(built, Built { islands: Vec::new(), seats: Seats::default() });
-        self.machines(kept.then_some(old)).0.is_some_and(|anew| {
-            *built = anew;
-            true
-        })
+        // Those that only sit this part of the step out are still machines of it.
+        let aside = core::mem::take(&mut self.paced.aside);
+        aside.iter().for_each(|&t| self.set_asleep(t, false));
+        let anew = self.machines(kept.then_some(old)).0;
+        aside.iter().for_each(|&t| self.set_asleep(t, true));
+        self.paced.aside = aside;
+        let Some(mut anew) = anew else { return false };
+        if !self.paced.turns.is_empty() {
+            self.call_out(&mut anew);
+        }
+        *built = anew;
+        true
     }
 
     /// Every machine a step of `h` on, side by side, and back in the world; `false` where one was lost ([`World::take_back`]).
@@ -285,7 +358,7 @@ impl World {
         let unsettled = |built: &Built| built.islands.iter().map(|i| i.works.unsettled()).sum::<u64>();
         let was = unsettled(built);
         let (world, seats) = (&*self, &built.seats);
-        let machines = built.islands.par_iter_mut().with_min_len(each);
+        let machines = built.islands.par_iter_mut().with_min_len(each).filter(|i| !i.out);
         phase("machine.solve", || {
             machines.for_each_init(axles::Desk::default, |desk, island| match &mut island.works {
                 Works::Axles(axles) => world.turn(axles, &island.own, seats, desk, h),

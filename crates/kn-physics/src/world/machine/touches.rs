@@ -90,7 +90,9 @@ impl World {
         for (pair, run) in self.contacts.runs_mut() {
             // Between two that sleep they stand as they were.
             let Some(seat) = built.seats.seat(pair.a).or_else(|| built.seats.seat(pair.b)) else { continue };
-            let (Some(island), Some(next)) = (built.islands.get(seat.island), next.get_mut(seat.island)) else {
+            let (Some(island), Some(next)) =
+                (built.islands.get(seat.island).filter(|i| !i.out), next.get_mut(seat.island))
+            else {
                 continue;
             };
             for p in run {

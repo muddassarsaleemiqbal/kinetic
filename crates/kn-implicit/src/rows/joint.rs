@@ -131,11 +131,12 @@ impl Joint {
 
     /// The free coordinate measured from the bodies (a hinge's angle unwrapped about the last one) and its rate.
     pub(crate) fn measure(&self, bodies: &[Body]) -> (f64, f64) {
-        self.frames(bodies).map_or((self.q, self.qd), |f| self.measure_in(&f, bodies))
+        self.frames(bodies).map_or((self.q, self.qd), |f| self.measure_in(&f, bodies, 0.0))
     }
 
-    /// [`Joint::measure`], its geometry `f` known.
-    pub(crate) fn measure_in(&self, f: &Frames, bodies: &[Body]) -> (f64, f64) {
+    /// [`Joint::measure`] after a step of `h`, its geometry `f` known: a hinge's angle is the one nearest to where its rate
+    /// takes it, since a shaft may turn more than half a turn in a step (1,800 rpm at 60 Hz).
+    pub(crate) fn measure_in(&self, f: &Frames, bodies: &[Body], h: f64) -> (f64, f64) {
         let axis = f.fa * DVec3::X;
         let (a, b) = (bodies.get(self.a), bodies.get(self.b));
         let (va, wa) = a.map_or((DVec3::ZERO, DVec3::ZERO), |a| (a.v, a.w));
@@ -145,9 +146,10 @@ impl Joint {
                 let yb = f.fb * DVec3::Y;
                 let angle = det::atan2(yb.dot(f.fa * DVec3::Z), yb.dot(f.fa * DVec3::Y)) + self.zero;
                 let turn = core::f64::consts::TAU;
+                let rate = (wb - wa).dot(axis);
                 let mut d = angle - self.q;
-                d -= turn * (d / turn).round();
-                (self.q + d, (wb - wa).dot(axis))
+                d -= turn * ((d - rate * h) / turn).round();
+                (self.q + d, rate)
             }
             Kind::Slider => {
                 let rate = axis.dot(vb + wb.cross(f.rb) - va - wa.cross(f.ra)) + (wa.cross(axis)).dot(f.pb - f.pa);

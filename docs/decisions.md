@@ -38192,3 +38192,40 @@ off what the site took, and where the clocks come to more than the rest, tractio
 
 Three runs of each in turn, 40 frames after 20, four threads: G1's frame 29.9 to 27.2 ms, tyres and tracks 5.1 to 3.1, machines 1.75 to 1.48, the
 same hash. The terrain's row reads 3.5 to 4.3 for it: what the site does between the two was the machines' before.
+
+## 1662. Machines of one world go at their own pace, and the far ones on a site at 60 Hz (`kn-physics` `world/paced.rs`, `kn-stress` `terrain/site/far.rs`, `kn-implicit` `rows/joint.rs`; #40; `design/lod-mechanical.md` §7; speed list S42, S45) (2026-12-26)
+
+The owner's rule of 2026-12-25: every trick that nobody notices while playing. A machine far from the player was drawn 60 times a second and
+worked out 240 times. Machines in worlds of their own could go slower since §557; those that share a world, as all on one ground must, could not.
+
+**What a world does now.**
+
+- `World::set_pace` gives the machine of some bodies a step of its own, 1 to 8 of the world's, and the one of so many it ends with, so that machines
+  of one pace share the load out. The world's step then makes one pass for each length of step that is due, over the machines due at it; the rest sit it out
+  as sleepers do, where they stand. Only what the machine solver takes, apart from every other machine, may (`machine/islands.rs`).
+- It holds a machine to every step while anything that is not its own could meet it in two of its steps: both their boxes, grown by how far they may go
+  and 2 m (design §7.2's guard). What it sat out is made up in one step just as long, so that it is on time when they meet.
+- The host asks `World::due` whether, and for how many steps, a machine's next one stands, and does that machine's part in `World::over`, in which the world's
+  step reads so long. A tyre, a track, a bucket or an engine takes its step from there and needs nothing else. A force put on in between is kept, and acts by its mean.
+- Clocks and what is owed go in a save, and a world without a pace is bit for bit as it was.
+
+**On a site** the machines on the ground (excavators, dozers, loaders, haulers) take one step a picture past 60 m from the player, twice where the design's
+full detail ends (25 to 30 m, `design/lod.md` §3.3): at 60 m a millimetre is a sixth of a pixel. Those that a gauge, a camera, the flow view or the foreman's
+reach holds go at every step, as before. Cranes are at 120 Hz already, and stay (§1552): at 60 their oil's peaks and their welds' wear read wrong.
+
+**What it was held against.** The same site with its foreman far off, its machines at every step and at their own pace (`far_machines_do_the_work_of_near_ones`):
+8 s of digging, dozing, loading and hauling end within 21 mm of each other after up to 39 m, the bank lost the same to 1 %, and no tick of soil is lost.
+Two faults stood out first, both older than this and both mended:
+
+- **The hand that sets a crawler down let go over 240 steps**, not one second. At 60 Hz it held the weight for four, and a dozer found no grip and gave up. It
+  goes by time now, and at 240 Hz ends on the same step.
+- **A shaft that turned more than half a turn in a step was read as turning back.** A joint's angle was the nearest to its last; so an engine above 1,800 rpm at 60 Hz, or
+  7,200 at 240, saw its crank go backwards, and a loader's settled at 1,815 rpm instead of 2,270. It is the nearest to where its rate takes it now, and reads
+  true to 30,000 rpm at 240 Hz, 13 radians a step.
+
+**What it buys**, three runs of each in turn, 60 frames after 60, four threads, a quiet machine; the first figure of each is every machine at full detail, and stands
+beside the other wherever it is quoted: L3 23.7 to 16.1 ms a frame (budget 6.5), L5 12.5 to 8.0 (budget 8), no fault in either. New hashes, by design.
+
+**What it leaves out.** A far machine's shake above 30 Hz: tread lugs and an engine's firing are felt by their mean over the step. What it does to the ground comes in
+four times larger pieces, four times as seldom. The shared frame (G1) keeps its ten vehicles at every step, wherever they are: it is there to show what
+ten at full detail cost.

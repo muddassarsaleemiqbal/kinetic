@@ -391,7 +391,7 @@ impl Solver {
         let joints = self.joints.par_iter_mut().zip(&mut self.scratch.frames).with_min_len(least);
         joints.for_each(|(j, frames)| {
             if let Some(f) = j.frames(bodies) {
-                (j.q, j.qd) = j.measure_in(&f, bodies);
+                (j.q, j.qd) = j.measure_in(&f, bodies, h);
                 *frames = f;
             }
             if j.limit != 0 || j.fric != 0 {

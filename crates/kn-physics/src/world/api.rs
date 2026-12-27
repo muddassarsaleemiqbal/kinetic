@@ -164,6 +164,7 @@ impl World {
             machine: None,
             before: None,
             sitting: None,
+            paced: super::paced::Paced::default(),
             by_ends: Vec::new(),
             asked: super::asked::Asked::default(),
         }
@@ -340,7 +341,7 @@ impl World {
         }
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
-        if let Some(tree) = self.load_link(bi, force, point) {
+        if let Some(tree) = self.load_link(bi, self.kept_force(force), point) {
             // Kept for the contacts' path check and reach, which count what it can do over the coming step (round 14
             // review, finding 1: a leader pushed back within a step was passed by its follower, the search taking it
             // at the speed it had; `World::push_on`).

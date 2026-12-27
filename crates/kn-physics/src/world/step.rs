@@ -375,6 +375,7 @@ impl World {
         self.pushes.clear();
         self.kicks.clear();
         self.lone.roster.over();
+        self.keep_pace();
         self.steps += 1;
         self.asked.forget();
     }

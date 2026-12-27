@@ -54,8 +54,8 @@ impl Spec {
     }
 }
 
-/// The steps a machine is set down over: 1 s at 240 Hz.
-const LOWER: u32 = 240;
+/// The time a machine is set down over, s.
+const LOWER: f64 = 1.0;
 
 /// The belly's plates: no longer than this along the hull, m, and two across it, numbered from here in the terrain's
 /// commits; each asks the ground only while it hangs less than this over it, m.
@@ -75,10 +75,10 @@ pub struct Undercarriage {
     belly: Vec<Shoe>,
     feet: Vec<DVec3>,
     /// The hand that sets the machine down (its lift, then its holds against pitch and roll), the machine's weight,
-    /// N, and the steps it has let go over.
+    /// N, and the time it has let go over, s.
     hand: Option<[ExternalRowId; 3]>,
     weight: f64,
-    lowered: u32,
+    lowered: f64,
     /// The paving under it for the coming step.
     #[serde(skip)]
     laid: Laid,
@@ -132,7 +132,7 @@ impl Undercarriage {
             feet,
             hand: Some(hand),
             weight,
-            lowered: 0,
+            lowered: 0.0,
             laid: Laid::default(),
         })
     }
@@ -252,14 +252,16 @@ impl Undercarriage {
     /// Phase 1: the hand let go a little more, and the tracks' rows set from the ground.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) {
         if let Some(hand) = self.hand {
-            self.lowered += 1;
-            if self.lowered >= LOWER {
+            let h = world.settings().step.value();
+            self.lowered += h;
+            // To half a step, for the sum's rounding.
+            if self.lowered >= LOWER - 0.5 * h {
                 for row in hand {
                     let _ = world.remove_external_row(row);
                 }
                 self.hand = None;
             } else {
-                let ease = 0.5 + 0.5 * libm::cos(core::f64::consts::PI * f64::from(self.lowered) / f64::from(LOWER));
+                let ease = 0.5 + 0.5 * libm::cos(core::f64::consts::PI * self.lowered / LOWER);
                 for (row, cap) in hand.into_iter().zip([1.0, self.spec.run, self.spec.run]) {
                     let kind = ExternalKind::Bounded { cap: self.weight * cap * ease, slope: 0.0, rate: 0.0 };
                     let _ = world.set_external_row(row, kind);

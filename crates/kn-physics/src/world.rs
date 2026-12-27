@@ -48,6 +48,7 @@ mod notes;
 mod now;
 mod overlap;
 mod pace;
+mod paced;
 mod parting;
 mod payload;
 mod pool;

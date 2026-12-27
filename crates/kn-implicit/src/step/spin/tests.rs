@@ -79,7 +79,7 @@ fn a_fast_top_goes_round_and_stays_up() {
 }
 
 /// A shaft of a crank's 0.2 kg m² (0.11 across) in its bearing, struck so that its axle would lean at 1 rad/s, runs true again and
-/// loses none of its turning, from 1,000 to 30,000 r/min: 0.44 to 13 radians a step. Where its spin carried its axle round, what
+/// loses none of its turning, from 1,000 to 30,000 r/min: 0.44 to 13 radians a step, and its bearing reads every turn of it. Where its spin carried its axle round, what
 /// the bearing put right was elsewhere at the step's end, and above 3,000 r/min it leant further each step.
 #[test]
 fn a_shaft_runs_true_however_fast_it_turns() {
@@ -96,6 +96,8 @@ fn a_shaft_runs_true_however_fast_it_turns() {
             (w.z / turning - 1.0).abs() < 1e-5 && w.x.hypot(w.y) < 1e-6 && leant < 1e-9,
             "{rpm} r/min: {w}, {leant}"
         );
+        let turned = s.joint_motion(0).0.abs();
+        assert!((turned / (2.0 * turning) - 1.0).abs() < 1e-4, "{rpm} r/min: read as {turned} rad in 2 s");
     }
 }
 

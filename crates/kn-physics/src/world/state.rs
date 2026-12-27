@@ -224,6 +224,9 @@ pub struct World {
     /// The trees that sit out the part of a step being made (`world/machine/parted.rs`); `None` between steps.
     #[serde(skip)]
     pub(crate) sitting: Option<Vec<bool>>,
+    /// The machines stepped less often than their world (`world/paced.rs`).
+    #[serde(default)]
+    pub(crate) paced: super::paced::Paced,
     /// The trees whose joints the last step moved by the rates its substeps ended with ([`World::moved_by_ends`]), sorted.
     #[serde(default)]
     pub(crate) by_ends: Vec<usize>,
@@ -282,6 +285,7 @@ impl World {
         if !self.bearings.is_empty() {
             write!(out, " {:?}", self.bearings)?;
         }
+        self.paced.write(out)?;
         if self.ball_stops.is_empty() { Ok(()) } else { write!(out, " {:?}", self.ball_stops) }
     }
 
