@@ -35,6 +35,25 @@ fn a_parked_crane_locks_and_a_gauge_reads_it_live() {
     assert_eq!((crane.faults(), crane.solve_faults()), (0, (0, 0)));
 }
 
+/// Once parked for four seconds a crane is stepped 60 times a second, not 120, and stands as it would: over the 28 s to its shift's end
+/// its boom's tip stays within 2 mm of where a crane of 120 has it, its lift cylinder's pressure within 0.2 %, and its weld is as tired.
+#[test]
+fn a_parked_crane_stands_as_well_at_half_the_pace() {
+    let [mut slow, mut quick] = [Crane::new(0).unwrap(), Crane::new(0).unwrap()];
+    quick.keeps_pace = true;
+    let tip = |c: &Crane| c.movers().map(|m| m.2.position).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+    for s in 0..40 * 240 {
+        rayon::join(|| slow.step(s), || quick.step(s));
+        if s % 960 == 959 && s > 11 * 240 {
+            let off = (tip(&slow) - tip(&quick)).length();
+            let oil = slow.lift_pressure() / quick.lift_pressure();
+            assert!(off < 2e-3 && (oil - 1.0).abs() < 2e-3, "{off} m, {oil} at {} s", s / 240);
+        }
+    }
+    assert!((slow.worn() / quick.worn() - 1.0).abs() < 1e-3, "{} and {}", slow.worn(), quick.worn());
+    assert_eq!((slow.faults(), slow.solve_faults()), (0, (0, 0)));
+}
+
 /// A crane nobody measures steps half as often as one with a gauge on it, and lifts, slews and lowers its load beside it for 20 s: its
 /// boom's tip stays within 0.15 m of the other's, 14 m up a 60 m boom, and its lift cylinder's mean pressure within 0.4 MPa of up to 6.
 #[test]

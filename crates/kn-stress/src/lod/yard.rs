@@ -222,9 +222,11 @@ impl Yard {
         self.manager.set_budget(budget);
     }
 
-    /// The same site, its machines on the ground stepped at every tick however far off: what the far ones' slower pace is held against.
+    /// The same site, its machines on the ground stepped at every tick however far off and its cranes at their working pace while parked:
+    /// what the slower paces are held against.
     #[must_use]
-    pub fn in_full(self) -> Self {
+    pub fn in_full(mut self) -> Self {
+        self.cranes.iter_mut().for_each(|c| c.keeps_pace = true);
         Self { full: true, ..self }
     }
 

@@ -33,6 +33,10 @@ const EVERY: u64 = 4;
 /// Ticks between its steps while no gauge is on it: 120 Hz. Over a 45 s lift its boom's tip then stays within 0.14 m of where it is
 /// at 240. At 60 it is no further off, but its oil peaks 1.6 times as high and the weld at its boom's foot is counted 4.6 times as tired.
 const SLOW: u32 = 2;
+/// The same once it has been parked for so many ticks, its valves shut and its joints held: 60 Hz, one a picture. Its boom's tip is
+/// then within a millimetre of where it is at 120, its oil's pressure within 0.1 % and its weld as tired.
+const RESTING: u32 = 4;
+const RESTED: u64 = 4 * 240;
 /// The stress at its boom foot's weld for each pascal in its lift cylinder: 120 MPa at 20 MPa of oil (an estimate); and the weld's category, Pa.
 const FOOT: f64 = 6.0;
 const WELD: Pascals = Pascals::new(71e6);
@@ -54,6 +58,8 @@ pub(super) struct Crane {
     k: u32,
     /// Whether a gauge is on it, which keeps all its joints live.
     pub(super) gauged: bool,
+    /// Whether it keeps its working pace while it is parked: what its resting one is held against.
+    pub(super) keeps_pace: bool,
     /// Whether it is parked on its brakes.
     pub(super) parked: bool,
     /// Its boom foot's weld, counted in whichever tier it is.
@@ -83,7 +89,26 @@ impl Crane {
         let foot = TieredSpot::new(HotSpot::new(Detail::welded(WELD)));
         let joints = joints.len();
         let pace = Pace::new(u64::from(k), 0);
-        Some(Self { island, machine, locks, locker, movers, k, gauged: false, parked: false, foot, joints, pace })
+        Some(Self {
+            island,
+            machine,
+            locks,
+            locker,
+            movers,
+            k,
+            gauged: false,
+            keeps_pace: false,
+            parked: false,
+            foot,
+            joints,
+            pace,
+        })
+    }
+
+    /// Whether it has been parked for [`RESTED`]: from when its jacks were down, or its shift ended.
+    fn rests(&self) -> bool {
+        let at = self.pace.at();
+        self.parked && at % SHIFT >= RESTED && time_of(at.saturating_sub(RESTED), DT_COUPLED) >= SET_UP
     }
 
     /// Whether it is lifting now, not parked.
@@ -94,7 +119,11 @@ impl Crane {
     /// The site's step from tick `steps` on, where one of its own falls due at its end: its operator, its world and its oil;
     /// and the time its locks took, s.
     pub(super) fn step(&mut self, steps: u64) -> f64 {
-        self.pace.every(if self.gauged { 1 } else { SLOW });
+        self.pace.every(match self.gauged {
+            true => 1,
+            false if !self.keeps_pace && self.rests() => RESTING,
+            false => SLOW,
+        });
         let from = self.pace.at();
         let now = steps + 1;
         let Some(h) = self.pace.due(now) else { return 0.0 };

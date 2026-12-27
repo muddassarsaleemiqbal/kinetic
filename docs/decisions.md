@@ -38173,7 +38173,8 @@ and 8.3 ms of a frame of 48.
 - **An excavator's carrier** has the same two ends: `foresee` before its turn, and after the step `tell` (its tracks' ruts, beside the other
   machines') and `rest` (its oil, its pins and its reading, in its turn, after its bucket).
 - **A field machine's whole step before the world's** is written down in a notebook, its engine, driveline and tyres with it; in its turn it
-  only ties its driveline to the world, once, and makes a row that a tyre wants for the first time. M4's own field steps its machines so too.
+  only ties its driveline to the world, once, and makes a row that a tyre wants for the first time. M4's own field steps its machines so too. It takes in
+  the look of all twenty's tyres at once (§1696), which was the first part of it.
 
 What each does to the ground is sorted by patch, body and place before it is done (`Commit::turn`), so whose list it came in changes
 nothing: L3's and M4's hashes are the same as before, on one thread and on ten. Three runs of each in turn on four threads: L3 48.6 to 39.8 ms
@@ -38229,3 +38230,16 @@ beside the other wherever it is quoted: L3 23.7 to 16.1 ms a frame (budget 6.5),
 **What it leaves out.** A far machine's shake above 30 Hz: tread lugs and an engine's firing are felt by their mean over the step. What it does to the ground comes in
 four times larger pieces, four times as seldom. The shared frame (G1) keeps its ten vehicles at every step, wherever they are: it is there to show what
 ten at full detail cost.
+
+## 1663. A parked crane goes at 60 Hz, a lifting one stays at 120 (`kn-stress` `lod/yard/cranes.rs`; speed list S42) (2026-12-27)
+
+Of the site's ten cranes five are parked at any time past 40 s, on their brakes with their joints held, and cost what the lifting ones do (§1552). Four
+seconds after it is parked a crane takes one step a picture now, whether it is near or far, unless something is watching it whole. Held against one at 120 Hz to its shift's
+end, 28 s: its boom's tip stays within 0.5 mm, its lift cylinder's pressure within 0.1 %, its weld is as tired, and over the 20 s of lifting after that the two are
+no farther apart than two lifts at 120 and 240 Hz are. Its hook goes on swinging, 0.1 to 0.5 m/s for as long as it is parked, so a crane never comes to rest
+by itself, and to stop it dead would show.
+
+**Turned down: lifting cranes at 60 Hz.** The tip would be as near (0.10 m after 35 s, against 0.06 at 120), but each lift's start rings the oil at 6 Hz, and its first peak
+reads 9.9 MPa at 240 Hz, 12.2 at 120 and 13.4 at 60. The weld at the boom's foot is then counted 4.6 times as tired as at 240 Hz, and 3.2 times with the mean of two steps'
+pressures. The peak falls to 9.4 MPa at 480 Hz and 9.2 at 960: the oil and what it pushes are first order in the step between them,
+and at 240 Hz that is 7 % too high. A second-order hand-over would mend both.
