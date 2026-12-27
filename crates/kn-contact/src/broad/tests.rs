@@ -78,7 +78,80 @@ fn a_box_out_of_all_measure_covers_cells_that_end() {
     for far in [1e3, 1e16, -1e17, 1e300, f64::INFINITY] {
         let at = DVec3::new(far, -far, 0.5 * far);
         let mut cells = 0;
-        Bounds { min: at - DVec3::ONE, max: at + DVec3::ONE }.for_each_cell(|_| cells += 1);
+        Bounds { min: at - DVec3::ONE, max: at + DVec3::ONE }.for_each_cell(0, |_| cells += 1);
         assert!((1..=64).contains(&cells), "{cells} at {far}");
+    }
+}
+
+/// Bodies of every size from a pebble to a ship, some of them still, some falling, spinning and flying, over several searches: the candidates are those that
+/// each two bodies' own sweeps make, whichever cells they stand in, and none left out comes within the margin of the other along its path.
+#[test]
+fn the_grid_finds_every_pair_that_two_sweeps_make() {
+    let mut seed = 11_u64;
+    let mut draw = || {
+        seed = seed.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(0x1405_7B7E_F767_814F);
+        f64::from(u32::try_from(seed >> 32).unwrap()) / f64::from(1_u32 << 31) - 1.0
+    };
+    let dt = 1.0 / 60.0;
+    let (mut bodies, mut nows) = (Vec::new(), Vec::new());
+    for k in 0..300 {
+        // 5 cm to 60 m, most of them small.
+        let long = 0.05 * 1200_f64.powf((0.5 + 0.5 * draw()).powi(4));
+        let shape = Shape::cuboid(DVec3::new(long, long * (0.6 + 0.4 * draw()), long * (0.6 + 0.4 * draw())) * 0.5);
+        let mut entry = crate_box().1;
+        (entry.collider, entry.shape) = (collider(&shape), shape);
+        let mut v3 = |by: f64| DVec3::new(draw(), draw(), draw()) * by;
+        let pose = Pose::new(v3(12.0), DQuat::from_scaled_axis(v3(3.0)));
+        let mut n = read(&shape, pose, v3(30.0) + DVec3::Y * -40.0);
+        (n.w, n.awake) = (v3(8.0), k % 3 != 0);
+        if !n.awake {
+            (n.v, n.w) = (DVec3::ZERO, DVec3::ZERO);
+        }
+        bodies.push(entry);
+        nows.push(n);
+    }
+    let mut broad = Broad::default();
+    let (mut now, mut found) = (Vec::new(), 0);
+    for search in 0..6 {
+        broad.refresh(&mut now, (&bodies, &[]), 0, dt, |b| nows[b]);
+        let pairs = broad.pairs(&now, &[], &[], &[]);
+        let mut every = Vec::new();
+        for a in 0..bodies.len() {
+            for b in a + 1..bodies.len() {
+                if broad.tight_overlap(a, b) {
+                    every.push((a, b));
+                    continue;
+                }
+                for k in 0..=4 {
+                    let t = dt * f64::from(k) / 4.0;
+                    let at = |i: usize| {
+                        let (p, n) = (nows[i].pose.unwrap(), nows[i]);
+                        let turned = DQuat::from_scaled_axis(n.w * t) * p.rotation;
+                        Bounds { min: p.position + n.v * t, max: p.position + n.v * t }.grown_to(&bodies[i], turned)
+                    };
+                    assert!(
+                        !at(a).grown(0.5 * MARGIN - 1e-9).overlaps(&at(b).grown(0.5 * MARGIN - 1e-9)),
+                        "{a} meets {b}"
+                    );
+                }
+            }
+        }
+        assert_eq!(pairs, every, "search {search}");
+        found += pairs.len();
+        for n in nows.iter_mut().filter(|n| n.awake) {
+            let p = n.pose.unwrap();
+            n.pose = Some(Pose::new(p.position + n.v * dt, DQuat::from_scaled_axis(n.w * dt) * p.rotation));
+        }
+    }
+    assert!(found > 3000, "{found}");
+}
+
+impl Bounds {
+    /// A point's as the bounds of `body` turned as `turn` about it.
+    fn grown_to(self, body: &BodyEntry, turn: DQuat) -> Self {
+        let r = kn_math::DMat3::from_quat(turn);
+        let half =
+            kn_math::DMat3::from_cols(r.x_axis.abs(), r.y_axis.abs(), r.z_axis.abs()) * body.shape.local_half_extents();
+        Self { min: self.min - half, max: self.max + half }
     }
 }

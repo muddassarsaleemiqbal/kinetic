@@ -169,19 +169,23 @@ impl World {
         // review, finding 4: a clone mid-span missed a body the original saw leave).
         let sleepers = self.trees.par_iter().with_min_len(TREE_CHUNK).any(|t| t.asleep);
         let every = sleepers || !self.lone.planned;
-        let detect = self.since_detect + 1 >= span
-            || edited
+        let due = self.since_detect + 1 >= span || edited || self.contacts_unread;
+        let detect = due
             || self.escape_pending
             || self.pushed_escaped(self.since_found())
             || phase("track", || if every { self.escaped() } else { self.general_escaped() });
-        if detect {
+        // Only those that left their paths looked for again, if they are few (`World::detect_strayed`).
+        if detect && !due && searched.is_none() && !apart && phase("strayed", || self.detect_strayed()) {
+            self.since_detect += 1;
+            self.escape_pending = false;
+        } else if detect {
             let holds = searched == Some(self.touching())
                 && !phase("track", || self.pushed_escaped((0.0, self.settings.step.value())));
             if !holds && !apart {
                 self.detect_contacts();
             }
             self.since_detect = 0;
-            self.escape_pending = false;
+            (self.escape_pending, self.contacts_unread) = (false, false);
             self.sleep_unsearched = false;
         } else {
             self.since_detect += 1;

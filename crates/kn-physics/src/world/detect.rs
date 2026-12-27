@@ -4,6 +4,7 @@
 use kn_articulation::{JointKind, Parent};
 use kn_body::Place;
 use kn_body::profile::phase;
+use rayon::prelude::*;
 
 use super::World;
 
@@ -22,14 +23,70 @@ impl World {
         });
         self.now = now;
         let shut = self.shut_pairs();
-        let mut pairs = broad.pairs(&self.now, shut.as_deref().unwrap_or(&self.jointed), &self.ignored, &self.groups);
+        let pairs = broad.pairs(&self.now, shut.as_deref().unwrap_or(&self.jointed), &self.ignored, &self.groups);
         self.broad = broad;
+        // Pieces a break left inside each other collide once they are apart (`parting.rs`).
+        self.part();
+        self.sifted(pairs)
+    }
+
+    /// The contacts of the bodies alone that have strayed from the paths the last search of every body took them to follow, found again; every other pair stands
+    /// (`kn-contact`, `broad/strayed.rs`). `false`, with nothing changed, where every body has to be searched for.
+    pub(super) fn detect_strayed(&mut self) -> bool {
+        let mut now = core::mem::take(&mut self.now);
+        let world: &Self = self;
+        let (times, pushed) = (world.since_found(), world.pushed_trees());
+        let strayed = world.broad.strayed(&mut now, &world.bodies, world.moves, times, |b| world.now_of(b, &pushed));
+        self.now = now;
+        let Some(strayed) = strayed else { return false };
+        if strayed.is_empty() {
+            return true;
+        }
+        let dt = self.span();
+        let (pairs, of) = phase("broad", || {
+            let mut broad = core::mem::take(&mut self.broad);
+            broad.refresh_strayed(&self.now, (&self.bodies, &self.groups), &strayed, (times.0, dt));
+            let mut of = vec![false; self.bodies.len()];
+            for &b in &strayed {
+                if let Some(of) = of.get_mut(b) {
+                    *of = true;
+                }
+            }
+            let shut = self.shut_pairs();
+            let jointed = shut.as_deref().unwrap_or(&self.jointed);
+            let pairs = broad.pairs_of(&of, &self.now, jointed, &self.ignored, &self.groups);
+            self.broad = broad;
+            (self.sifted(pairs), of)
+        });
+        phase("narrow", || {
+            let side = |b: usize| of.get(b).copied().unwrap_or(false);
+            let at = (self.now.as_slice(), self.bodies.as_slice());
+            let stale = kn_contact::stale(&self.contacts, &of, at, kn_units::Seconds::new(dt));
+            let mut runs = Vec::new();
+            // Those that keep to their paths and touch, or may: they are still candidates, and their faces have turned past one another.
+            let mut pairs = pairs;
+            for (i, p) in self.contacts.pairs().iter().enumerate().filter(|&(i, _)| stale.get(i) == Some(&true)) {
+                runs.push(i);
+                if !side(p.a) && !side(p.b) {
+                    pairs.push((p.a, p.b));
+                }
+            }
+            pairs.par_sort_unstable();
+            let ctx = (self.now.as_slice(), self.bodies.as_slice(), dt);
+            kn_contact::narrow_active(&mut self.contacts, &mut self.spare_contacts, &mut runs, &pairs, ctx);
+            self.fold_contacts();
+        });
+        self.forget_schedule();
+        self.active.scheduled += 1;
+        true
+    }
+
+    /// Candidate `pairs` without those that something in the world keeps apart: layers, a break's parting, a rope's nodes, welds.
+    fn sifted(&mut self, mut pairs: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
         // Bodies whose layers keep them apart (`layers.rs`).
         if !self.layers.is_empty() {
             pairs.retain(|&(a, b)| self.layers_allow(a, b));
         }
-        // Pieces a break left inside each other collide once they are apart (`parting.rs`).
-        self.part();
         if !self.parting.is_empty() {
             pairs.retain(|pair| self.parting.binary_search(pair).is_err());
         }

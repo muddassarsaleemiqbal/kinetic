@@ -16,7 +16,7 @@ pub mod probe;
 mod set;
 
 pub use broad::Broad;
-pub use narrow::{narrow_active, narrow_phase, refresh_kept, sleepers_keep};
+pub use narrow::{narrow_active, narrow_phase, refresh_kept, sleepers_keep, stale};
 pub use now::Now;
 pub use point::{ContactPoint, Mean, shared_point, tangents};
 pub use set::{ContactSet, Found, PairEntry};

@@ -134,7 +134,7 @@ impl World {
         self.rub_bearings();
         // Neither the packed bodies nor the contact search's lists know of what was put back.
         (self.lone.planned, self.lone.resident, self.planned) = (false, false, None);
-        self.escape_pending = true;
+        self.contacts_unread = true;
         self.forget_schedule();
     }
 

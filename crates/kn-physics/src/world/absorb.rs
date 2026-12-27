@@ -348,6 +348,7 @@ impl World {
         self.unsettled += other.unsettled;
         self.refused += other.refused;
         self.escape_pending |= other.escape_pending;
+        self.contacts_unread |= other.contacts_unread;
         self.sleep_unsearched |= other.sleep_unsearched;
         self.since_detect = self.since_detect.max(other.since_detect);
         self.reload_due = match (self.reload_due, other.reload_due) {

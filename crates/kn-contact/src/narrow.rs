@@ -20,7 +20,7 @@ const NARROW_CHUNK: usize = 128;
 pub(crate) const MARGIN: f64 = 0.02;
 /// How much farther than its speculative distance a pair's manifold is found (m), so that it can be kept for the
 /// next steps while the pair moves less than this relative to each other (see `Narrow::collide`).
-const KEEP_SLACK: f64 = 0.002;
+pub(crate) const KEEP_SLACK: f64 = 0.002;
 /// How near (m, on body a) a new point must be to one of the last step's for it to keep that point's impulses
 /// when its features have changed: Jolt's contact cache keeps a point's impulse within 1 cm, and Bullet's
 /// persistent manifold matches points by distance alone (Coumans, Bullet 2.x `btPersistentManifold`).
@@ -191,6 +191,12 @@ impl Narrow<'_> {
             return Some(found);
         }
         let reach = prediction + KEEP_SLACK;
+        // Fast, and only near by its speed: what its bodies' paths don't bring within the margin has no points (below).
+        let fast = speed * dt > MARGIN && na.push == 0.0 && nb.push == 0.0;
+        let need = if fast { passing::Need::nearing((&na, pa), &nb, dt) } else { passing::Need::Any(reach) };
+        if passing::passes((ea.shape.local_half_extents(), eb.shape.local_half_extents()), relative, &need) {
+            return None;
+        }
         let pos12 = PPose::from_parts(relative.position, relative.rotation);
         manifolds.clear();
         let mut workspace = None;
@@ -202,9 +208,7 @@ impl Narrow<'_> {
         let nearest = manifolds.iter().flat_map(|m| m.points.iter()).fold(f64::INFINITY, |d, p| d.min(p.dist));
         if nearest > MARGIN
             && nearest.is_finite()
-            && speed * dt > MARGIN
-            && na.push == 0.0
-            && nb.push == 0.0
+            && fast
             && !advance::comes_within_margin([(&na, pa, shape_a), (&nb, pb, shape_b)], dt)
         {
             return Some(Found { relative, reach: nearest });
@@ -600,11 +604,12 @@ mod active;
 mod advance;
 mod laid;
 mod parts;
+mod passing;
 mod refound;
 mod side;
 mod skin;
 #[cfg(test)]
 mod tests;
 
-pub use active::{narrow_active, refresh_kept, sleepers_keep};
+pub use active::{narrow_active, refresh_kept, sleepers_keep, stale};
 use side::{Side, box_face, flat};

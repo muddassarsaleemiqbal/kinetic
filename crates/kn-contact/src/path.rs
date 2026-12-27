@@ -25,12 +25,20 @@ pub(crate) struct Path {
     pose: Pose,
     v: DVec3,
     w: DVec3,
+    /// How long after the last search of every body it was read, s: one that strayed was searched for alone since (`broad/strayed.rs`).
+    #[serde(default)]
+    after: f64,
 }
 
 impl Path {
     /// The path from a body as it was read for the search.
     pub(crate) fn of(now: &Now) -> Option<Self> {
-        Some(Self { pose: now.pose?, v: now.v, w: now.w })
+        Self::after(now, 0.0)
+    }
+
+    /// The path from a body as it was read `after` seconds past the last search of every body.
+    pub(crate) fn after(now: &Now, after: f64) -> Option<Self> {
+        Some(Self { pose: now.pose?, v: now.v, w: now.w, after })
     }
 
     /// Whether a body now at `pose`, moving at `v` and turning at `w` (its points' speed changed by at most `push` over
@@ -45,7 +53,7 @@ impl Path {
         elapsed: f64,
         step: f64,
     ) -> bool {
-        let t = elapsed + step;
+        let t = elapsed + step - self.after;
         // A force applied for the coming step changes a point's speed by at most `push` over it: by at most
         // `push · step` where it ends.
         let off = (pose.position + v * step - self.pose.position - self.v * t).length() + push * step;

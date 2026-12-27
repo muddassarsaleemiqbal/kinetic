@@ -12,15 +12,19 @@
 use kn_math::{DMat3, DVec3};
 use rayon::prelude::*;
 
-use kn_body::BodyEntry;
 use kn_body::profile::phase;
+use kn_body::{BodyEntry, Pose};
 
 use crate::Now;
-use crate::narrow::MARGIN;
+use crate::narrow::{KEEP_SLACK, MARGIN};
 use crate::path::Path;
 
-/// Grid cell size, in metres.
+/// The smallest grid cell's size, in metres.
 const CELL: f64 = 2.0;
+/// How many sizes of cell there are, each twice the one before: the last is as wide as the longest box that is gridded ([`BIG`]).
+const LEVELS: usize = 6;
+/// The sizes, m.
+const SIZES: [f64; LEVELS] = [CELL, 2.0 * CELL, 4.0 * CELL, 8.0 * CELL, 16.0 * CELL, 32.0 * CELL];
 /// A box spanning more cells than this along any axis is tested against everything instead of gridded.
 const BIG: f64 = 24.0;
 /// The furthest cell that is told from the next, 2⁵²: a body flung further out than that, 10¹⁶ m, was walked cell by cell for ever.
@@ -57,21 +61,35 @@ impl Bounds {
         Self { min: self.min - DVec3::splat(by), max: self.max + DVec3::splat(by) }
     }
 
+    /// All it sweeps as it goes by `by`.
+    fn along(&self, by: DVec3) -> Self {
+        Self { min: self.min + by.min(DVec3::ZERO), max: self.max + by.max(DVec3::ZERO) }
+    }
+
     fn big(&self) -> bool {
         (self.max - self.min).max_element() > BIG * CELL
     }
 
-    /// Calls `f` with the hash of each cell this box covers (no heap allocation).
+    /// The size of cell it is gridded in: the smallest no shorter than its longest side, so that it covers eight at most. In cells of one size a heap of
+    /// 2.3 m cubes covered up to 64 each, and each was looked up in as many.
+    fn level(&self) -> usize {
+        let long = (self.max - self.min).max_element();
+        SIZES.iter().position(|&size| long <= size).unwrap_or(LEVELS - 1)
+    }
+
+    /// Calls `f` with the hash of each cell of size `level` that this box covers (no heap allocation).
     #[inline(always)]
-    fn for_each_cell(&self, mut f: impl FnMut(u64)) {
-        let (lo, hi) = (self.min.map(cell), self.max.map(cell));
+    fn for_each_cell(&self, level: usize, mut f: impl FnMut(u64)) {
+        let size = SIZES.get(level).copied().unwrap_or(CELL);
+        let of = u64::try_from(level).unwrap_or(0).wrapping_mul(0x2545_F491_4F6C_DD1D);
+        let (lo, hi) = (self.min.map(|x| cell(x, size)), self.max.map(|x| cell(x, size)));
         let mut x = lo.x;
         while x <= hi.x {
             let mut y = lo.y;
             while y <= hi.y {
                 let mut z = lo.z;
                 while z <= hi.z {
-                    f(hash(x, y, z));
+                    f(hash(x, y, z) ^ of);
                     z += 1.0;
                 }
                 y += 1.0;
@@ -82,14 +100,54 @@ impl Bounds {
 
     /// Each cell this box covers, by its hash, with the body's index.
     fn cells(&self, out: &mut Vec<(u64, u32)>, body: u32) {
-        self.for_each_cell(|key| out.push((key, body)));
+        self.for_each_cell(self.level(), |key| out.push((key, body)));
     }
 }
 
-/// The grid cell of a coordinate, as a whole number of cells (`+0.0` for the cell at zero, never `-0.0`). Past [`FURTHEST`],
+/// Where a body can be over a search's time: its bounds where it stands, grown by the margin's half and by what its spin and a push may add whichever way, and how far
+/// its velocity takes it.
+///
+/// Grown by its speed every way, a cube that falls had bounds as far above it as below, and each cube of a heap that falls together was paired with all round it.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Swept {
+    here: Bounds,
+    by: DVec3,
+    /// How far `by` goes, how far its spin takes its farthest point, how far a push may, and how far its velocity may turn off its straight line, m.
+    far: f64,
+    spun: f64,
+    pushed: f64,
+    bent: f64,
+}
+
+impl Swept {
+    /// All it sweeps.
+    fn whole(&self) -> Bounds {
+        self.here.along(self.by)
+    }
+
+    /// Whether the two may have contacts, as the narrow phase finds them. It keeps every point of a pair that hardly moves out to what it may move whichever way, so
+    /// that much is asked of such a pair: a foot that comes down is told of its ground as soon. Of a pair that is fast it keeps those that the paths bring near, so there the
+    /// one has to come to the other's bounds.
+    fn meets(&self, b: &Self) -> bool {
+        let every_way = |s: &Self| s.here.grown(s.far - s.bent);
+        if !every_way(self).overlaps(&every_way(b)) {
+            return false;
+        }
+        let past = b.by - self.by;
+        let pushed = self.pushed + b.pushed;
+        let nears = past.length() + self.spun + b.spun + pushed;
+        if nears > MARGIN && pushed == 0.0 {
+            return b.here.along(past).overlaps(&self.here);
+        }
+        let stands = |s: &Self| s.here.grown(-(s.spun + s.pushed + s.bent));
+        stands(self).grown(nears + KEEP_SLACK).overlaps(&stands(b))
+    }
+}
+
+/// The grid cell of `size` of a coordinate, as a whole number of cells (`+0.0` for the cell at zero, never `-0.0`). Past [`FURTHEST`],
 /// where one more no longer makes the next, and for what is no number, it is the cell at zero.
-fn cell(x: f64) -> f64 {
-    let c = (x / CELL).floor() + 0.0;
+fn cell(x: f64, size: f64) -> f64 {
+    let c = (x / size).floor() + 0.0;
     if c.abs() < FURTHEST { c } else { 0.0 }
 }
 
@@ -99,11 +157,17 @@ fn hash(x: f64, y: f64, z: f64) -> u64 {
     mix(x, 0x9E37_79B9_7F4A_7C15) ^ mix(y, 0xC2B2_AE3D_27D4_EB4F) ^ mix(z, 0x1656_67B1_9E37_79F9)
 }
 
+/// Pairs of bodies (lower first), sorted.
+type Pairs<'a> = &'a [(usize, usize)];
+
+/// Of each size of cell, whether any body is gridded in it, and whether one that did not move is.
+type Sizes = [[bool; 2]; LEVELS];
+
 /// The broad phase's state, kept from step to step.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Broad {
     /// Each body's bounds when last computed (a still body's stay as they were), and its enlarged box.
-    tight: Vec<Option<Bounds>>,
+    tight: Vec<Option<Swept>>,
     fat: Vec<Option<Bounds>>,
     /// (cell hash, body) for every gridded enlarged box, sorted.
     cells: Vec<(u64, u32)>,
@@ -147,7 +211,16 @@ impl Broad {
     /// bodies and higher-index moved big bodies so step 0 distributes ground queries across all worker threads. Bodies of one of
     /// `groups` never touch and are no pair: a person's sixteen parts stand in each other's boxes, and a hundred people had 12,000
     /// such pairs found, sorted and thrown away at every step.
-    fn query(&self, a: usize, also: impl Fn(usize) -> bool, groups: &[u32], out: &mut Vec<(usize, usize)>) {
+    ///
+    /// Of two moved bodies the one in the smaller cells finds the other, and in cells of one size the lower: a box looks in the larger sizes for every body, and in the
+    /// smaller for those that did not move (`sizes`).
+    fn query(
+        &self,
+        a: usize,
+        also: impl Fn(usize) -> bool,
+        (groups, sizes): (&[u32], &Sizes),
+        out: &mut Vec<(usize, usize)>,
+    ) {
         let Some(fa) = self.fat_of(a) else { return };
         let group = groups.get(a).copied().unwrap_or(0);
         let apart = |b: usize| group != 0 && groups.get(b) == Some(&group);
@@ -169,18 +242,24 @@ impl Broad {
                     out.push((a.min(b), a.max(b)));
                 }
             }
-            fa.for_each_cell(|key| {
-                for &(_, b) in self.in_cell(key) {
-                    if let Ok(b) = usize::try_from(b)
-                        && b != a
-                        && !(also(b) && b < a)
-                        && !apart(b)
-                        && self.fat_of(b).is_some_and(|fb| fb.overlaps(fa))
-                    {
-                        out.push((a.min(b), a.max(b)));
-                    }
+            let own = fa.level();
+            let finds = |b: usize, fb: &Bounds| !(also(b) && (fb.level(), b) < (own, a));
+            for (level, &[any, still]) in sizes.iter().enumerate() {
+                if !(if level < own { still } else { any }) {
+                    continue;
                 }
-            });
+                fa.for_each_cell(level, |key| {
+                    for &(_, b) in self.in_cell(key) {
+                        if let Ok(b) = usize::try_from(b)
+                            && b != a
+                            && !apart(b)
+                            && self.fat_of(b).is_some_and(|fb| fb.overlaps(fa) && finds(b, fb))
+                        {
+                            out.push((a.min(b), a.max(b)));
+                        }
+                    }
+                });
+            }
         }
         // A body met in several cells is found once.
         if let Some(found) = out.get_mut(from..) {
@@ -248,13 +327,23 @@ impl Broad {
         self.big.retain(|&b| !is_moved(b));
         self.big.extend(moved.iter().filter(|m| m.1.is_some_and(|f| f.big())).map(|m| m.0));
         self.big.sort_unstable();
+        let mut sizes = Sizes::default();
+        for (b, fat) in self.fat.iter().enumerate() {
+            if let Some(fat) = fat
+                && !fat.big()
+                && let Some([any, still]) = sizes.get_mut(fat.level())
+            {
+                *any = true;
+                *still |= !is_moved(b);
+            }
+        }
         let mut found: Vec<(usize, usize)> = phase("broad.query", || {
             moved
                 .par_chunks(CHUNK / 4)
                 .flat_map_iter(|chunk| {
                     let mut out = Vec::new();
                     for &(b, _) in chunk {
-                        self.query(b, is_moved, groups, &mut out);
+                        self.query(b, is_moved, (groups, &sizes), &mut out);
                     }
                     out
                 })
@@ -294,15 +383,23 @@ fn merge<T: Copy + Ord>(a: &[T], b: &[T]) -> Vec<T> {
     out
 }
 
-/// A body's bounds, grown by the margin and by how far it can move in a step of `dt`.
-fn bounds_of(bodies: &[BodyEntry], body: usize, now: &Now, dt: f64) -> Option<Bounds> {
-    let b = bodies.get(body)?;
-    let pose = now.pose?;
-    let speed = if now.awake { now.speed() } else { 0.0 };
+/// Where a body can be over a step of `dt` ([`Swept`]). Its velocity turns no farther than its spin does, and takes it off its straight line by no more than
+/// `|v| ω dt² / 2` (`narrow/passing.rs`).
+fn swept(bodies: &[BodyEntry], body: usize, now: &Now, dt: f64) -> Option<Swept> {
+    let still = Now { v: DVec3::ZERO, w: DVec3::ZERO, push: 0.0, ..*now };
+    let now = if now.awake { now } else { &still };
+    Some(around(bodies.get(body)?, now, now.pose?, dt, 0.5 * MARGIN))
+}
+
+/// The same of a body at `pose`, its bounds there grown by `margin`.
+fn around(body: &BodyEntry, now: &Now, pose: Pose, dt: f64, margin: f64) -> Swept {
     let r = DMat3::from_quat(pose.rotation);
     let abs = DMat3::from_cols(r.x_axis.abs(), r.y_axis.abs(), r.z_axis.abs());
-    let half = abs * b.shape.local_half_extents() + DVec3::splat(0.5 * MARGIN + speed * dt);
-    Some(Bounds { min: pose.position - half, max: pose.position + half })
+    let (v, w) = (now.v.length(), now.w.length());
+    let (spun, pushed, bent) = (w * now.reach * dt, now.push * dt, 0.5 * v * w * dt * dt);
+    let half = abs * body.shape.local_half_extents() + DVec3::splat(margin + spun + pushed + bent);
+    let here = Bounds { min: pose.position - half, max: pose.position + half };
+    Swept { here, by: now.v * dt, far: v * dt, spun, pushed, bent }
 }
 
 impl Broad {
@@ -314,16 +411,13 @@ impl Broad {
         let Some(Some(was)) = self.tight.get(body).copied() else { return true };
         let Some(Some(path)) = self.paths.get(body).copied() else { return true };
         let Some(pose) = now.pose else { return true };
-        let r = DMat3::from_quat(pose.rotation);
-        let abs = DMat3::from_cols(r.x_axis.abs(), r.y_axis.abs(), r.z_axis.abs());
         // Its box swept over the coming step (its speed now times the step) must stay inside the bounds the search
         // gave it: then a pair the search did not find, whose two bounds do not overlap, cannot touch before the next
         // search. The box grown by half the speculative margin, as the search grew it, left a resting body no room: a
         // creep of a tenth of a millimetre, or a long member's box widening as it tilted a milliradian, forced a search
         // (decisions §49, §59).
-        let half = abs * entry.shape.local_half_extents() + DVec3::splat(now.speed() * step);
-        !was.contains(&Bounds { min: pose.position - half, max: pose.position + half })
-            || path.strays(pose, (now.v, now.w, now.push), now.reach, elapsed, step)
+        let swept = around(entry, now, pose, step, 0.0);
+        !was.whole().contains(&swept.whole()) || path.strays(pose, (now.v, now.w, now.push), now.reach, elapsed, step)
     }
 
     /// Reads every body's pose and motion into `now` (each from `read`), as [`Broad::refresh`] does, for a step
@@ -391,14 +485,14 @@ impl Broad {
                 if !all && !now.awake {
                     return None;
                 }
-                let bounds = bounds_of(bodies, b, now, dt);
+                let bounds = swept(bodies, b, now, dt);
                 *slot = bounds;
                 let escaped = match (bounds, fat.get(b).and_then(Option::as_ref)) {
-                    (Some(bounds), Some(fat)) => !fat.contains(&bounds),
+                    (Some(bounds), Some(fat)) => !fat.contains(&bounds.whole()),
                     (None, None) => false,
                     _ => true,
                 };
-                escaped.then(|| (b, bounds.map(|t| t.grown(FAT))))
+                escaped.then(|| (b, bounds.map(|t| t.whole().grown(FAT))))
             })
             .collect();
         if !moved.is_empty() {
@@ -423,14 +517,22 @@ impl Broad {
         ignored: &[(usize, usize)],
         groups: &[u32],
     ) -> Vec<(usize, usize)> {
-        let tight = |x: usize| self.tight.get(x).copied().flatten();
+        self.candidates((now, jointed, ignored, groups), |a, b| self.tight_overlap(a, b))
+    }
+
+    /// The pairs whose enlarged boxes overlap that `near` takes and the filters of [`Broad::pairs`].
+    fn candidates(
+        &self,
+        (now, jointed, ignored, groups): (&[Now], Pairs<'_>, Pairs<'_>, &[u32]),
+        near: impl Fn(usize, usize) -> bool + Sync,
+    ) -> Vec<(usize, usize)> {
         let tree_body = |x: usize| now.get(x).copied().unwrap_or_default().tree.is_some();
         let group = |x: usize| groups.get(x).copied().unwrap_or(0);
         self.pairs
             .par_iter()
             .with_min_len(CHUNK)
             .filter(|&&(a, b)| {
-                tight(a).zip(tight(b)).is_some_and(|(ta, tb)| ta.overlaps(&tb))
+                near(a, b)
                     && (tree_body(a) || tree_body(b))
                     && jointed.binary_search(&(a, b)).is_err()
                     && ignored.binary_search(&(a, b)).is_err()
@@ -453,7 +555,7 @@ impl Broad {
     #[must_use]
     pub fn tight_overlap(&self, a: usize, b: usize) -> bool {
         let tight = |x: usize| self.tight.get(x).copied().flatten();
-        tight(a).zip(tight(b)).is_some_and(|(x, y)| x.overlaps(&y))
+        tight(a).zip(tight(b)).is_some_and(|(x, y)| x.meets(&y))
     }
 
     /// [`Broad::refresh`] for the `active` bodies alone (sorted), between edits and changes of sleep: every other
@@ -477,15 +579,15 @@ impl Broad {
             };
             *slot = read(b);
             *path = Path::of(slot);
-            let bounds = bounds_of(bodies, b, slot, dt);
+            let bounds = swept(bodies, b, slot, dt);
             *tight = bounds;
             let escaped = match (bounds, self.fat.get(b).and_then(Option::as_ref)) {
-                (Some(bounds), Some(fat)) => !fat.contains(&bounds),
+                (Some(bounds), Some(fat)) => !fat.contains(&bounds.whole()),
                 (None, None) => false,
                 _ => true,
             };
             if escaped {
-                moved.push((b, bounds.map(|t| t.grown(FAT))));
+                moved.push((b, bounds.map(|t| t.whole().grown(FAT))));
             }
         }
         if moved.is_empty() {
@@ -516,5 +618,6 @@ impl Broad {
     }
 }
 
+mod strayed;
 #[cfg(test)]
 mod tests;

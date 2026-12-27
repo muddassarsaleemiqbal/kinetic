@@ -26,6 +26,16 @@ pub fn sleepers_keep(contacts: &ContactSet, now: &[Now], bodies: &[BodyEntry], d
     })
 }
 
+/// Of each pair in `contacts`, whether it has to be found again now: it has a side of the `strayed` (by body), or its bodies moved past one another too far to
+/// keep its manifold ([`Narrow::keeps`]).
+#[must_use]
+pub fn stale(contacts: &ContactSet, strayed: &[bool], (now, bodies): (&[Now], &[BodyEntry]), dt: Seconds) -> Vec<bool> {
+    let narrow = Narrow { dt: dt.value(), now, bodies };
+    let of = |b: usize| strayed.get(b).copied().unwrap_or(false);
+    let pairs = contacts.pairs().par_iter().with_min_len(NARROW_CHUNK);
+    pairs.map(|p| of(p.a) || of(p.b) || !narrow.keeps(p.a, p.b, p.found)).collect()
+}
+
 /// The pairs at `runs` (indices into `contacts`, sorted: those with an awake side) found again as `pairs` (sorted
 /// candidates, each with an awake side), warm-started from `contacts` as the full narrow phase is; every other pair
 /// stands. In place when the same pairs touch with as many points; else the set is rebuilt in pair order through

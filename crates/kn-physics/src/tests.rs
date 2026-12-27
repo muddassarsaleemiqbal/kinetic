@@ -87,6 +87,7 @@ mod spin;
 mod split;
 mod spring;
 mod stops;
+mod strayed;
 mod swap;
 mod swing;
 mod together;

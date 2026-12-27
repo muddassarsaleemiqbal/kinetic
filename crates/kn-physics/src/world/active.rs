@@ -55,7 +55,7 @@ pub(crate) struct Active {
     /// Every edit of the external rows alone, and of no body, joint or coupling.
     #[serde(default)]
     pub(crate) tie_edits: u64,
-    /// Searches made on the schedule, and kept turns of a search over several steps, since the world was made.
+    /// Searches made on the schedule, for the strayed alone, and kept turns of a search over several steps, since the world was made.
     pub(crate) scheduled: u64,
 }
 
@@ -67,7 +67,7 @@ impl World {
         self.active.valid = false;
     }
 
-    /// Contact searches made on the schedule or as kept turns rather than in full, since the world was made.
+    /// Contact searches made on the schedule, for the strayed alone or as kept turns rather than in full, since the world was made.
     #[must_use]
     pub fn scheduled_searches(&self) -> u64 {
         self.active.scheduled

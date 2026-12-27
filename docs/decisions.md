@@ -37001,6 +37001,49 @@ block's slide are to 0.5 % exact in the packed solver, which costs next to nothi
 **Limits.** A heap that gains its fourth body changes solver, and its contacts give a sixteenth of what they gave: it rises by some tenths of a millimetre. Two heaps that collide where nothing weighs gain at most 1.3e-5 of their energy in a step. The parked crane's loads on waking read 0.23 % off, with crates beside it or without (its test
 allowed 0.1 %, which it met only while the crates split its steps too; the design asks for 1 %). Every world with a heap has a new hash.
 
+## 1612. Two bodies that the boxes round them show won't meet are not searched, and what each body is gridded in fits its size (`kn-contact` `narrow/passing.rs`, `broad.rs`; gate row F4) (2026-12-27)
+
+**Context.** After §1611 the 5,120 tumbling cubes of Box3D's benchmark took 179 ms a frame against its 2.9, and 170 of it was finding what touches. Counted over the first 400 frames: of 49.2 million pairs searched in full, 44.3 million had nothing to find. And in cells of 2 m each 2.3 m cube, with the reach that its speed gives it, covered up to
+64 of them and was looked up in as many.
+
+**Decision.**
+1. **Fifteen directions first.** Two convex shapes are apart if along some direction they are, and for the boxes round them one of fifteen tells it (Gottschalk, Lin and Manocha, SIGGRAPH 1996). Before a pair is searched, the line between the middles is tried and then those. How far apart they have to be goes by the direction: the margin, what the two near each other by along it within the
+   search's time, and what their spins and the turning of their velocities may add. A pair that is not fast is told by its whole reach, as before.
+2. **Six sizes of cell,** 2 m to 64 m. A body is gridded in the smallest no shorter than its longest side, so that it covers eight at most. Of two that moved, the one in the smaller cells looks for the other.
+
+**What it does.** Over the cubes' first 150 frames the narrow phase goes from 114 to 16.5 ms a frame and the broad one from 60 to 19, **with the same bits**: neither changes what is found.
+
+**Rejected.** *Keeping for each pair the direction that parted it last* (as Box3D does): the line between the middles settles most of them with nothing kept, saved or carried over.
+
+## 1613. A body's reach goes the way it moves, and two that fly side by side are no pair (`kn-contact` `broad.rs`; mends §1565) (2026-12-27)
+
+**Context.** §1565 tried bounds swept along the motion alone and turned them down: a towed trailer swung a quarter less. It left a middle version open.
+
+**Decision.** A body's bounds are those where it stands, grown every way by half the margin, by what its spin and a push may add and by how far its velocity can turn off its straight line in the time (`|v| ω dt² / 2`); and how far its velocity takes it is kept beside them. Two bodies that pass one another by more than the margin in the time are candidates only where the one,
+moving as it does **past the other**, comes to it: the narrow phase gives any other such pair no points (§74's rule). Two that hardly move past one another are as before, out to that little whichever way.
+
+**What it does.** Candidates among the cubes, first 150 frames: 7.5 million to 0.46 million, with the same bits, there and everywhere: a pair left out is one that would have been searched and given nothing. The trailer of §1565 swings as it did.
+
+**Rejected.** *The way of the motion for slow pairs too:* a foot that comes down was told of its ground a step later, and one person in eight who crouched as they walked fell (`goes_down_at_any_moment`). That is what the trailer's tyres met in §1565.
+
+## 1614. A body knocked off its path is searched for alone (`kn-contact` `broad/strayed.rs`, `kn-physics` `world/detect.rs`) (2026-12-27)
+
+**Context.** A world may find its contacts once in several steps (`detect_steps`), and sooner once a body leaves the path it was taken to follow. One body that did had every body searched for again: with one search due a frame the tumbling heap made 3.8, for the tenth of its bodies that had been struck.
+
+**Decision.** Where no more than a third of the awake bodies strayed, and nothing was added, taken away or put back, they alone are given new bounds and paths and looked for among the others, and the next search of every body stays when it was due. With them go the pairs that touch or may and have moved past one another too far to keep their points (`Narrow::keeps`), whether they
+strayed or not.
+
+**Why the last.** Without it the cubes stood half as deep again in one another at some frames (21 mm against 7 at the 180th): the searches made for others had been keeping their faces fresh. With it, over sixty falls of sixty cubes, the deepest overlap is 32.3 mm on average, and 32.4 with a search at every step, each to 2 mm.
+
+**Limits.** A world that searches at every step, which is the default, gains nothing from it and keeps its bits.
+
+| ms a frame, 4 threads, one machine, 300 frames | §1611 | Now | Box3D |
+|---|---|---|---|
+| 5,120 tumbling cubes, at a game's own 240 steps a second | 179 | 32.1 | 2.9 |
+| the same at 60 steps of 4 substeps | 59 | 14.1 | 2.9 |
+
+The cubes stand 19 mm into one another at the end (32 at 60 steps), root mean square, and Box3D's 52.
+
 ## 1565. The broad phase's box keeps growing on all six sides, because a tighter one loses a trailer's swing (`kn-contact`) (2026-12-25)
 
 **Context.** `bounds_of` grows a body's box by its whole speed times the step on every side, so a body falling at

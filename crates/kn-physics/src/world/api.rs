@@ -144,6 +144,7 @@ impl World {
             has_riders: false,
             since_detect: 0,
             escape_pending: false,
+            contacts_unread: false,
             sleep_unsearched: false,
             pushes: Vec::new(),
             kicks: Default::default(),

@@ -175,6 +175,9 @@ pub struct World {
     pub(crate) since_detect: usize,
     /// Whether a packed body left the bounds its contacts were found for, as the last step wrote it back.
     pub(crate) escape_pending: bool,
+    /// Whether bodies were put back where they were behind the contact search's back (`world/retake.rs`): the next looks at every body.
+    #[serde(default)]
+    pub(crate) contacts_unread: bool,
     /// Whether a tree fell asleep after the last contact search (`world/step.rs`): its pairs' normals are still
     /// those of the pose it was searched at, not the one it sleeps at, until a search finds them again.
     pub(crate) sleep_unsearched: bool,
@@ -261,6 +264,9 @@ impl World {
         )?;
         write!(out, " {:?} {}", self.pushes, self.sleep_unsearched)?;
         write!(out, " {:?} {}", self.deferred_breaks, self.sleep_steps)?;
+        if self.contacts_unread {
+            write!(out, " unread")?;
+        }
         if !(self.locks.is_empty() && self.stood.is_empty()) {
             write!(out, " {:?} {:?}", self.locks, self.stood)?;
         }
