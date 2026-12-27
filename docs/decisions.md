@@ -37823,3 +37823,44 @@ the loader's ball closed 0.3 to 0.6 of what was left a solve.
 Counted over `it_tips_at_its_moments` on this cloud machine, 42,000 answers: 540,000 sets on main, 129,000 now; 50.5 s on main and 49.5 s now side by side, the ball's friction in it, where §1571 alone took 1,116 s beside other tests. The large scenes M4, C2, T1 and A-machine take the same instructions a frame as before: none of their blocks goes round in the frames counted (20 to 40).
 
 **Turned down:** sharing what dependent rows hold along the directions that move nothing (tried on 20 solves written out: as many went round); freeing or holding one row at a time (sure to end, a factorisation for each change).
+## 1693. What the collapse allocates in a step, and where the big copies come from (`kn-physics`) (2026-12-27)
+
+**Context.** The speed-tricks list (`docs/research/speed-tricks-2026-12.md` §2.1) names copying and allocation as
+the largest ownerless thing in the engine, 12 to 13 per cent of two scenes by sampling, and leaves it to whoever
+holds the world's step. No machine here has a sampler, so it was measured instead with a counting allocator in a
+runner of my own, which needs none.
+
+Allocations and bytes a step, one machine, 600 steps each:
+
+| scene | allocations a step | bytes a step | a step |
+| --- | --- | --- | --- |
+| G-collapse | 55,079 | 82.9 MB | 47.6 ms |
+| H-pile | 698 | 1.2 MB | 5.6 ms |
+| F-everything | 1,426 | 1.1 MB | 5.9 ms |
+
+The collapse allocates eighty times as often as either and seventy times as much. By size, 8,781 allocations a
+step are under 64 bytes and 6,907 between 256 bytes and a kilobyte, which is the engine's habit of a vector a
+tree or a contact; the bytes, though, are in a handful of very large ones.
+
+**Where the large ones are.** Captured by backtrace for anything over half a megabyte: whole arrays of `Tree`,
+`JointEntry`, `BodyEntry` and `Link`, copied, about 12 MB of them a step. The clearest is `world/step.rs`'s
+`self.before = ...then(|| Box::new(self.clone()))`: where a blow could break a member, the world is kept as it
+stands so the step can be taken again without it (§1451, `struck.rs`). In a collapsing building a blow could
+break something on nearly every step, so the whole world is copied on nearly every step. The `struck` phase is
+1.9 ms of the scene's 46, and the copy's 12 MB at this machine's memory rate is most of that.
+
+**Decision.** Record it and leave the change to whoever takes §2.1 of the tricks list, with these numbers rather
+than the generic estimate. The snapshot cannot simply be dropped: it is what lets a weld give way inside the step
+it breaks in, which §1451 measured as four times the lost push at 240 Hz against 960. What it could have is the
+allocation reused rather than made afresh, which needs a `clone_from` over the world's fields; written by hand
+that is a field forgotten away from a stale-state bug, and the way to make it safe is an exhaustive destructure
+so that the compiler fails when a field is added.
+
+**Measured and not the problem.** The welded groups' churn, which §1446 feared at a quarter of a frame: over 600
+steps the collapse explodes 2.65 trees a step and rebuilds 2.65 links by it, and merges rebuild 2.25 links a
+step. Both are nothing. The counters stay under the profile so that the next session need not wonder.
+
+**Left.** The thousands of small allocations a step are spread over many sites (`Sv` vectors, `collect` of
+`DVec3`, a plan a tree in the cargo scan, a vector a tree in several passes) with no single one worth naming. A
+scratch buffer that lives across steps is the answer there, and it touches many files, so it wants one owner and
+a quiet morning.

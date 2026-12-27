@@ -25,6 +25,14 @@ struct Group {
     offsets: Vec<Pose>,
 }
 
+/// Counts a rebuild of a tree's links for the profile, which §1693 reads to see what the welded groups' churn
+/// costs. Nothing is counted when the profile is off.
+fn counted(what: &str, n: usize) {
+    if kn_math::profile::ENABLED {
+        kn_math::profile::count(what, u64::try_from(n).unwrap_or(0));
+    }
+}
+
 impl World {
     /// Whether welded links are merged into composites (on by default). Off, every weld is a fixed joint of its
     /// tree, solved link by link: the reference the composite is checked against.
@@ -88,6 +96,8 @@ impl World {
         self.lone.resident = false;
         self.edits += 1;
         let old = core::mem::take(&mut t.links);
+        counted("composites: trees exploded", 1);
+        counted("composites: links rebuilt by a split", old.len());
         let (root_w, mut root_v) = (t.root_w, t.root_v);
         let mut out: Vec<Link> = Vec::with_capacity(old.iter().map(|l| l.riders.len().max(1)).sum());
         // Each body's new link, for the links hanging from it.
@@ -171,6 +181,7 @@ impl World {
     /// A body that carries a load (`set_body_payload`) rides a link of its own, merged or not, so the link's frame is
     /// the body and its load's centre of mass and principal axes while the body's pose stays its own.
     pub(super) fn merge(&mut self, tree: usize) {
+        counted("composites: trees merged again", 1);
         let welds = self.composites;
         if !welds && !self.loaded() {
             return;
@@ -215,6 +226,7 @@ impl World {
             let group = groups.get(&g)?;
             group.offsets.get(rider_of.get(link).copied().flatten()?).copied()
         };
+        counted("composites: links rebuilt by a merge", next);
         let mut out: Vec<Link> = Vec::with_capacity(next);
         let mut root = None;
         for (i, l) in links.iter().enumerate() {
