@@ -63,6 +63,7 @@ mod shares;
 mod sight;
 mod sleep;
 mod slots;
+mod spin;
 mod state;
 mod step;
 mod struck;

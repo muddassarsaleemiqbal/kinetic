@@ -260,11 +260,8 @@ impl World {
                 break;
             }
             (left, first) = (left - 1, false);
-            let mut turn = if left > 0 && 2 * self.substeps_now <= most {
-                self.fastest_turn(Whose::All) * h
-            } else {
-                0.0
-            };
+            let mut turn =
+                if left > 0 && 2 * self.substeps_now <= most { self.fastest_turn(Whose::All) * h } else { 0.0 };
             while turn > kn_articulation::MAX_TURN && 2 * self.substeps_now <= most {
                 (self.substeps_now, left, refind, turn) = (2 * self.substeps_now, 2 * left, true, 0.5 * turn);
             }
