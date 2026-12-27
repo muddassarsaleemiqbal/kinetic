@@ -6,12 +6,15 @@
 //! - [`ReducedTree`] stands in for a vehicle's suspension: a slide on each wheel with the linkage's own spring, damper
 //!   and mass, and the linkage put back where the wheels' travels have it when the vehicle is near again.
 //! - [`Pace`] steps a far machine at 60 or 30 Hz, and brings it up to the clock before anything meets it.
+//! - [`Ease`] steps a machine once a frame, near or far, while nothing in it speeds up or rocks.
 
+mod ease;
 mod linkage;
 mod lock;
 mod pace;
 mod reduced;
 
+pub use ease::{Ease, FRAME, FRAMES, QUIET};
 pub use lock::{LOCK_AFTER, LOCK_BELOW, LOCK_SHARE, Lockable, Locker};
 pub use pace::{Pace, guards_meet};
 pub use reduced::{ReduceError, ReducedTree, Vehicle, Wheel};

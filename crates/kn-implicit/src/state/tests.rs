@@ -163,3 +163,32 @@ fn a_box_falls_when_the_bed_under_it_is_cut() {
     }
     assert!(solver.body_state(4).at.y < 0.12, "it stands at {}", solver.body_state(4).at.y);
 }
+
+/// The cart's bed is let fall, a wheel is spun up on its axle and then a bar in the wheel's place: the fall counts at the
+/// pull of gravity, the round wheel's spin for nothing, and the bar's for its tip.
+#[test]
+fn what_quickens_is_what_is_seen_to_move() {
+    let free = Settings { gravity: DVec3::ZERO, cargo: false, ..Settings::default() };
+    let spun = |inertia: DVec3| {
+        let mut model = cart();
+        model.bodies[2].inertia = inertia;
+        let mut s = Solver::new(&model, free);
+        s.apply_moment(2, DVec3::Z * 20.0);
+        s.step();
+        s.quickening()
+    };
+    // Its axle is the world's z: 20 kg over 0.6 m, about 1 kg·m² to turn, or a bar of as much along x.
+    let (round, bar) = (spun(DVec3::new(0.5, 0.5, 1.0)), spun(DVec3::new(0.02, 1.0, 1.0)));
+    let reach = f64::sqrt(3.0 * 0.98 / 20.0).min(0.3);
+    assert!(round < 0.6, "the bed alone gives way to the wheel's bearing: {round} m/s²");
+    assert!((bar - round - 20.0 * reach).abs() < 0.6, "{bar} m/s² against {}", 20.0 * reach);
+
+    let mut model = cart();
+    model.bodies.truncate(2);
+    model.joints.clear();
+    model.bodies[1].position.y = 5.0;
+    let mut s = Solver::new(&model, Settings { cargo: false, ..Settings::default() });
+    s.step();
+    let g = s.gravity().length();
+    assert!((s.quickening() / g - 1.0).abs() < 1e-9, "{} m/s²", s.quickening());
+}

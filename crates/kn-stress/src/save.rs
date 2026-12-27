@@ -237,4 +237,13 @@ mod tests {
         let r = r.unwrap();
         assert_eq!(r.after[0], r.after[1], "{r:?}");
     }
+
+    /// Scene I, its machines and its harness stepped once a frame by then (decisions §1670, §1671), saved in the midst of
+    /// a frame.
+    #[test]
+    fn machines_at_ease_round_trip_bit_for_bit() {
+        let r = round_trip(Kind::Vehicle, 1, 1, 82, 12);
+        let r = r.unwrap();
+        assert_eq!(r.after[0], r.after[1], "{r:?}");
+    }
 }

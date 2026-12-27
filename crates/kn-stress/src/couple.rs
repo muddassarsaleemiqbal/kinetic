@@ -3,6 +3,7 @@
 //! the network commits (`docs/decisions.md`, entry 4).
 
 use kn_couple::{Groups, Joints, Line, Port, Search};
+use kn_lod_mech::FRAME;
 use kn_net::{Element, Handle, Network, PortDrive, Report, Scalar};
 use kn_physics::{Absorbed, JointId, JointMotion, World};
 use kn_units::Seconds;
@@ -107,6 +108,17 @@ pub struct Coupled<S: Scalar> {
     search: Option<Search>,
     /// Its solve's report, kept when its commit was finished ahead of it ([`Coupled::finish`]).
     solved: Option<Report>,
+    /// When it is solved, if once a frame ([`Coupled::once_a_frame`]).
+    turns: Option<Turns>,
+}
+
+/// The turns of a network solved once a frame: at the frame's first tick over the whole of it.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+struct Turns {
+    /// The ticks still to come that its last solve reached over.
+    ahead: u32,
+    /// Whether this tick's was its turn.
+    now: bool,
 }
 
 /// A network's step's start, as [`Coupled::keep`] keeps it: its groups' couplings and its counts (the network itself
@@ -133,7 +145,15 @@ impl<S: Scalar> Coupled<S> {
             kept: None,
             search: None,
             solved: None,
+            turns: None,
         }
+    }
+
+    /// Has the step driver solve it at every fourth tick over four ticks at once, or at every tick (decision §1671).
+    /// For one that moves nothing and that nothing moves: lamps, relays, fuses and what feeds them. With a port it is
+    /// solved at every tick all the same.
+    pub fn once_a_frame(&mut self, once: bool) {
+        self.turns = once.then(Turns::default);
     }
 
     /// Links an element's port to a joint.
@@ -230,7 +250,7 @@ impl<S: Scalar> Coupled<S> {
     ///
     /// If they cannot be written ([`kn_save::Error`]).
     pub fn save_groups(&self) -> Result<Vec<u8>, kn_save::Error> {
-        kn_save::to_bytes(&self.groups)
+        kn_save::to_bytes(&(&self.groups, self.turns))
     }
 
     /// Reads [`Coupled::save_groups`]'s bytes back. Nothing changes if they cannot be read.
@@ -239,7 +259,7 @@ impl<S: Scalar> Coupled<S> {
     ///
     /// If `bytes` is not a whole save of them ([`kn_save::Error`]).
     pub fn load_groups(&mut self, bytes: &[u8]) -> Result<(), kn_save::Error> {
-        self.groups = kn_save::from_bytes(bytes)?;
+        (self.groups, self.turns) = kn_save::from_bytes(bytes)?;
         Ok(())
     }
 
@@ -363,8 +383,19 @@ where
     }
 
     fn solve(&mut self, dt: f64) {
+        let mut over = 1;
+        if self.links.is_empty()
+            && let Some(turns) = &mut self.turns
+        {
+            turns.now = turns.ahead == 0;
+            if !turns.now {
+                turns.ahead -= 1;
+                return;
+            }
+            (over, turns.ahead) = (FRAME, FRAME - 1);
+        }
         // A failed solve is counted on the network (`failures`); the step goes on, as it always has.
-        let _ = Self::solve(self, dt);
+        let _ = Self::solve(self, dt * f64::from(over));
     }
 
     fn prepare(&mut self, world: &mut World) {
@@ -400,6 +431,8 @@ where
     }
 
     fn commit(&mut self) {
-        Self::commit(self);
+        if !self.links.is_empty() || self.turns.is_none_or(|t| t.now) {
+            Self::commit(self);
+        }
     }
 }

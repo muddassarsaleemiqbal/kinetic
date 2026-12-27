@@ -93,3 +93,21 @@ fn the_pile_rests_in_the_same_place_at_four_times_the_rate() {
     let off = coarse.places.iter().zip(&fine.places).map(|(a, b)| (*a - *b).length()).fold(0.0, f64::max);
     assert!(off < 1e-3, "{off}");
 }
+
+/// As a scene is made, its machines stepped once a frame while they are at ease, against the same at 960 steps a second.
+fn eased_held(kind: Kind, end: f64, over: f64) -> Apart {
+    let read = |finer| run(build(kind, 1, 1).as_mut(), finer, [end, over]);
+    let (eased, fine) = rayon::join(|| read(0), || read(4));
+    let apart = eased.apart(&fine);
+    println!("{}: {apart:?}", kind.name());
+    assert!(apart.loads < FIVE && apart.potentials < FIVE, "{}: {apart:?}", kind.name());
+    assert!(apart.load < FIVE && apart.potential < FIVE, "{}: {apart:?}", kind.name());
+    apart
+}
+
+/// The road train rolls off, its hydraulics' pumps turn up and its harness switches, all stepped once a frame (decisions
+/// §1670, §1671).
+#[test]
+fn the_road_train_at_ease_reads_the_same_as_at_960_steps_a_second() {
+    let _ = eased_held(Kind::Vehicle, 1.0, 0.25);
+}

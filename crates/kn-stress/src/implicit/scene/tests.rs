@@ -72,3 +72,64 @@ fn a_machine_that_is_lost_is_counted_and_stands() {
     let FleetIsland::Implicit(crane) = &scene.islands[0] else { panic!("not a crane") };
     assert_eq!((scene.metrics().faults[0], crane.solver.stats().steps), (1, steps));
 }
+
+/// Scene A's crane settles on its struts and stands until it lifts at 4 s (decision §1670): by then it is stepped once a
+/// frame. The valve opens slowly, and within a fifth of a second of its first oil it is stepped at every tick again. Its
+/// hook is never farther from where it goes stepped at every tick all along than it goes in one frame.
+#[test]
+fn a_crane_that_stands_is_stepped_once_a_frame_until_it_lifts() {
+    let made = || ImplicitScene::new(vec![FleetIsland::Implicit(Box::new(crane()))], 4);
+    let run = |eased: bool| {
+        let mut scene = made();
+        scene.set_eased(eased);
+        let mut seen = Vec::new();
+        for _ in 0..270 {
+            let was = island(&scene).solver.stats().steps;
+            scene.step_frame();
+            let imp = island(&scene);
+            let Driver::Crane { watch: (hook, _), .. } = imp.driver else { panic!("not a crane") };
+            seen.push((imp.solver.stats().steps - was, imp.solver.body_pose(hook).0));
+        }
+        seen
+    };
+    let (fine, eased) = rayon::join(|| run(false), || run(true));
+    assert!(fine.iter().all(|f| f.0 == 4));
+    assert!(eased[..12].iter().all(|f| f.0 == 4), "while it settles");
+    assert!(eased[210..240].iter().all(|f| f.0 == 1), "while it stands: {:?}", &eased[210..240]);
+    let woke = eased[240..].iter().position(|f| f.0 == 4).unwrap();
+    let off = fine.iter().zip(&eased).map(|(a, b)| (a.1 - b.1).length()).fold(0.0, f64::max);
+    let frame = fine.windows(2).skip(210).map(|w| (w[1].1 - w[0].1).length()).fold(0.0, f64::max);
+    println!("off by {off:.6} m, a frame's travel {frame:.6} m, woken {woke} frames into the lift");
+    assert!(woke <= 12, "woken {woke} frames into the lift");
+    assert!(off < frame, "off by {off} m, farther than it goes in a frame, {frame} m");
+}
+
+fn crane() -> ImplicitIsland {
+    ImplicitIsland::build(DVec3::ZERO, 1, 1, 1, 1).unwrap()
+}
+
+fn island(scene: &ImplicitScene) -> &ImplicitIsland {
+    let Some(FleetIsland::Implicit(imp)) = scene.islands.first() else { panic!("no machine") };
+    imp
+}
+
+/// Pulled down by its hook it wakes at once, whenever in its rest that is.
+#[test]
+fn a_pull_on_a_crane_at_ease_has_it_stepped_at_every_tick_from_the_next_frame() {
+    let mut scene = ImplicitScene::new(vec![FleetIsland::Implicit(Box::new(crane()))], 4);
+    for _ in 0..234 {
+        scene.step_frame();
+    }
+    let steps = |scene: &mut ImplicitScene| {
+        let was = island(scene).solver.stats().steps;
+        scene.step_frame();
+        island(scene).solver.stats().steps - was
+    };
+    assert_eq!(steps(&mut scene), 1);
+    let Some(FleetIsland::Implicit(imp)) = scene.islands.first_mut() else { panic!("no machine") };
+    let Driver::Crane { watch: (hook, _), .. } = imp.driver else { panic!("not a crane") };
+    let at = imp.solver.body_pose(hook).0;
+    imp.solver.apply_force(hook, DVec3::NEG_Y * 1e5, at);
+    let _ = steps(&mut scene);
+    assert_eq!(steps(&mut scene), 4);
+}

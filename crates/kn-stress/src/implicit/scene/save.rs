@@ -15,6 +15,7 @@ impl ImplicitScene {
                 FleetIsland::Implicit(imp) => {
                     out.push(imp.solver.save().map_err(|e| format!("saving a machine solver: {e}"))?);
                     out.push(imp.coupled.net.save().map_err(|e| format!("saving a network: {e}"))?);
+                    out.push(imp.pace_saved()?);
                 }
                 FleetIsland::Stage(s) => save_stage(&s.stage, &mut out)?,
             }
@@ -32,6 +33,7 @@ impl ImplicitScene {
                     imp.solver = Solver::restore(bytes).map_err(|e| format!("reading a machine solver: {e}"))?;
                     imp.lost = !imp.solver.whole();
                     load_network(&mut imp.coupled.net, &mut reader)?;
+                    imp.set_pace_saved(reader.next().ok_or("too few saves")?)?;
                 }
                 FleetIsland::Stage(s) => load_stage(&mut s.stage, &mut reader)?,
             }

@@ -37895,3 +37895,53 @@ the engine: it is the measurement that says where the next change belongs.
 **What would say it is wrong.** Memory bandwidth was not measured directly, only inferred from two scenes and the
 uniform scaling, so it is a reading and not a proof. The test that would settle it is the allocation work itself:
 if the copies are pooled and the scaling does not move, the ceiling is somewhere else.
+
+---
+
+## 1670. A machine is stepped as finely as it moves: once a frame at ease, near the player or far (`kn-lod-mech` `ease.rs`, `kn-implicit` `Solver::quickening`, `kn-stress` `implicit/scene/tiers.rs`) (2026-12-27)
+
+The owner asked for every trick a player does not notice, not only for what is far away. The distance tiers
+(`docs/design/lod-mechanical.md` §7) step a machine less often where it is far. This one asks how it moves.
+
+**What a longer step costs.** The scenes stepped 120 times a second in place of 240, against 960: where a machine works,
+the hydraulics' loads stay 0.1 to 0.3 % off as a whole, but a crane that rocks is damped more by the longer step (its
+bodies' mean speed 0.065 m/s, 0.112 at 240, 0.156 at 960). A player sees a crane settle, so what rocks keeps its steps.
+Where nothing in it speeds up, the length makes no difference to be seen: a point that speeds up by 0.3 m/s² stands
+within 0.05 mm of where four steps leave it, `a h²/2`.
+
+**The rule.** After each step the solver says the most any point of its bodies sped up by. A machine that stayed at
+0.3 m/s² or below for fifteen frames (a quarter of a second) is stepped once a frame; one frame above that and it is
+stepped at every tick from the next. Its controls are taken at the frame's start, as the player's come. A body's spin
+about its own axle counts only by how far it is off round: a pump's rotor turning up looks the same at every angle, and
+counted by its rim it kept every machine awake for its first seconds. Standing, rolling and turning evenly all count as
+ease; a train pulling away at 0.05 m/s² does too. The pace is saved with the machine.
+
+**Held.** Against 960 steps a second, eased (and at every tick): the road train at 1 s, loads 0.07 % (0.01), potentials
+0.6 % (0.00); the hydraulics standing and working, the same to every digit printed; the crane standing at 3 s, loads
+0.013 % (0.011); lifting at 4.6 s, loads 0.8 % (0.3), potentials 2.7 % (1.1). The crane's valve opens slowly, so its
+lift starts under the bound and it is late by less than one frame's travel of its hook (`implicit/scene/tests.rs`).
+
+**Timed**, one busy four-core machine, ms a frame, at every tick and then eased, each while it is at ease: I-vehicle 27.2
+to 7.9 with §1671 (limit 8), A-monster 16 to 3.7, A-machine 2.5 to 0.65, E's rig 1.3 to 0.35. While its rams work,
+I-vehicle is as before (24 to 26), and so is a crane that lifts or still rocks. A scene that never rests gains nothing,
+and the pickups' hanging chains never do. `Scene::make_finer(1)` keeps every step, so both figures can be taken.
+
+Refused: 120 steps a second for what moves little but does move, for the crane's rocking above.
+
+---
+
+## 1671. Wiring that moves nothing is solved once a frame (`kn-stress` `couple.rs`, `scenes/{vehicle,fleet}.rs`) (2026-12-27)
+
+A network with no port on a joint (lamps, relays, fuses, what feeds them) moves nothing and nothing moves it, so a
+player sees it only through a picture, sixty times a second. `Coupled::once_a_frame` has the step driver solve it at
+every fourth tick over the whole frame. A switch thrown between is taken at the next frame's start, at most 12.5 ms
+later; a relay of ISO 7588-1's kind takes 5 to 10 ms to close by itself. The scene that builds the network asks for it,
+because only it knows that nothing else reads or feeds the network between ticks. With a port the network is solved at
+every tick whatever was asked.
+
+Scene C's harness with a hundredth of its switches thrown every tick, against 960 steps a second: its potentials 0.11 %
+off at 1.5 s and 0.09 % at 3 s (0.01 at every tick), the worst great one 0.05 %. I-vehicle's harness island goes from
+four solves a frame to one, of 4.5 ms each here.
+
+**Scene C itself stays at every tick**: its row is the cost of one solve, and a row must not pass by leaving solves out.
+Scene D's grid stays too: its breakers trip within a few cycles, and its faults last as long.

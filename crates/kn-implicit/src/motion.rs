@@ -96,6 +96,22 @@ pub(crate) fn carried((b, axle): (&Body, Option<DVec3>), w: DVec3, h: f64) -> DQ
     if axle.is_none() { DQuat::IDENTITY } else { turn(DQuat::IDENTITY, split(b, axle, w).1 * h) }
 }
 
+/// The most any point of body `b` sped up by over its last step, m/s: its centre's and its turning's at its farthest
+/// surface, one on top of the other. Of its spin about its axle only what is off round moves to be seen: a shaft, a
+/// rotor or a wheel turning up looks the same at every angle, and `√(3 ΔI/m)` is how far a bar about its middle or a
+/// slab reaches past the round body inside it, `ΔI` its two moments' difference across the axle.
+pub(crate) fn quickened((b, axle): (&Body, Option<DVec3>), least: f64) -> f64 {
+    let (spin, rest) = split(b, axle, b.w - b.prev_w);
+    let (spin, still) = (spin.length(), (b.v - b.prev_v).length() + rest.length() * b.bound_radius);
+    let Some(axle) = axle.filter(|_| still + spin * b.bound_radius > least) else {
+        return still + spin * b.bound_radius;
+    };
+    let (across, up) = axle.any_orthonormal_pair();
+    let of = |a: DVec3, c: DVec3| a.dot(b.inertia * c);
+    let off = kn_math::det::hypot(of(across, across) - of(up, up), 2.0 * of(across, up));
+    still + spin * kn_math::det::min(kn_math::det::sqrt(3.0 * off / b.mass), b.bound_radius)
+}
+
 /// The attitude after `h` at the speed `w` of body `b` on its axle.
 pub(crate) fn turned((b, axle): (&Body, Option<DVec3>), w: DVec3, h: f64) -> DQuat {
     if calm(w, h) {

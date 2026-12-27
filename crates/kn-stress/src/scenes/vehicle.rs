@@ -16,7 +16,7 @@ mod tests;
 use kn_math::DVec3;
 
 use crate::Stage;
-use crate::archipelago::{Island, Movable};
+use crate::archipelago::Island;
 use crate::composite::{Composite, Part};
 use crate::implicit::scene::{FleetIsland, ImplicitIsland, ImplicitScene};
 use crate::scenes::{harness, hydraulics};
@@ -38,8 +38,9 @@ pub fn scene(k: u32, seed: u64) -> ImplicitScene {
             islands.push(FleetIsland::Implicit(Box::new(rig)));
         }
         let mut stage = Stage::new(crate::scenes::machine::coupled_world());
-        let harness: Box<dyn Movable> = Box::new(harness::Harness::add(&mut stage, 2, seed));
-        islands.push(FleetIsland::Stage(Box::new(Island::new(stage, vec![harness]))));
+        let harness = harness::Harness::add(&mut stage, 2, seed);
+        harness.once_a_frame(&mut stage, true);
+        islands.push(FleetIsland::Stage(Box::new(Island::new(stage, vec![Box::new(harness)]))));
     }
     ImplicitScene::new(islands, 4)
 }

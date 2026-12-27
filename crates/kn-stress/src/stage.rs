@@ -34,8 +34,10 @@ impl Stage {
         Self { world, nets: Vec::new(), ac: Vec::new(), dt, finer: 1, lines: Vec::new() }
     }
 
-    /// Cuts each step from the next on in `times`, its controls as often as before.
+    /// Cuts each step from the next on in `times`, its controls as often as before and every network solved at each.
     pub fn make_finer(&mut self, times: u32) {
+        self.nets.iter_mut().for_each(|c| c.once_a_frame(false));
+        self.ac.iter_mut().for_each(|c| c.once_a_frame(false));
         self.dt /= f64::from(times.max(1));
         self.world.set_step(kn_units::Seconds::new(self.dt));
         self.finer *= u64::from(times.max(1));

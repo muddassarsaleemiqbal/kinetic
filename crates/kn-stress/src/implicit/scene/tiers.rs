@@ -4,6 +4,8 @@
 use kn_implicit::{BodyState, Solver};
 use kn_math::{DQuat, DVec3};
 
+use kn_lod_mech::{Ease, FRAME};
+
 use super::{Driver, ImplicitIsland};
 use crate::scenes::vehicle::train::{Live, Train};
 use crate::stage::Split;
@@ -31,11 +33,76 @@ pub(crate) struct SavedIsland {
     shapes: usize,
     dt: f64,
     loop_gap: f64,
+    tick: f64,
+    eased: Option<Eased>,
+}
+
+/// How finely an island is stepped by how it moves (decision §1670).
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub(super) struct Eased {
+    ease: Ease,
+    /// The most any point of it sped up by over the frame's steps so far, m/s².
+    quickest: f64,
+    /// The ticks each of this frame's steps takes.
+    ticks: u32,
+}
+
+impl Eased {
+    const fn new() -> Self {
+        Self { ease: Ease::new(), quickest: 0.0, ticks: 1 }
+    }
 }
 
 impl ImplicitIsland {
+    /// Has it stepped as finely as its motion asks from here on, or on every tick.
+    pub(super) fn set_eased(&mut self, eased: bool) {
+        self.eased = eased.then(Eased::new);
+        self.lengthen(self.tick);
+    }
+
+    /// One tick of it: a step, or nothing where the step a machine at ease took at the frame's first tick has covered
+    /// this one too.
+    pub(super) fn tick_on(&mut self) -> Split {
+        let Some(mut eased) = self.eased else { return self.step() };
+        let at = self.steps % u64::from(FRAME);
+        if at == 0 {
+            eased.ticks = eased.ease.ticks(eased.quickest);
+            eased.quickest = 0.0;
+            self.lengthen(f64::from(eased.ticks) * self.tick);
+        }
+        let split = if at.is_multiple_of(u64::from(eased.ticks)) {
+            let split = self.step();
+            eased.quickest = kn_math::det::max(eased.quickest, self.solver.quickening());
+            split
+        } else {
+            self.steps += 1;
+            Split::default()
+        };
+        self.eased = Some(eased);
+        split
+    }
+
+    /// Its step and how finely it is stepped, as bytes.
+    pub(super) fn pace_saved(&self) -> Result<Vec<u8>, String> {
+        kn_save::to_bytes(&(self.dt, self.eased)).map_err(|e| format!("saving a machine's pace: {e}"))
+    }
+
+    /// Puts [`ImplicitIsland::pace_saved`] back.
+    pub(super) fn set_pace_saved(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (dt, eased) = kn_save::from_bytes(bytes).map_err(|e| format!("reading a machine's pace: {e}"))?;
+        self.lengthen(dt);
+        self.eased = eased;
+        Ok(())
+    }
+
     /// Steps by `dt` seconds from the next step on.
     pub(crate) fn set_step(&mut self, dt: f64) {
+        self.tick = dt;
+        self.lengthen(dt);
+    }
+
+    /// Its steps from the next on `dt` seconds long, its clock's ticks as they were.
+    fn lengthen(&mut self, dt: f64) {
         self.solver.set_step(dt);
         self.dt = dt;
         if let Driver::Train(train) = &mut self.driver {
@@ -129,6 +196,8 @@ impl ImplicitIsland {
             shapes: self.shapes.len(),
             dt: self.dt,
             loop_gap: self.loop_gap,
+            tick: self.tick,
+            eased: self.eased,
         })
     }
 
@@ -140,7 +209,7 @@ impl ImplicitIsland {
     pub(crate) fn set_saved(&mut self, saved: SavedIsland) -> Result<(), String> {
         self.solver = Solver::restore(&saved.solver).map_err(|e| format!("reading a machine solver: {e}"))?;
         self.coupled.net.load(&saved.network).map_err(|e| format!("reading a network: {e}"))?;
-        (self.dt, self.loop_gap) = (saved.dt, saved.loop_gap);
+        (self.dt, self.loop_gap, self.tick, self.eased) = (saved.dt, saved.loop_gap, saved.tick, saved.eased);
         if let (Driver::Train(train), Some(live)) = (&mut self.driver, saved.train) {
             self.shapes.extend(train.set_live(live));
         }

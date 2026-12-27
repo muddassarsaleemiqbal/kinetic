@@ -53,7 +53,10 @@ pub struct ImplicitIsland {
     counts: (usize, usize, usize, usize),
     moving: [usize; 2],
     steps: u64,
+    /// Its step now, s, and its clock's tick, which it takes but where it is at ease (`tiers`).
     dt: f64,
+    tick: f64,
+    eased: Option<tiers::Eased>,
     /// How many of its steps make one of its controls' ([`Scene::make_finer`]).
     finer: u64,
     loop_gap: f64,
@@ -164,6 +167,8 @@ impl ImplicitIsland {
             moving: [parts, real],
             steps: 0,
             dt,
+            tick: dt,
+            eased: None,
             finer: 1,
             loop_gap: 0.0,
             lines: Vec::new(),
@@ -188,7 +193,7 @@ impl ImplicitIsland {
             return Split::default();
         }
         let split = if self.steps.is_multiple_of(self.finer) || matches!(self.driver, Driver::Train(_)) {
-            self.go(time_of(self.steps, self.dt), self.steps)
+            self.go(time_of(self.steps, self.tick), self.steps)
         } else {
             self.carry_on()
         };
@@ -316,7 +321,7 @@ pub enum FleetIsland {
 impl FleetIsland {
     fn step(&mut self) -> Split {
         match self {
-            Self::Implicit(i) => i.step(),
+            Self::Implicit(i) => i.tick_on(),
             Self::Stage(i) => i.step(),
         }
     }
@@ -343,7 +348,9 @@ impl ImplicitScene {
                 }
             }
         }
-        Self { islands, steps_per_frame, costs: Vec::new() }
+        let mut scene = Self { islands, steps_per_frame, costs: Vec::new() };
+        scene.set_eased(true);
+        scene
     }
 
     /// Enables or disables P5 cargo merging on every island.
@@ -352,6 +359,15 @@ impl ImplicitScene {
             match isl {
                 FleetIsland::Implicit(imp) => imp.solver.set_cargo(enabled),
                 FleetIsland::Stage(s) => s.stage.world.set_cargo(enabled.then(kn_physics::Cargo::default)),
+            }
+        }
+    }
+
+    /// Has every machine stepped as finely as its motion asks, as it is made (decision §1670), or on every tick.
+    pub fn set_eased(&mut self, eased: bool) {
+        for isl in &mut self.islands {
+            if let FleetIsland::Implicit(imp) = isl {
+                imp.set_eased(eased);
             }
         }
     }
@@ -535,11 +551,13 @@ impl Scene for ImplicitScene {
             .collect()
     }
 
+    /// On every tick from here on.
     fn make_finer(&mut self, times: u32) {
+        self.set_eased(false);
         for isl in &mut self.islands {
             match isl {
                 FleetIsland::Implicit(imp) => {
-                    imp.set_step(imp.dt / f64::from(times.max(1)));
+                    imp.set_step(imp.tick / f64::from(times.max(1)));
                     imp.finer *= u64::from(times.max(1));
                 }
                 FleetIsland::Stage(s) => s.stage.make_finer(times),

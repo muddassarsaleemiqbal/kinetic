@@ -3,7 +3,7 @@
 //! built afresh when it returns.
 
 use kn_geom::Shape;
-use kn_math::{DQuat, DVec3};
+use kn_math::{DQuat, DVec3, det};
 
 use crate::Solver;
 
@@ -25,6 +25,15 @@ impl Solver {
     #[must_use]
     pub const fn step_length(&self) -> f64 {
         self.settings.step
+    }
+
+    /// The most any point of its bodies sped up by over the last step, m/s². A shaft turning up about its own axle is as
+    /// round at every angle and counts for nothing.
+    #[must_use]
+    pub fn quickening(&self) -> f64 {
+        let moves = self.bodies.iter().zip(&self.axles).filter(|(b, _)| !b.fixed && !b.asleep);
+        let most = moves.fold(0.0, |most, (b, &axle)| det::max(most, crate::motion::quickened((b, axle), most)));
+        most / self.settings.step
     }
 
     /// Steps by `step` seconds from the next step on. The forces its contacts and ropes hold carry over: what is kept

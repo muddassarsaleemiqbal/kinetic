@@ -101,8 +101,10 @@ impl Readings {
 
 /// Runs `scene`, each step cut in `finer`, to `end` s, and reads it on the mean over its last `over` s.
 pub fn run(scene: &mut dyn Scene, finer: u32, [end, over]: [f64; 2]) -> Readings {
-    scene.make_finer(finer);
-    let rate = 240.0 * f64::from(finer);
+    if finer > 0 {
+        scene.make_finer(finer);
+    }
+    let rate = 240.0 * f64::from(finer.max(1));
     let (last, first) = (libm::round(end * rate), libm::round((end - over) * rate));
     let mut mean = Readings::default();
     let mut step = 0.0;

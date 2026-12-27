@@ -76,6 +76,13 @@ impl Harness {
         Self::zoned(stage, ZONES * usize::try_from(k.max(1)).unwrap_or(1), seed, settings)
     }
 
+    /// Has its network solved once a frame, as a scene's is that nothing else reads, or at every tick.
+    pub(crate) fn once_a_frame(&self, stage: &mut Stage, once: bool) {
+        if let Some(c) = stage.nets.get_mut(self.net) {
+            c.once_a_frame(once);
+        }
+    }
+
     /// A harness of `zones` zones, its network solved with `settings`.
     pub(crate) fn zoned(stage: &mut Stage, zones: usize, seed: u64, settings: kn_net::Settings) -> Self {
         let mut rng = Rng::new(seed ^ 0xC0FF_EE00);

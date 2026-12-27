@@ -39,7 +39,9 @@ pub fn everything(k: u32, seed: u64) -> ImplicitScene {
     let k = k.max(1);
     let mut islands = machine_islands(1 + MACHINES * k, 0.0, 1, seed);
     let mut h_stage = Stage::new(coupled_world());
-    let h_part: Box<dyn Movable> = Box::new(Harness::add(&mut h_stage, k, seed));
+    let harness = Harness::add(&mut h_stage, k, seed);
+    harness.once_a_frame(&mut h_stage, true);
+    let h_part: Box<dyn Movable> = Box::new(harness);
     islands.push(FleetIsland::Stage(Box::new(Island::new(h_stage, vec![h_part]))));
     let mut g_stage = Stage::new(coupled_world());
     let g_part: Box<dyn Movable> = Box::new(Grid::add(&mut g_stage, k, seed));
