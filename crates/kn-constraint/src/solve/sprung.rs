@@ -19,8 +19,21 @@ use crate::rows::{Kind, Row, row_trees};
 use crate::solve::near::MOST;
 use crate::springs::Sprung;
 
-/// The most times a pass is taken again for the rows found past a bound or let go of one.
-const MOST_TURNS: usize = 6;
+/// How many turns a pass takes with each contact's friction bound to its normal, before its friction is held to what it was as the
+/// pass began.
+///
+/// With friction bound to the normal a pass may have no answer the turns come to. A straight arm that slides toward its shoulder is
+/// one: the friction under its palm turns the arm into the ground, the ground pushes harder for it, and the friction grows with that
+/// (Painlevé 1895; Stewart, "Rigid-body dynamics with friction and impact", *SIAM Review* 42, 2000). With its muscles inside
+/// their bounds it jammed, 47 N·s under the palm, which asked fourteen times what the wrist can give; with them at their bounds it slid
+/// free, and they asked for less; turn about. Friction that stands between bounds which are known (Tresca's) makes the
+/// contacts, the stops and the springs one convex problem, which has one answer, and its friction can only hold back
+/// (Haslinger, Hlaváček and Nečas, "Numerical methods for unilateral problems in solid mechanics", *Handbook of Numerical Analysis* 4, 1996). Its
+/// bounds are those of the pass before, or of the last substep, so the friction is one pass late (decisions §1597).
+const COULOMB: usize = 6;
+/// How many turns a pass lets go of rows that ask for less than the bound they stand at. From then on one at its bound stays there, so
+/// that each turn puts one more at its bound, or meets one more stop, and the turns end.
+const LETS_GO: usize = 12;
 /// How far past its bound a row's impulse may stand, of the bound's own size.
 const PAST: f64 = 1e-9;
 /// The speed at which a stop left out of the solve is met, in m/s or rad/s.
@@ -110,7 +123,12 @@ impl Part<'_> {
         let mut idle: Vec<usize> = joined.iter().flatten().filter(|r| still(r)).copied().collect();
         // Contacts that are swept through the trees, not on a matrix of their own, read the links' own answers.
         let through = !(0..=MOST).contains(&(rows.len() - crate::solve::first_contact(rows)));
-        for turn in 0..MOST_TURNS {
+        // What each contact row pushes as the pass begins.
+        let pushed: Vec<f64> = rows.iter().skip(crate::solve::first_contact(rows)).map(|r| r.lambda.abs()).collect();
+        for turn in 0.. {
+            if turn == COULOMB {
+                self.rubs.clone_from(&pushed);
+            }
             for s in &mut sprung {
                 self.answer_with(s, through);
             }
@@ -137,13 +155,14 @@ impl Part<'_> {
             sprung = core::mem::take(&mut self.sprung);
             let mut stands = true;
             for s in &mut sprung {
-                stands &= self.read_springs(s, turn + 1 == MOST_TURNS);
+                stands &= self.read_springs(s, turn + 1 < LETS_GO);
             }
             stands &= self.none_met(rows, &mut idle, !bias);
             if stands {
                 break;
             }
         }
+        self.rubs.clear();
         // The projection moves the trees by what they answer without their springs; after the relaxing pass nothing asks before their
         // inertias are found again (`keep_momenta`).
         for s in sprung.iter().filter(|_| bias) {
@@ -218,41 +237,30 @@ impl Part<'_> {
     }
 
     /// Reads the springs' impulses from the rates the pass left, and whether each stands where it was taken to; one that does
-    /// not is put at its bound, or let go of it, for the next turn, or, in the `last`, held to its bound as it is.
-    fn read_springs(&mut self, s: &mut Sprung, last: bool) -> bool {
+    /// not is put at its bound, or, while the pass `lets_go`, let go of it, for the next turn.
+    fn read_springs(&mut self, s: &mut Sprung, lets_go: bool) -> bool {
         let Some(tree) = self.trees.get_mut(s.tree) else { return true };
         tree.flush();
         let mut stands = true;
-        let mut over = Vec::new();
         for spring in &mut s.springs {
             let t = spring.terms;
             let r = t.r + spring.rate(tree);
             if spring.at == 0 && t.soft > 0.0 {
                 let lambda = -r / t.soft;
                 let slack = PAST * kn_math::det::max(t.lo.abs(), t.hi.abs());
-                let to = kn_math::det::clamp(lambda, t.lo, t.hi);
-                let past = lambda > t.hi + slack || lambda < t.lo - slack;
-                if past && !last {
+                if lambda > t.hi + slack || lambda < t.lo - slack {
                     spring.at = if lambda > t.hi { 1 } else { -1 };
                     stands = false;
                 }
-                let kept = if past && last { to } else { lambda };
-                if kept != lambda {
-                    over.push(spring.push(kept - lambda));
-                }
-                spring.lambda = kept;
-            } else if t.soft > 0.0 {
+                spring.lambda = lambda;
+            } else if lets_go && t.soft > 0.0 {
                 // At its most it stays while its rate still asks for more.
                 let asks = -(r + t.soft * spring.lambda);
-                if (spring.at > 0 && asks < 0.0 || spring.at < 0 && asks > 0.0) && t.lo < t.hi && !last {
+                if (spring.at > 0 && asks < 0.0 || spring.at < 0 && asks > 0.0) && t.lo < t.hi {
                     spring.at = 0;
                     stands = false;
                 }
             }
-        }
-        if !over.is_empty() {
-            tree.answer_as(&s.plain, true);
-            tree.push_impulse(&over);
         }
         stands
     }

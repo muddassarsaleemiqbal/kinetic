@@ -199,6 +199,7 @@ fn part<'a>(place: &'a [(u32, u32)], tree: &'a mut Tree) -> Part<'a> {
         trees: Trees::only(place, vec![(0, tree)]),
         chain: Chain::default(),
         sprung: Vec::new(),
+        rubs: Vec::new(),
     }
 }
 

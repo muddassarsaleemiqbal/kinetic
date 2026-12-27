@@ -300,6 +300,7 @@ impl Scene<'_> {
                 trees: Trees { place, me: u32::try_from(p).unwrap_or(NO_PART), mine, others },
                 chain: crate::solve::Chain::default(),
                 sprung: Vec::new(),
+                rubs: Vec::new(),
             })
             .collect();
         let kept = islands.rows.iter_mut().zip(&mut islands.blocks).zip(&mut islands.sprung);

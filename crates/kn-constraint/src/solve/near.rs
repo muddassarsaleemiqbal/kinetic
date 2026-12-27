@@ -250,7 +250,7 @@ impl Part<'_> {
         }
         let rows = &*rows;
         let h = self.substep();
-        let what = |row: &Row| match row.kind {
+        let what = |k: usize, row: &Row| match row.kind {
             Kind::Normal { tied: false, push, .. } => {
                 // The biased pass reads where the row was built, with its drift; the relaxing one the positions
                 // already moved (`contact.rs`).
@@ -260,16 +260,25 @@ impl Part<'_> {
             }
             Kind::Friction { normal, mu, .. } => {
                 let anchored = bias && row_trees(row).into_iter().flatten().any(|t| self.holds(t));
-                What::Friction { normal: normal.wrapping_sub(first), mu, b: if anchored { row.c / h } else { 0.0 } }
+                let b = if anchored { row.c / h } else { 0.0 };
+                match self.rubs.get(k) {
+                    // Held to what it was, it is a row between two bounds of its own.
+                    Some(&most) => What::Held(Terms { r: b, lo: -most, hi: most, soft: 0.0 }),
+                    None => What::Friction { normal: normal.wrapping_sub(first), mu, b },
+                }
             }
             _ => What::Tied,
         };
-        let point = |r: &Row| Point { what: what(r), lambda: r.lambda, mass: f64::NAN, moved: false };
+        let weighs = |gives: f64| if gives > 0.0 { 1.0 / gives } else { 0.0 };
+        let point = |(k, r): (usize, &Row)| {
+            let what = what(k, r);
+            let mass = if matches!(what, What::Held(_)) { weighs(own(k)) } else { f64::NAN };
+            Point { what, lambda: r.lambda, mass, moved: false }
+        };
         let mut points: Vec<Point> = Vec::with_capacity(n);
-        points.extend(rows.get(first..).unwrap_or(&[]).iter().map(point));
+        points.extend(rows.get(first..).unwrap_or(&[]).iter().enumerate().map(point));
         for (k, row) in held.iter().enumerate().filter_map(|(k, &r)| rows.get(r).map(|row| (k, row))) {
-            let gives = own(contacts + k);
-            let mass = if gives > 0.0 { 1.0 / gives } else { 0.0 };
+            let mass = weighs(own(contacts + k));
             let what = What::Held(self.terms_at(row, h, 0.0, !bias));
             points.push(Point { what, lambda: row.lambda, mass, moved: false });
         }

@@ -47,6 +47,9 @@ pub(crate) struct Part<'p> {
     pub(crate) chain: crate::solve::Chain,
     /// Its trees that answer with their springs this substep (`solve/sprung.rs`).
     pub(crate) sprung: Vec<crate::springs::Sprung>,
+    /// The most each contact row may rub with, by its place among them, while friction is held to what it was (`solve/sprung.rs`);
+    /// empty while it goes by the normals.
+    pub(crate) rubs: Vec<f64>,
 }
 
 /// An island's trees: its own, borrowed mutably, by their slot, and every tree of no island, borrowed shared.

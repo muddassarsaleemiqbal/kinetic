@@ -92,6 +92,7 @@ mod swap;
 mod swing;
 mod together;
 mod wake_spread;
+mod wedged;
 mod weighed;
 mod welds;
 mod yielding;
