@@ -336,7 +336,9 @@ impl GroundTyre {
     /// Works out what [`Self::prepare`] sets for the coming step without touching the world, so many tyres can look at the ground
     /// at once. The next `prepare` sets it as it was found: neither the wheel nor the ground may move between the two.
     pub fn foresee(&mut self, world: &World, ground: &Ground) {
-        self.foreseen = self.look(world, ground);
+        if self.foreseen.is_none() {
+            self.foreseen = self.look(world, ground);
+        }
     }
 
     /// [`Self::foresee`] for [`Self::prepare_over`] `decks`.

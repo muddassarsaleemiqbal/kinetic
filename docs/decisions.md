@@ -38064,3 +38064,29 @@ after 77 m, of the aircraft 0.03 m after 650 m, both as lively within 3 %.
 **Kept beside it.** `Tiers::Whole`, which `kn-forge --whole` asks for: every scene in full, for the second figure of each budget, so that no row of the gate passes by hiding work.
 
 **Turned down:** the same for AW3's helicopters (62 to 58, and each would meet other gusts than in full, drawn once a frame) and AW4's trucks (95 to 94: their work is the tyres).
+## 1696. Twenty machines look at the ground at once (`machines.md` §5, `speed-tricks-2026-12.md` §2.4) (2026-12-27)
+
+The field machines scene (M4, ten tractors and ten heavy machines) ran at 16.0 ms a frame against its 5.0 ms
+budget and used one core of four. Sampling it put 26.8 per cent of the frame in `GroundTyre::look`, the tyre's
+look at the ground, which the engine already knows how to take for many tyres at once: `all_foresee` hands them
+to the threads with `with_min_len(least(n, 40))`.
+
+It never split, because the scene asked for one machine's tyres at a time. Four wheels at about 40 µs each is
+160 µs of work, and `spread::least` holds anything under half a millisecond on the thread it is on, since a piece
+of work handed to a sleeping thread costs 150 to 300 µs more than it saves (§1272). So each machine looked alone,
+twenty times over, on one thread.
+
+The scene now takes every machine's look before it steps any of them, with the machines themselves split among
+the threads, and `GroundTyre::foresee` no longer looks again when a look is already waiting, so `before` finds
+each one done. A look reads the world's poses and velocities and the ground, and writes only into its own tyre,
+and nothing between the look and the prepare moves either, which is the condition `foresee` already carried. So
+each machine's look is the same whichever thread takes it, and M4's hash is unchanged: 73d5ea12f7ecfa9e on one
+thread and on ten, before and after.
+
+On a four-core cloud machine, medians of nine runs each: the whole frame 16.011 to 12.831 ms (−19.9 per cent),
+the machines' part 9.469 to 6.621 (−30.1), the worst frame 23.248 to 16.680 (−28.3). On one thread it is
+unchanged, as it should be, since the work is the same and only its sharing changed. The gate machine has ten
+cores, so the share there should be larger.
+
+What this does not do is make the solver itself parallel. M4's remaining 12.8 ms is still mostly one thread's
+work, and the machines' own budget (0.8 ms) is a long way below 6.6.

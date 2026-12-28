@@ -247,7 +247,13 @@ impl Machine {
         v.dot(pose.rotation * DVec3::X)
     }
 
-    /// Before the world's step: the engine's step and its torque, the weight `held` (N) taken off its chassis, the
+    /// Its tyres' look at the ground, which asks the world for nothing but poses and so may be taken while other
+    /// machines take theirs. [`Self::before`] finds it waiting and does not look again.
+    pub fn foresee(&mut self, world: &World, ground: &Ground) {
+        GroundTyre::all_foresee(&mut self.tyres, world, ground);
+    }
+
+    /// Before the world's step: the engine's step and its torque, the weight `held` (N) taken off its chassis and the
     /// plough's draft at `lowered` of its depth, the tyres' rows from `ground` and the driveline's rows.
     pub fn before(&mut self, world: &mut World, ground: &Ground, (held, lowered): (f64, f64), dt: f64) {
         if self.link.is_none() {
