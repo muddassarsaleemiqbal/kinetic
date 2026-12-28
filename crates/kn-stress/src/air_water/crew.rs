@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use kn_atmo::Air;
 use kn_math::{DVec3, det};
-use kn_physics::{Notebook, Notes, Settings, World};
+use kn_physics::{BodyId, Notebook, Notes, Settings, World};
 use kn_units::{Meters, Seconds};
 use kn_water_surface::{Ocean, OceanFrame, SeaState};
 use rayon::prelude::*;
@@ -19,6 +19,7 @@ use super::fleet::{PER_FRAME, SEED, STEPS, storm};
 use super::scene::{AirWaterScene, FleetSplit, Tally};
 use super::seen::Seen;
 use crate::hash::Hasher;
+use crate::lod::Tiers;
 
 /// The sea every crew on it shares: the ocean, its surface at the last 60 Hz frame, the peak waves' wavenumber and
 /// the storm's wind over it.
@@ -90,6 +91,8 @@ pub struct Step<'a> {
     /// The air over the scene, if a weather blows on it: each craft reads its own place's. Without one the crews keep
     /// the wind they were made in.
     pub air: Option<&'a Air<'a>>,
+    /// Where the player is, for what may be simplified far from them ([`super::rounds`]); nowhere in a scene that is run whole.
+    pub eye: Option<DVec3>,
 }
 
 /// Works out every craft's loads for the coming step side by side, each on a [`Notebook`] over `world` as it stands, and
@@ -148,6 +151,10 @@ pub trait Crew: Send + Sync {
     ///
     /// Bytes that are not such a crew's save; the crew is then part read, and is not to be stepped.
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String>;
+    /// The craft that the player is aboard of, if this is the scene's first crew.
+    fn aboard(&self) -> Option<BodyId> {
+        None
+    }
     /// Adds what its craft did to `out`.
     fn count(&self, world: &World, out: &mut Count);
     /// Adds what its craft move that is no body of the world's to `out`, for a drawing.
@@ -160,6 +167,8 @@ pub struct Scene {
     pub(super) sea: Option<Sea>,
     pub(super) crews: Vec<Box<dyn Crew>>,
     pub(super) steps: u64,
+    /// Whether what is far from the player is simplified.
+    pub(super) tiers: Tiers,
 }
 
 impl Scene {
@@ -167,7 +176,7 @@ impl Scene {
     #[must_use]
     pub fn new(sea: Option<Sea>) -> Self {
         let world = World::new(Settings { gravity: DVec3::Y * -GRAVITY, ..Settings::default() });
-        Self { world, sea, crews: Vec::new(), steps: 0 }
+        Self { world, sea, crews: Vec::new(), steps: 0, tiers: Tiers::asked() }
     }
 
     /// The world, to build crews in.
@@ -185,6 +194,11 @@ impl Scene {
     #[must_use]
     pub const fn sea(&self) -> Option<&Sea> {
         self.sea.as_ref()
+    }
+
+    /// Simplifies what is far from the player, or nothing.
+    pub const fn set_tiers(&mut self, tiers: Tiers) {
+        self.tiers = tiers;
     }
 
     /// Adds a crew; crews load in the order they were added.
@@ -228,7 +242,9 @@ impl Scene {
             sea.frame = sea.ocean.frame(now);
         }
         let mut split = FleetSplit { water: started.elapsed().as_secs_f64() * 1e3, ..FleetSplit::default() };
-        let step = Step { number: self.steps, now, sea: self.sea.as_ref(), air };
+        let aboard = self.crews.first().filter(|_| self.tiers == Tiers::Reduced).and_then(|crew| crew.aboard());
+        let eye = aboard.and_then(|body| self.world.pose(body)).map(|pose| pose.position);
+        let step = Step { number: self.steps, now, sea: self.sea.as_ref(), air, eye };
         for crew in &mut self.crews {
             split.add(crew.load(&mut self.world, &step));
         }

@@ -389,6 +389,7 @@ impl Aircraft {
         let body = self.body();
         let (Some(pose), Some((velocity, spin))) = (world.pose(body), world.velocity(body)) else { return };
         let dt = world.settings().step.value();
+        let held = dt - world.world().settings().step.value();
         let wind = ridge.wind(pose.position);
         let medium = air(wind, pose.position.y);
         let ground = ridge.ground(pose.position.x);
@@ -418,7 +419,8 @@ impl Aircraft {
                     // The spring at the step's end, so that a light surface on a firm cable stays calm.
                     (pull.value() + air_moment, RUBS + stiff.value() * dt)
                 }
-                None => (SERVO.0 * (wanted - angle) + air_moment, SERVO.1),
+                // Held for more steps than one, its spring at the end of them too.
+                None => (SERVO.0 * (wanted - angle) + air_moment, SERVO.1 + SERVO.0 * held),
             };
             let drive =
                 Drive::Torque { torque: NewtonMeters::new(torque), damping: NewtonMeterSecondsPerRadian::new(damping) };

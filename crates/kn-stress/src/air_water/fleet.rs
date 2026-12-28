@@ -8,13 +8,14 @@ use std::time::Instant;
 use kn_couple_air_water::Swell;
 use kn_hydro::Wake;
 use kn_math::DVec3;
-use kn_physics::{Burden, World};
+use kn_physics::{BodyId, Burden, World};
 use kn_units::{Meters, MetersPerSecond, MetersPerSecondSquared, Radians, Seconds};
 use kn_water_surface::SeaState;
 use rayon::prelude::*;
 
 use super::boat::{Boat, Class, Felt, GRAVITY, SEA, water};
-use super::crew::{Count, Crew, Scene, Sea, Step, side_by_side};
+use super::crew::{Count, Crew, Scene, Sea, Step};
+use super::rounds::Rounds;
 use super::scene::FleetSplit;
 use super::seen::Seen;
 use crate::hash::Hasher;
@@ -35,6 +36,8 @@ pub(super) const SEED: u64 = 0xA111;
 pub struct Fleet {
     boats: Vec<Boat>,
     wakes: Vec<Wake>,
+    /// How often each is loaded.
+    rounds: Rounds,
 }
 
 /// The Force 8 storm of §5.1: a 20 m/s wind over 185 km of fetch, which JONSWAP makes a sea of about 5.3 m
@@ -73,7 +76,8 @@ impl Fleet {
             }
         }
         let wakes = (0..boats.len()).map(|i| Wake::new(u32::try_from(i).unwrap_or(u32::MAX))).collect();
-        Self { boats, wakes }
+        let rounds = Rounds::new(boats.len());
+        Self { boats, wakes, rounds }
     }
 
     /// The boats.
@@ -120,10 +124,11 @@ impl Crew for Fleet {
         let started = Instant::now();
         if step.number.is_multiple_of(u64::from(PER_FRAME)) {
             self.sixty(world, step.now);
+            let place = |b: &Boat| world.pose(b.body()).map(|p| p.position);
+            self.rounds.look(step.eye, self.boats.iter().map(place));
         }
-        let dt = world.settings().step;
         let (frame, k) = (sea.frame(), sea.wavenumber());
-        side_by_side(world, self.boats.par_iter_mut(), |world, boat| {
+        self.rounds.side_by_side(world, self.boats.par_iter_mut(), step.number, |world, boat, _| {
             let felt = boat.felt;
             let read = frame.reader();
             let surface = |p: DVec3| Meters::new(read.level(p.x, p.z) + felt.at(p));
@@ -133,10 +138,15 @@ impl Crew for Fleet {
             });
             swell.orbit += felt.orbit;
             swell.turns += felt.turns;
+            let dt = world.settings().step;
             let _ = boat.load(world, &surface, swell, dt);
         });
         self.emit(world, step.now);
         FleetSplit { water: started.elapsed().as_secs_f64() * 1e3, ..FleetSplit::default() }
+    }
+
+    fn aboard(&self) -> Option<BodyId> {
+        self.boats.first().map(Boat::body)
     }
 
     fn show(&self, world: &World, out: &mut Seen) {
@@ -153,14 +163,14 @@ impl Crew for Fleet {
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
-        part::write(&(&self.boats, &self.wakes), "the boats")
+        part::write(&(&self.boats, &self.wakes, &self.rounds), "the boats")
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (boats, wakes): (Vec<Boat>, Vec<Wake>) = part::read(bytes, "the boats")?;
+        let (boats, wakes, rounds): (Vec<Boat>, Vec<Wake>, Rounds) = part::read(bytes, "the boats")?;
         part::same("the boats", boats.len(), self.boats.len())?;
         part::same("the boats' wakes", wakes.len(), self.wakes.len())?;
-        (self.boats, self.wakes) = (boats, wakes);
+        (self.boats, self.wakes, self.rounds) = (boats, wakes, rounds);
         Ok(())
     }
 

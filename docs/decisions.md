@@ -37869,7 +37869,6 @@ step. Both are nothing. The counters stay under the profile so that the next ses
 scratch buffer that lives across steps is the answer there, and it touches many files, so it wants one owner and
 a quiet morning.
 
-
 ## 1694. The collapse's four cores give it two, and every phase scales alike (`kn-physics`) (2026-12-28)
 
 **Context.** §1693 counted the collapse allocating 55,079 times and 82.9 MB a step, against H-pile's 698 and
@@ -37900,7 +37899,6 @@ the engine: it is the measurement that says where the next change belongs.
 **What would say it is wrong.** Memory bandwidth was not measured directly, only inferred from two scenes and the
 uniform scaling, so it is a reading and not a proof. The test that would settle it is the allocation work itself:
 if the copies are pooled and the scaling does not move, the ceiling is somewhere else.
-
 
 ---
 
@@ -37951,6 +37949,7 @@ four solves a frame to one, of 4.5 ms each here.
 
 **Scene C itself stays at every tick**: its row is the cost of one solve, and a row must not pass by leaving solves out.
 Scene D's grid stays too: its breakers trip within a few cycles, and its faults last as long.
+
 ## 1695. The world snapshot is three quarters of the big collapse, and the whole of its growth row (`kn-physics`) (2026-12-28)
 
 **Context.** §1693 found the collapse copying whole arrays of the world about 12 MB a step, from the snapshot
@@ -38044,4 +38043,24 @@ E at ×16 on a cloud machine with four threads: 1,077 to 788 million instruction
 the lines of moved ports put together task by task, which §1584 brought to main first. The hash is the same on one thread and on four, and of the scenes in the hash list none but E from ×4 on
 has a new one.
 
+## 1680. A boat or an aircraft far from the player has the water and the air on it worked out once a frame (`kn-physics` `world/notes.rs`; `kn-stress` `air_water/rounds.rs`, `lod/tiers.rs`; `kn-forge --whole`) (2026-12-28, speed AW1, AW5)
 
+**Context.** The user's word of 2026-12-25: every trick that nobody notices while playing. A hull's and a wing's loads are most of what a boat or an aircraft costs, and they were worked out at each of the 240 steps a second for every craft
+of the scene. They go by its motion, which takes a second or so to turn round, and by the sea, whose shortest waves here take a third of one.
+
+**Decision.** A craft over 180 m from the player, until it is within 150 m again, is loaded once a frame, each on its own step of the four, so that the work is spread evenly (`Rounds`). The bodies themselves are still stepped 240 times a
+second wherever they are: contacts, moorings, wheels and how smoothly it is seen to move are as ever.
+- `Notebook::for_steps(world, 4)` tells a load that its step is four times as long, and where each body will be in the middle of those steps as it moves now. Read at their start, a spring's or the water's push would come two steps late and not half
+  a one, and feed what swings on it: a boat that bobs at 3 rad/s, by hand, 2.12 times in twenty seconds. Read in the middle it is 1.205, as it is with a push worked out at each step (`tests/held.rs`).
+- What it notes is kept apart in two: its forces, which are put on again at every step as far from their bodies' centres as they were (`Held`), and the rest (added mass, drags, drives, rows), which the world keeps until told otherwise.
+- A servo's spring held for four steps works against the surface it moves as it will stand at the end of them; without that an aircraft's light surfaces trembled a third more than its twin's.
+- The held forces are in the save, and which craft are near is found from the world alone.
+
+**Effect.** Million instructions a frame at ×1, one thread, with it and in full: AW1 93 and 197, AW5 53 and 82. After ten seconds beside a twin run in full (`rounds/tests.rs`): of the boats in the storm the middle one is 0.24 m from its own
+after 77 m, of the aircraft 0.03 m after 650 m, both as lively within 3 %.
+
+**What it leaves out.** Nothing of a craft's books: its fuel, its flooding and its wear go on by the longer step. In the storm which way a boat falls off a sea is chance, and one of them lay on another side than its twin.
+
+**Kept beside it.** `Tiers::Whole`, which `kn-forge --whole` asks for: every scene in full, for the second figure of each budget, so that no row of the gate passes by hiding work.
+
+**Turned down:** the same for AW3's helicopters (62 to 58, and each would meet other gusts than in full, drawn once a frame) and AW4's trucks (95 to 94: their work is the tyres).

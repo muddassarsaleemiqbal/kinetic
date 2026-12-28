@@ -45,6 +45,7 @@ mod pilot;
 mod ridge;
 mod roadstead;
 mod rotorcraft;
+mod rounds;
 mod runabout;
 mod runup;
 mod scene;

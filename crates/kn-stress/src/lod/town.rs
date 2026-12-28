@@ -20,6 +20,7 @@ use super::ev::Ev;
 use super::genset::Genset;
 use super::storm::{Storm, Strike};
 use super::street::{Flash, Street};
+use super::tiers::Tiers;
 use crate::composite::Part;
 use crate::machines::specs::OMEGA_50;
 use crate::save::{Whole, load_stage, part, save_stage};
@@ -51,15 +52,6 @@ const DRIVES: f64 = 14.0;
 /// the current it is out below, A.
 const BURNS: u64 = 60;
 const OUT: f64 = 1.0;
-
-/// Which streets and cars are reduced.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tiers {
-    /// By distance and by what happens on them.
-    Reduced,
-    /// None: every street whole and every car on every tick.
-    Whole,
-}
 
 /// The town's size: stations, feeders each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

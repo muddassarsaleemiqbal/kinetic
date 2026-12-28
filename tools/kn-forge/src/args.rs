@@ -42,6 +42,8 @@ pub struct Ask {
     pub hours: (f64, f64),
     /// Make each run panic once its scene is measured: the fault the forge must contain (plan 1.42).
     pub inject: bool,
+    /// Run every scene whole, nothing simplified for being far from the player.
+    pub whole: bool,
 }
 
 impl Default for Ask {
@@ -58,6 +60,7 @@ impl Default for Ask {
             json: None,
             hours: (4.0, 1.0),
             inject: false,
+            whole: false,
         }
     }
 }
@@ -88,6 +91,7 @@ options:
   --cap S           wall-clock limit on one core gate run, s (default 180; 0 for none)
   --check           run: also check each scene's hash on one thread and several
   --strict          run: a budget over fails the run
+  --whole           every scene in full, nothing simplified for being far from the player
   --hours H         soak: how long each scene runs (default 4)
   --stretch H       soak: how long each stretch is (default 1)
   --json FILE       run, hash, soak: also write every report as JSON
@@ -136,6 +140,7 @@ fn ask(args: &[String]) -> Result<Ask, String> {
             }
             "--check" => a.check = true,
             "--strict" => a.strict = true,
+            "--whole" => a.whole = true,
             "--inject-panic" => a.inject = true,
             flag if flag.starts_with("--") => return Err(format!("unknown option {flag:?}")),
             pick => a.picks.push(pick.to_owned()),

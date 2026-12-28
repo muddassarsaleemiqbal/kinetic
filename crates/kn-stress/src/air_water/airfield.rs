@@ -9,16 +9,18 @@ use std::time::Instant;
 use kn_atmo::isa::SurfaceWeather;
 use kn_atmo::wake::{Over, VortexSegment, effective_span, initial_circulation, sink_speed, tips};
 use kn_math::{DQuat, DVec3};
-use kn_physics::{Pose, World};
+use kn_physics::{BodyId, Pose, World};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Seconds};
 use rayon::prelude::*;
 
 use super::aircraft::{Aircraft, shedding};
 use super::airframe::{FUSELAGE, Parts, WING};
 use super::boat::GRAVITY;
-use super::crew::{Count, Crew, Scene, Step, side_by_side};
+use super::crew::{Count, Crew, Scene, Step};
+use super::fleet::PER_FRAME;
 use super::pilot::{Course, Pilot, Sortie};
 use super::ridge::{self, Ridge};
+use super::rounds::Rounds;
 use super::scene::FleetSplit;
 use super::seen::Seen;
 use crate::hash::Hasher;
@@ -40,6 +42,8 @@ pub struct Airfield {
     craft: Vec<Aircraft>,
     ridge: Ridge,
     near: Vec<Vec<VortexSegment>>,
+    /// How often each is loaded.
+    rounds: Rounds,
 }
 
 /// AW5 at `scale`: 20 × `scale` aircraft in a 12 m/s wind across the ridge.
@@ -111,8 +115,9 @@ impl Airfield {
     pub fn add(world: &mut World, count: u32, origin: DVec3, wind: DVec3) -> Self {
         let ridge = Ridge { origin, wind };
         let mut leader = DVec3::ZERO;
-        let craft = (0..count).filter_map(|i| Self::put(world, i, &mut leader, &ridge)).collect();
-        Self { craft, ridge, near: Vec::new() }
+        let craft: Vec<_> = (0..count).filter_map(|i| Self::put(world, i, &mut leader, &ridge)).collect();
+        let rounds = Rounds::new(craft.len());
+        Self { craft, ridge, near: Vec::new(), rounds }
     }
 
     /// Aircraft `i` in the air on its sortie; `leader` is where its leader started, and set by one that leads.
@@ -150,11 +155,14 @@ impl Crew for Airfield {
         let started = Instant::now();
         let dt = world.settings().step.value();
         let now = f64::from(u32::try_from(step.number).unwrap_or(u32::MAX)) * dt;
-        let shed = step.number.is_multiple_of(SHED_STEPS);
+        if step.number.is_multiple_of(u64::from(PER_FRAME)) {
+            self.rounds.look(step.eye, self.craft.iter().map(|a| world.pose(a.body()).map(|p| p.position)));
+        }
         let (craft, before): (&[Aircraft], &World) = (&self.craft, world);
         // The others' wakes near each as the step finds them, then each one's loads, side by side.
         self.near.resize(craft.len(), Vec::new());
-        self.near.par_iter_mut().enumerate().for_each(|(k, near)| {
+        let rounds = &self.rounds;
+        self.near.par_iter_mut().enumerate().filter(|(k, _)| rounds.due(*k, step.number)).for_each(|(k, near)| {
             near.clear();
             let Some(pose) = craft.get(k).and_then(|a| before.pose(a.body())) else { return };
             for (_, other) in craft.iter().enumerate().filter(|&(j, _)| j != k) {
@@ -163,13 +171,20 @@ impl Crew for Airfield {
         });
         let ridge = &self.ridge;
         let whole: Vec<[bool; 2]> = self.craft.iter().map(Aircraft::broken).collect();
-        side_by_side(world, self.craft.par_iter_mut().zip(&self.near), |notes, (aircraft, near)| {
+        let craft = self.craft.par_iter_mut().zip(&self.near);
+        self.rounds.side_by_side(world, craft, step.number, |notes, (aircraft, near), steps| {
+            // One loaded for several steps sheds in those that the time to shed is one of.
+            let shed = (0..u64::from(steps)).any(|s| (step.number + s).is_multiple_of(SHED_STEPS));
             aircraft.load(notes, (now, ridge), near, shed);
         });
         for (aircraft, whole) in self.craft.iter_mut().zip(whole) {
             aircraft.breaks(world, ridge, whole);
         }
         FleetSplit { water: started.elapsed().as_secs_f64() * 1e3, ..FleetSplit::default() }
+    }
+
+    fn aboard(&self) -> Option<BodyId> {
+        self.craft.first().map(Aircraft::body)
     }
 
     fn show(&self, world: &World, out: &mut Seen) {
@@ -185,11 +200,14 @@ impl Crew for Airfield {
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
-        part::write(&self.craft, "the aircraft")
+        part::write(&(&self.craft, &self.rounds), "the aircraft")
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
-        part::over(bytes, &mut self.craft, "the aircraft")
+        let (craft, rounds): (Vec<Aircraft>, Rounds) = part::read(bytes, "the aircraft")?;
+        part::same("the aircraft", craft.len(), self.craft.len())?;
+        (self.craft, self.rounds) = (craft, rounds);
+        Ok(())
     }
 
     fn count(&self, world: &World, out: &mut Count) {

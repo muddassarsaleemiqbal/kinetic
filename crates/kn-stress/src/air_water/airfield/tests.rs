@@ -4,6 +4,7 @@ use kn_math::DVec3;
 
 use super::super::pilot::STANDS;
 use super::super::ridge::{Ridge, WIND};
+use super::super::rounds::Rounds;
 use super::{Airfield, Scene};
 
 /// It comes down its 3° approach into the wind, flares, touches its mains first and gently, and stops on its brakes on its wheels.
@@ -14,7 +15,7 @@ fn it_flares_touches_down_and_stops() {
     let mut at = DVec3::ZERO;
     let craft = Airfield::put(scene.world_mut(), 3, &mut at, &ridge).unwrap();
     let body = craft.body();
-    scene.add(Box::new(Airfield { craft: vec![craft], ridge, near: Vec::new() }));
+    scene.add(Box::new(Airfield { craft: vec![craft], ridge, near: Vec::new(), rounds: Rounds::new(1) }));
     let (mut touched, mut bounced) = (None, 0.0_f64);
     let mut before = 0.0;
     for step in 0..30 * 240 {

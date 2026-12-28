@@ -12,8 +12,8 @@ mod together;
 use kn_articulation::{ExternalKind, ExternalSide};
 use kn_body::{Place, Pose};
 use kn_constraint::Settings;
-use kn_math::DVec3;
-use kn_units::Newtons;
+use kn_math::{DQuat, DVec3};
+use kn_units::{Newtons, Seconds};
 
 use super::external::{Sides, rubs};
 use super::{AddedInertia, BodyDamping, BodyId, ExternalRowId, JointId, Payload, RowSide, World};
@@ -137,6 +137,10 @@ const ROOM: usize = 32;
 /// yet what [`Burden::body_payload`] gives.
 pub struct Notebook<'w> {
     world: &'w World,
+    /// The world's, or with a longer step for loads that are to stand for several ([`Notebook::for_steps`]).
+    settings: Settings,
+    /// How long from now the middle of those steps is, s: where bodies are read then.
+    ahead: f64,
     held: Notes,
 }
 
@@ -144,7 +148,19 @@ impl<'w> Notebook<'w> {
     /// An empty one over `world`.
     #[must_use]
     pub const fn new(world: &'w World) -> Self {
-        Self { world, held: Notes { notes: Vec::new(), sides: Vec::new() } }
+        Self { world, settings: world.settings, ahead: 0.0, held: Notes { notes: Vec::new(), sides: Vec::new() } }
+    }
+
+    /// An empty one over `world` for loads that stand for `steps` of its steps ([`Held`]): who asks how long the step is reads as much, and who asks
+    /// where a body is reads where it will be in the middle of them as it moves now. Held as it was at their start, a spring's or the water's push
+    /// would come half that time late, which feeds what swings on it.
+    #[must_use]
+    pub fn for_steps(world: &'w World, steps: u32) -> Self {
+        let mut book = Self::new(world);
+        let step = world.settings.step.value();
+        book.settings.step = Seconds::new(step * f64::from(steps.max(1)));
+        book.ahead = 0.5 * step * f64::from(steps.max(1) - 1);
+        book
     }
 
     fn note(&mut self, note: Note) {
@@ -158,13 +174,31 @@ impl<'w> Notebook<'w> {
     /// a list that grows copies them all.
     #[must_use]
     pub fn with_room(world: &'w World, notes: usize) -> Self {
-        Self { world, held: Notes { notes: Vec::with_capacity(notes), sides: Vec::new() } }
+        let held = Notes { notes: Vec::with_capacity(notes), sides: Vec::new() };
+        Self { held, ..Self::new(world) }
     }
 
     /// What was written.
     #[must_use]
     pub fn close(self) -> Notes {
         self.held
+    }
+
+    /// What was written, its forces apart from the rest: they are put on at each of the steps it is for ([`Held::again`]), the first with them.
+    #[must_use]
+    pub fn hold(mut self) -> (Notes, Held) {
+        let mut held = Held::default();
+        let notes = core::mem::take(&mut self.held.notes);
+        for note in notes {
+            match note {
+                // One for no body of the world's is refused as ever.
+                Note::Force(body, force, at) if let Some(pose) = self.pose(body) => {
+                    held.0.push((body, force, at - pose.position));
+                }
+                note => self.held.notes.push(note),
+            }
+        }
+        (self.held, held)
     }
 
     /// Whether the world will take something for `body`, `valid` in itself: it moves.
@@ -176,6 +210,18 @@ impl<'w> Notebook<'w> {
 impl Burden for Notebook<'_> {
     fn world(&self) -> &World {
         self.world
+    }
+    fn settings(&self) -> &Settings {
+        &self.settings
+    }
+    fn pose(&self, body: BodyId) -> Option<Pose> {
+        let pose = self.world.pose(body)?;
+        if self.ahead == 0.0 {
+            return Some(pose);
+        }
+        let (v, w) = self.world.velocity(body)?;
+        let turn = DQuat::from_vec4((0.5 * self.ahead * w).extend(1.0)).normalize();
+        Some(Pose::new(pose.position + self.ahead * v, (turn * pose.rotation).normalize()))
     }
     fn whole(&mut self) -> Option<&mut World> {
         None
@@ -224,6 +270,28 @@ impl Burden for Notebook<'_> {
     fn tie_friction(&mut self, row: ExternalRowId, normal: ExternalRowId, mu: f64, cohesion: Newtons) -> bool {
         self.note(Note::Friction([row, normal], mu, cohesion));
         row != normal && rubs(mu, cohesion)
+    }
+}
+
+/// The forces of a craft's loads, to be put on it again at each step until they are worked out anew: a craft far from the player is loaded once a frame
+/// (`docs/design/lod.md` §2, tier 1). What else it noted, its added mass, its drags and its rows, the world keeps until told otherwise.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Held(Vec<(BodyId, DVec3, DVec3)>);
+
+impl Held {
+    /// Whether it holds nothing.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Puts its forces on `world` for the coming step, each as far from its body's centre as it was.
+    pub fn again(&self, world: &mut World) {
+        for &(body, force, from) in &self.0 {
+            if let Some(pose) = world.pose(body) {
+                world.apply_force(body, force, pose.position + from);
+            }
+        }
     }
 }
 

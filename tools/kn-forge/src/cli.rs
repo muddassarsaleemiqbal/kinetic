@@ -65,6 +65,9 @@ fn run(ask: &Ask, mode: Mode) -> Result<Vec<Report>, String> {
             }
         }
     }
+    if ask.whole {
+        kn_stress::lod::Tiers::ask_whole();
+    }
     let threads = rayon::current_num_threads();
     println!("kn-forge {}: {} scene(s) at x{:?}, {threads} threads", crate::STAMP, scenes.len(), ask.scales);
     let mut out = Vec::new();
