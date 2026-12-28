@@ -37864,3 +37864,34 @@ step. Both are nothing. The counters stay under the profile so that the next ses
 `DVec3`, a plan a tree in the cargo scan, a vector a tree in several passes) with no single one worth naming. A
 scratch buffer that lives across steps is the answer there, and it touches many files, so it wants one owner and
 a quiet morning.
+
+## 1694. The collapse's four cores give it two, and every phase scales alike (`kn-physics`) (2026-12-28)
+
+**Context.** §1693 counted the collapse allocating 55,079 times and 82.9 MB a step, against H-pile's 698 and
+1.2 MB. The speed-tricks list says of both scenes it sampled that "the single thread is the real ceiling", and
+leaves each scene's thread rule to its owner. So the question is what the collapse's cores actually give it.
+
+Measured on main at b82f28f1, the probe over 600 steps, one four-core machine:
+
+| scene | one thread | four threads | what four gave |
+| --- | --- | --- | --- |
+| G-collapse | 80.4 ms a step | 38.6 ms a step | 2.08 times |
+| H-pile | 8.38 ms a step | 2.72 ms a step | 3.09 times |
+
+The scene that moves seventy times as much memory gets two thirds of the other's parallel efficiency, 52 per
+cent against 77.
+
+**What it is not.** A serial stretch or one unbalanced island would show as one phase that does not scale while
+the others do. The phases were read at one thread and at four: the substeps 32.9 s against 13.4, the retake's
+solve 16.9 against 7.6, the narrow phase 14.6 against 6.5, the contact refind 6.2 against 2.8. Every one of them
+scales between 2.2 and 2.5 times. Unrelated phases scaling alike is what a shared resource looks like, not what a
+serial section looks like.
+
+**Decision.** Read §1693's allocation work as the collapse's thread rule, not only as a saving on the copy
+itself. The estimate in the tricks list is half of the 12 to 13 per cent that copying and allocation take; on
+this scene the prize is larger, because the traffic is also what the cores are waiting on. Nothing here changes
+the engine: it is the measurement that says where the next change belongs.
+
+**What would say it is wrong.** Memory bandwidth was not measured directly, only inferred from two scenes and the
+uniform scaling, so it is a reading and not a proof. The test that would settle it is the allocation work itself:
+if the copies are pooled and the scaling does not move, the ceiling is somewhere else.
