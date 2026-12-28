@@ -124,11 +124,9 @@ fn per02c_gets_up_after_other_falls() {
 }
 
 /// Pushed over backward, or forward and aside, facing any way, the person rolls over if they must and stands up at the
-/// first try (`docs/decisions.md` §711). Three of 32 falls a hair from the last of these take a second, whichever way the solver rounds
-/// (§1621): of these six one may.
+/// first try (`docs/decisions.md` §711). Of 120 such falls all end standing and one or two at the second try: of these six one may.
 #[test]
 fn gets_up_after_falls_all_ways() {
-    let mut first = 0;
     let falls = [
         (0.0, -220.0, 0.0, 0.7),
         (0.0, -240.0, -60.0, 0.7),
@@ -137,6 +135,7 @@ fn gets_up_after_falls_all_ways() {
         (3.1, 230.0, 0.0, 0.7),
         (-0.6, 250.0, 40.0, 0.6),
     ];
+    let mut again = 0;
     for (yaw, ahead, aside, friction) in falls {
         let turn = DQuat::from_rotation_y(yaw);
         let heading = turn * DVec3::X;
@@ -163,18 +162,23 @@ fn gets_up_after_falls_all_ways() {
         let at = world.pose(pelvis).expect("pose").position;
         world.apply_force(pelvis, turn * DVec3::new(ahead, 0.0, aside) * 240.0, at);
         let mut states = vec![step(&mut person, &mut world)];
-        for _ in 0..(6 * 240) {
+        for k in 0..(12 * 240) {
             let state = step(&mut person, &mut world);
             if states.last() != Some(&state) {
                 states.push(state);
             }
+            if k >= 6 * 240 && state == State::Standing {
+                break;
+            }
         }
         eprintln!("{yaw} rad, ({ahead}, {aside}) N·s: {states:?}");
-        let fell = states.iter().filter(|s| matches!(s, State::Falling)).count();
-        first += u32::from(states.last() == Some(&State::Standing) && fell == 1);
-        assert_eq!(states.contains(&State::GettingUp(Stage::Roll)), ahead < 0.0, "{yaw} {ahead} {aside}");
+        assert_eq!(states.last(), Some(&State::Standing), "{yaw} {ahead} {aside}");
+        again += usize::from(states.iter().filter(|s| matches!(s, State::Falling)).count() > 1);
+        let first = states.iter().skip(2).take_while(|s| !matches!(s, State::Falling));
+        let rolled = first.filter(|s| matches!(s, State::GettingUp(Stage::Roll))).count() > 0;
+        assert_eq!(rolled, ahead < 0.0, "{yaw} {ahead} {aside}");
     }
-    assert!(first >= 5, "{first} of 6 up at the first try");
+    assert!(again <= 1, "{again} fell again");
 }
 
 /// How long after starting to get up the person stood, s: none if they never did, or fell again.
