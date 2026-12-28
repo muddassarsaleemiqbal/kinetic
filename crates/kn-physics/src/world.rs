@@ -71,6 +71,7 @@ mod swap;
 mod swing;
 mod topology;
 mod touches;
+mod walls;
 mod welded;
 mod yielding;
 
