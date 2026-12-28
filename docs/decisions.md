@@ -37037,10 +37037,12 @@ strayed or not.
 
 **Limits.** A world that searches at every step, which is the default, gains nothing from it and keeps its bits.
 
-| ms a frame, 4 threads, one machine, 300 frames | §1611 | Now | Box3D |
+| ms a frame, 4 threads, one machine, 300 frames, all on 2026-12-28 | §1611 | Now | Box3D |
 |---|---|---|---|
-| 5,120 tumbling cubes, at a game's own 240 steps a second | 179 | 32.1 | 2.9 |
-| the same at 60 steps of 4 substeps | 59 | 14.1 | 2.9 |
+| 5,120 tumbling cubes, at a game's own 240 steps a second | 153 | 39 | 2.6 |
+| the same at 60 steps of 4 substeps | 48 | 17 | 2.6 |
+
+The cloud machine is not the same from day to day: the new build read 32 ms on December 27, and §1611's 179 on the 25th. Only the row above is a comparison, so what this bought is a factor of four, not the five and a half that the commit's title says.
 
 The cubes stand 19 mm into one another at the end (32 at 60 steps), root mean square, and Box3D's 52.
 
