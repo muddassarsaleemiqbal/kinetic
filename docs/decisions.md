@@ -38401,3 +38401,28 @@ and at 240 Hz that is 7 % too high. A second-order hand-over would mend both.
 **The fault.** From 5 of 48 places to start from, people who scrambled over the top of 20° slid down on their belly as the edge passed under them, and went on moving hands and feet in the air for good: `is_over` waits for hands and feet that stand level, and `has_tipped` looked to the sides alone.
 
 **The mend.** `has_tipped` says it too where their weight hangs less than a fifth of their stature over the middle of the four holds. On hands and feet it hangs at 0.26 to 0.31 of it, on 15° to 33° and over the edge; lying, at 0.11 to 0.17. Whoever drives a scramble takes them up from there as from a fall to the side already. Of the 48, 47 now stand within a minute, where 42 did. The test gives them the minute, not 38 s, for a second try takes that long.
+
+## 1697. What the tyres press in is gathered at once too (`machines.md` §5, `speed-tricks-2026-12.md` §2.4) (2026-12-29)
+
+§1696 took every machine's look at the ground before the step and handed the machines to the threads, which took
+the field machines scene from 16.0 to 12.8 ms. Sampling it again put the next quarter of the frame in
+`Machine::after`, which reads what each tyre pressed into the ground and gives back the ground's commits: 17.2 per
+cent of the frame with everything below it, `GroundTyre::commits` 14.9 of that, and the scene asked each machine
+for it in turn, as it had asked for the looks.
+
+`after` takes the world by shared reference and writes only into its own machine's tyres, so the twenty machines
+may be asked at once. The scene now collects each machine's commits with `par_iter_mut().map(...).collect()`,
+which keeps the machines' own order, and then lays them end to end in that order. The ground therefore sees the
+same commits in the same order as before, and M4's hash is unchanged: c06905350afa9a56 on one thread and on ten,
+with and without this change.
+
+Medians of nine runs each on four cores, against main at `6b66cca0`: the whole frame 9.764 to 8.684 ms (−11.1 per
+cent), the machines' part 4.956 to 3.912 (−21.1), the worst frame 12.862 to 11.795 (−8.3), wall clock 3.919 to
+3.489. With §1696 and the engine work of Dec 27 and 28 together, the scene has gone from 16.0 ms to 8.7.
+
+One caveat for whoever reads `Machine::take_tyres`: each machine still times its own `after`, and those spans now
+overlap in time, so summing them across machines would over-count the frame. Only the vehicles scene reads that
+figure, and it has one machine, so nothing reads it wrongly today.
+
+As it stands on main the code is §1660's: the machines' whole parts before and after the world's step go side by side there, their treads with them, in the
+same order (merged 2026-12-30).
