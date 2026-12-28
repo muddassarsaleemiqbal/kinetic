@@ -38109,6 +38109,20 @@ after 77 m, of the aircraft 0.03 m after 650 m, both as lively within 3 %.
 **Kept beside it.** `Tiers::Whole`, which `kn-forge --whole` asks for: every scene in full, for the second figure of each budget, so that no row of the gate passes by hiding work.
 
 **Turned down:** the same for AW3's helicopters (62 to 58, and each would meet other gusts than in full, drawn once a frame) and AW4's trucks (95 to 94: their work is the tyres).
+## 1681. A flat face keeps its corners on the ground (`kn-couple-terrain` `rest/reduce.rs`) (2026-12-28)
+
+**What was wrong.** `a_loader_drives_over_a_yard` failed on main: a slab of paving, 3 × 2.5 m and 3.6 t, went down 2.2 mm under a 16 t loader, where a millimetre is asked. It had passed for each of the changes since on its own. Read step by
+step, two wheels came up the slab's edge with 129 and 100 kN, a metre either side of its middle, and the slab stood there on one point 0.75 m from it. It tipped over that point until its corner was 5 mm in the ground. The rows that hold it are stiff and lift it out by a tenth a step, which is the slow way back that the test saw.
+
+A flat face keeps four of the points it touches at, the deepest first, then the farthest from it, then the two that add the most area. The points are the corners and those along the edges between. On level ground they are all as deep, and which is the
+deepest is a matter of micrometres. When it is one in the middle of an edge, the four hold that point and three corners, and the fourth corner has nothing under it.
+
+**Decision.** Of the touches within 1 mm of the deepest, the outermost comes first. Level ground then always gives the four corners, and ground that truly stands up under the middle of a face is still kept first.
+
+**Tests.** `rest/reduce.rs`, `a_slab_keeps_its_corners`, with a point on an edge deeper by nothing, 10 µm, half a millimetre and 5 mm; and the yard itself, whose slabs now go down 0.01 mm where they went 2.17.
+
+**Rejected.** A wider bound for the yard, as §1523 did for the ride: the ride's bounce is chance, a corner without ground is not. Five points or more: four corners hold a rigid flat face as well as any number.
+
 ## 1696. Twenty machines look at the ground at once (`machines.md` §5, `speed-tricks-2026-12.md` §2.4) (2026-12-27)
 
 The field machines scene (M4, ten tractors and ten heavy machines) ran at 16.0 ms a frame against its 5.0 ms
