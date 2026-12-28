@@ -37948,3 +37948,42 @@ four solves a frame to one, of 4.5 ms each here.
 
 **Scene C itself stays at every tick**: its row is the cost of one solve, and a row must not pass by leaving solves out.
 Scene D's grid stays too: its breakers trip within a few cycles, and its faults last as long.
+## 1695. The world snapshot is three quarters of the big collapse, and the whole of its growth row (`kn-physics`) (2026-12-28)
+
+**Context.** §1693 found the collapse copying whole arrays of the world about 12 MB a step, from the snapshot
+`struck.rs` keeps so that a weld can give way inside the step it breaks in (§1451). §1694 found its four cores
+giving it two. Gate row F2 asks that eight times the bodies cost at most ten times the frame, and session 7
+measures the collapse at 13.79. This asks whether those three are one fact.
+
+Counted with a counting allocator and the scene built at both scales, 240 steps each, one machine:
+
+| | allocations a step | bytes a step | a step |
+| --- | --- | --- | --- |
+| ×1 as it is | 10,263 | 20.8 MB | 9.66 ms |
+| ×1 with no snapshot | 4,743 | 7.1 MB | 5.54 ms |
+| ×8 as it is | 116,220 | 331.8 MB | 120.28 ms |
+| ×8 with no snapshot | 28,431 | 56.4 MB | 30.76 ms |
+
+The snapshot is 43 per cent of the small scene's step and **74 per cent of the large one's**. Taking it away
+takes the growth from 12.4 times to **5.55**, which is inside the row. Its bytes grow twentyfold for eight times
+the bodies, because the world it copies is eight times larger and it is copied more often: a larger structure
+breaks more members a step, and each retake copies again.
+
+**Decision.** This is the collapse's first problem, ahead of everything else measured this week, and it is mine.
+The snapshot cannot be dropped: §1451 measured what it buys, a ram that breaks a weld keeping the push of a step
+rather than losing it, four times as much at 240 Hz as at 960. What can change is its size and how often it is
+made. Two pieces, in this order:
+
+1. **Copy only what the retake writes.** The retake needs the world as it stood, but most of what it copies is
+   not state: shapes, descriptions, a link's geometry and the riders' offsets do not change within a step. A
+   snapshot of the state alone, over the same arrays, should be a fraction of the bytes.
+2. **Reuse the allocation.** A `clone_from` over the world's fields, written with an exhaustive destructure so
+   that the compiler fails when a field is added, would leave the copy but take away the 116,220 allocations.
+
+**Rejected.** Capping the retakes at large scale, which would mean a big collapse breaking fewer members inside
+their step than a small one: the same scene would then behave differently at two sizes, which is worse than
+being slow. Dropping the snapshot where the budget is tight, for the same reason.
+
+**What was done to measure it.** `blow_foreseen` was made to answer no behind an environment variable, the
+figures above taken, and the change reverted: nothing of it is on main, and the no-snapshot column is not a
+version of the engine anyone may ship, since it loses the in-step break the row R3's cases rest on.
