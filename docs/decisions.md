@@ -33854,6 +33854,9 @@ time as it ends. Determinism is not asked again there: a second run would cost a
 of a fall. The limit now has what a body has fallen on top of it. None of the three gained energy: they had lost 0.6 to 2.3 % of their scale by then. The two add as speeds and not as squares:
 a chain 817 km down at 4,003 m/s, its ends turning at 29, was past the root of the squares' sum (seed 2400016), and by no fault of its own.
 
+**By 2026-12-28.** Eighty-nine worlds of ten minutes passed, the last eight of them of diggers. Of four worlds of people two did not: at seed 10002600002, step 10,480, a foot is 1.3 km under the ground, and at seed 10002600003, step 1,638, a head 0.6 km. Both people had been pushed while
+standing, on friction of 0.5 and 0.1. `fuzz long 600 1 2600003 people` shows the second in eleven seconds. Not mended yet.
+
 ## 1447. The core scenes are read at 240 Hz and at 960, and the step does not decide what they read; what it does decide is how long a crane rocks (`kn-stress` `readings.rs`; `docs/roadmap/phase-1-gate.md` R4) (2026-12-25)
 
 **Context.** Row R4 asks that each core scene's own readings, its loads, pressures, voltages and where things come to rest, agree within 5 % at 240 Hz and at 960, over the time before its first break. It was held for single parts, never for a scene.
