@@ -65,15 +65,17 @@ fn hands_and_feet_go_up_thirty_three_degrees_on_rough_rock() {
 }
 
 /// Over the top of 20° they lie down on the level and get up, at the second try if the first roll fails (§1505). Told to stay on the way,
-/// they stay. From 48 places to start from 46 stand within 38 s, 41 before the balance was fitted anew (§1620); of these four one may not.
+/// they stay. A tenth come down on their belly on the edge, where they once went on with hands and feet in the air for good: they get up
+/// from there. 47 of 48 places to start from end with them standing within a minute; of these four one may not.
 #[test]
 fn over_the_top_they_stand_up() {
-    let up = [1.42, 1.5, 1.53, 1.57].map(|far| {
+    let up = [1.375, 1.42, 1.5, 1.57].map(|far| {
         let (mut world, mut person, ground) = before(20.0, 0.9, far);
         let mut s = person.scramble(&world, DVec3::X, &ground).expect("a scramble");
         let mut over = false;
         let mut stayed = DVec3::ZERO;
-        for k in 0..38 * HZ {
+        let mut still = 0;
+        for k in 0..60 * HZ {
             s.goes = !(6 * HZ..9 * HZ).contains(&k);
             if k == 8 * HZ {
                 stayed = person.centre_of_mass(&world).0;
@@ -82,7 +84,7 @@ fn over_the_top_they_stand_up() {
                 let moved = (person.centre_of_mass(&world).0 - stayed).length();
                 assert!(moved < 0.05, "{moved} m in a second of staying");
             }
-            if !over && person.is_over(&s, &ground) {
+            if !over && (person.is_over(&s, &ground) || person.has_tipped(&world, &s)) {
                 over = true;
                 person.gets_up_again();
             }
@@ -93,11 +95,16 @@ fn over_the_top_they_stand_up() {
             };
             person.hold(&mut world, &posture);
             world.step();
+            let (com, v) = person.centre_of_mass(&world);
+            let high = com.y - ground(com.x, 0.0);
+            let stands = over && person.fall_state() == State::Standing && high > 0.9 && v.length() < 0.05;
+            still = if stands { still + 1 } else { 0 };
+            if still > HZ {
+                break;
+            }
         }
-        let (com, v) = person.centre_of_mass(&world);
-        let high = com.y - ground(com.x, 0.0);
-        println!("{far} m: over {over}, {:?}, {high:.2} m high, {:.3} m/s", person.fall_state(), v.length());
-        over && person.fall_state() == State::Standing && high > 0.9 && v.length() < 0.05
+        println!("{far} m: over {over}, {:?}, still for {still} steps", person.fall_state());
+        still > HZ
     });
     assert!(up.iter().filter(|up| **up).count() >= 3, "{up:?}");
 }

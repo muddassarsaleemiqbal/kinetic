@@ -43,6 +43,9 @@ const LOWER: f64 = 0.1;
 const CLEAR: f64 = 0.6;
 /// How far the weight is to one side of the feet once they have tipped over, m (estimate: well outside of the hands).
 const TIPPED: f64 = 0.40;
+/// How low the weight hangs over the middle of the four holds once they lie on them, of their stature: on hands and feet it is at 0.26 to
+/// 0.31, down on their belly over an edge at 0.11 to 0.17.
+const LIES: f64 = 0.20;
 /// How steep the ground may still be where they get up, rise over run (estimate).
 const LEVEL: f64 = 0.05;
 /// How far back the hips go on the way down, m, so that the weight stays over the feet until the hands are there (estimate).
@@ -243,11 +246,14 @@ impl Person {
             && s.moves.iter().all(Option::is_none)
     }
 
-    /// Whether they have tipped over to a side, off their hands and feet: it does not go on from there, only by [`Person::gets_up_again`].
+    /// Whether they have tipped over to a side, or come down on their belly, off their hands and feet: it does not go on from there, only
+    /// by [`Person::gets_up_again`].
     #[must_use]
     pub fn has_tipped(&self, world: &World, s: &Scramble) -> bool {
         let (com, _) = self.centre_of_mass(world);
-        s.down >= 1.0 && self.ankles(world).is_some_and(|a| (com - a).dot(s.right()).abs() > TIPPED)
+        let holds = 0.25 * s.holds.iter().map(|h| h.y).sum::<f64>();
+        let lies = com.y - holds < LIES * self.layout.build.stature().value();
+        s.down >= 1.0 && (lies || self.ankles(world).is_some_and(|a| (com - a).dot(s.right()).abs() > TIPPED))
     }
 
     /// The toes ahead of the ankle, m.

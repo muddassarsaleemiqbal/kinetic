@@ -38395,3 +38395,9 @@ and at 240 Hz that is 7 % too high. A second-order hand-over would mend both.
 **Measured.** The saved step: the hand keeps its 6.6 rad/s where it left at 866, after nine turns. An arm of a hand, a forearm, an upper arm and a 45 kg chest, slid over the ground in 3,360 poses: steps that made up to 35 J before make none (`tests/wedged.rs`), and no pass took more than nine turns.
 
 **Turned down.** More turns with friction bound to the normal: the two answers it goes between both hold for their own muscles, so it never ends. Muscles left at their bounds from the sixth turn on, with Coulomb's friction: it ended, and threw the hand at 50 rad/s, as a wrist held at its bound is not damped. An answer by Lemke's pivots, which finds one where there is one (Stewart and Trinkle 1996), would tell a true jam from a slide; it is a solver of its own for one pass in some thousands.
+
+## 1598. A scramble that comes down on its belly is over, and gets up (`kn-couple-person` `scramble.rs`; follows §1505) (2026-12-28)
+
+**The fault.** From 5 of 48 places to start from, people who scrambled over the top of 20° slid down on their belly as the edge passed under them, and went on moving hands and feet in the air for good: `is_over` waits for hands and feet that stand level, and `has_tipped` looked to the sides alone.
+
+**The mend.** `has_tipped` says it too where their weight hangs less than a fifth of their stature over the middle of the four holds. On hands and feet it hangs at 0.26 to 0.31 of it, on 15° to 33° and over the edge; lying, at 0.11 to 0.17. Whoever drives a scramble takes them up from there as from a fall to the side already. Of the 48, 47 now stand within a minute, where 42 did. The test gives them the minute, not 38 s, for a second try takes that long.
