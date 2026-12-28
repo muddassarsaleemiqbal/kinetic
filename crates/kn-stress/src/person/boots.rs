@@ -290,6 +290,10 @@ mod tests {
             // The deepest: a print of a boot that only touched the ground is no deeper than the ground's own steps.
             let most = mire.prints().iter().max_by(|a, b| a.deep.total_cmp(&b.deep)).unwrap();
             assert!(mire.height(most.at.x, most.at.z) < -0.5 * most.deep, "{most:?}");
+            // The ground keeps a print in the cells of an eighth of a metre whose middles the sole covers. It covers two in the mean,
+            // and where it comes down between the rows of them, none.
+            let seen = mire.prints().iter().filter(|p| mire.height(p.at.x, p.at.z) < -0.5 * p.deep).count();
+            assert!(3 * seen > 2 * deep.len(), "{seen} of {}", deep.len());
         }
     }
 }
