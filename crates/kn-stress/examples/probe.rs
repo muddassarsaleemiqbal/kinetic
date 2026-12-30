@@ -2,6 +2,11 @@
 //! `cargo run --release -p kn-stress --example probe -- <scene> [scale] [steps]`; `SLOW=ms` also prints every step
 //! slower than that (20 ms by default).
 
+//! The allocator the game itself uses (`apps/kinetic`), so that this bench measures what ships: on the system's
+//! allocator the big collapse reads 125.58 ms a step where it reads 104.84 here (decision §1698).
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use std::time::Instant;
 
 fn main() {

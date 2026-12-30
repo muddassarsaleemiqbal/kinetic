@@ -11,6 +11,11 @@
 //! gap over the run is printed. Scenes G and I run at least the frames their events need (`Kind::event_frames`). A scale whose estimated memory passes 6 GB is not built; its estimate is
 //! reported instead.
 
+//! The allocator the game itself uses (`apps/kinetic`), so that this bench measures what ships: on the system's
+//! allocator the big collapse reads 125.58 ms a step where it reads 104.84 here (decision §1698).
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use kn_stress::Kind;
 use kn_stress::bench::{Measure, Run, determinism, measure, resident_mb, verdict};
 

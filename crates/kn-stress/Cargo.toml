@@ -81,6 +81,8 @@ kn-weather-surface.workspace = true
 kn-weather-synoptic.workspace = true
 libm.workspace = true
 memory-stats.workspace = true
+# The game sets this allocator (`apps/kinetic`), so the benches here measure what ships (decision §1698).
+mimalloc.workspace = true
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true

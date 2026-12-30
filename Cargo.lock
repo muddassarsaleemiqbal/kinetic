@@ -4717,6 +4717,7 @@ dependencies = [
  "kn-weather-surface",
  "kn-weather-synoptic",
  "memory-stats",
+ "mimalloc",
  "rayon",
  "serde",
  "serde_json",

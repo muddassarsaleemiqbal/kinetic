@@ -38489,3 +38489,10 @@ are alike one is worked out for them all (`Engine::work_alike`). M1 took 13.35 m
 
 The twin test holds a far engine to a near one: the worst crank may be 4 % off (3.00 % was measured against a bound of 3) and 95 frames of 100 are within 1 %. It has not
 been run since that bound was set.
+
+## 1698. The benches run on the allocator the game ships with (`kn-stress` `examples/`) (2026-12-30)
+
+The game sets mimalloc (`apps/kinetic`) and the five bench examples set nothing, so every figure taken with them was on the system's allocator. Side by side on one
+machine, 240 steps on four threads: G-collapse 9.47 ms a step on the system's and 8.60 on mimalloc, at eight times the size 125.58 and 104.84, H-pile 7.02 and 6.72,
+F-everything 4.20 and 3.89, J-town 0.24 and 0.22. The benches set it too now, so **figures from these examples before this commit do not compare with later ones**: take
+the baseline again. The collapse session's work, which built and had not been through the whole gate.

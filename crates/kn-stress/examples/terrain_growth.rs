@@ -8,6 +8,11 @@
 //! in the air; the contact points; the bodies lying past 45° from upright; the solver's faults and how often its
 //! soil did not balance since the start; and the memory the process holds, MB (Linux).
 
+//! The allocator the game itself uses (`apps/kinetic`), so that this bench measures what ships: on the system's
+//! allocator the big collapse reads 125.58 ms a step where it reads 104.84 here (decision §1698).
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use kn_math::DVec3;
 use kn_stress::terrain::TerrainKind;
 

@@ -2,6 +2,11 @@
 //! (T1–T6, `terrain.md` §7), or one by name, at each scale, against its terrain-only budget; the ledger checked
 //! every frame; the 8×/1× ratio; and the hashes on one thread and ten. By default 600 frames (10 s) after 60.
 
+//! The allocator the game itself uses (`apps/kinetic`), so that this bench measures what ships: on the system's
+//! allocator the big collapse reads 125.58 ms a step where it reads 104.84 here (decision §1698).
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use kn_stress::terrain::TerrainKind;
 use kn_stress::terrain::bench::{determinism, measure};
 
