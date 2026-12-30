@@ -65,7 +65,7 @@ pub use pad::{Ground, Pad};
 pub use plate::Uprooted;
 pub use rest::Rest;
 pub use rooted::{Root, Rooted};
-pub use shoe::Shoe;
+pub use shoe::{Shoe, TrackDetail};
 pub use shore::{Plate, Shoring};
 pub use shovel::{Hold, Shovel, ShovelBlade};
 pub use slump::{Clay, Slump, Strip};

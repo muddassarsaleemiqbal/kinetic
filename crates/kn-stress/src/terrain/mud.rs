@@ -36,10 +36,19 @@ use crate::Hasher;
 use crate::save::part;
 use crate::seen::Moving;
 use kn_couple_dust::Wheel;
-use kn_couple_terrain::Shoe;
+use kn_couple_terrain::{Shoe, TrackDetail};
 
 /// 40 µm units in a metre.
 const PER_METER: i64 = 25_000;
+/// Where whoever is watching the field stands, between the lanes halfway along their straights: a vehicle within
+/// [`NEAR`] of it leaves full ruts, one further off a simple track (`docs/decisions.md` §1652). In a game this point
+/// is the camera's; here it is fixed, so the scene runs the same every time.
+const WATCH: DVec3 = DVec3::new(82.0, 0.0, 90.0);
+/// How near a vehicle must come to leave full ruts, m, and how far it must go to stop: the field holds a vehicle
+/// every 400 m², so a circle of 35 m holds about ten of them, and the five metres between the two keep a vehicle on
+/// the edge from changing every few steps.
+const NEAR: f64 = 35.0;
+const FAR: f64 = 40.0;
 /// The body: 4.6 m long, 1 m tall, 1.8 m wide, 2 t, a pickup's size and weight.
 const BODY: DVec3 = DVec3::new(4.6, 1.0, 1.8);
 const MASS: f64 = 2_000.0;
@@ -125,6 +134,9 @@ pub(super) struct Vehicle {
     /// would on the unrutted ground, m.
     resisted: f64,
     sunk: f64,
+    /// Whether it is near enough to whoever is watching to leave full ruts.
+    #[serde(default)]
+    near: bool,
 }
 
 impl Vehicle {
@@ -178,10 +190,26 @@ impl Vehicle {
     }
 }
 
+impl Vehicle {
+    /// Sets how much of a track its wheels leave: full ruts within [`NEAR`] of [`WATCH`], a simple track once it has
+    /// gone [`FAR`] from it. What its wheels have already cut stays as it was, so coming near redraws nothing.
+    fn watched(&mut self, world: &World) {
+        let Some(pose) = world.pose(self.body) else { return };
+        let (x, z) = (pose.position.x - WATCH.x, pose.position.z - WATCH.z);
+        let away = kn_math::det::hypot(x, z);
+        self.near = if self.near { away <= FAR } else { away <= NEAR };
+        let detail = if self.near { TrackDetail::Full } else { TrackDetail::Simple };
+        for wheel in &mut self.wheels {
+            wheel.detail(detail);
+        }
+    }
+}
+
 impl Halved for Vehicle {
     fn look(&mut self, world: &World, ground: &Ground) -> Notes {
         let mut book = Notebook::new(world);
         let _ = self.drive(&mut book);
+        self.watched(world);
         Shoe::all_foresee(&mut self.wheels, world, ground);
         for wheel in &mut self.wheels {
             let _ = wheel.prepare(&mut book, ground);
@@ -300,7 +328,7 @@ fn vehicle(world: &mut World, id: u32, lane: Lane, s: f64) -> Option<Vehicle> {
         row(world, body, at, DVec3::ZERO, DVec3::Y)?,
         row(world, body, at, DVec3::Y, DVec3::ZERO)?,
     ];
-    Some(Vehicle { label: String::new(), lane, body, wheels, drive, s, time: 0.0, resisted: 0.0, sunk: 0.0 })
+    Some(Vehicle { label: String::new(), lane, body, wheels, drive, s, time: 0.0, resisted: 0.0, sunk: 0.0, near: true })
 }
 
 /// An ideal drive's row on `body` through `at`: a force along `force` or a moment about `moment`, held still for now.

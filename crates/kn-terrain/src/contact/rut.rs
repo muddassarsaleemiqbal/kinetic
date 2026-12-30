@@ -64,14 +64,36 @@ pub fn rut_height(units: i64) -> Meters {
     Meters::new(f64_of(units) * UNIT.value())
 }
 
+/// Where a rut's soil goes: the offset from a point of the rut's line to the middles of its two berms, half the
+/// patch's width and a cell out either way, and the right berm's share of the soil, of 65,535.
+fn berms_of(commit: &PatchCommit) -> (DVec3, u16) {
+    let right = DVec3::new(commit.right[0], 0.0, commit.right[2]).normalize_or_zero();
+    let share = ((commit.lateral_berm_bias.clamp(-1.0, 1.0) + 1.0) * 0.5 * 65_535.0).clamp(0.0, 65_535.0);
+    let right_share = floor_u64(share).and_then(|n| u16::try_from(n).ok()).unwrap_or(u16::MAX);
+    (right * (0.5 * (commit.width.value() + CELL.value())), right_share)
+}
+
+/// The one edit of the simple track a contact leaves where nobody is near enough to look at it
+/// (`docs/decisions.md` §1652): the cell under its lowest point `lowest`, pressed to that point, with the same two
+/// berms and the same remembered pressure a full rut's cells would carry. A dozen cells' work in one.
+#[must_use]
+pub fn one_rut_edit(commit: &PatchCommit, lowest: DVec3) -> Vec<Edit> {
+    let (side, right_share) = berms_of(commit);
+    let berm = |p: DVec3| CellPos::under(Meters::new(p.x), Meters::new(p.z));
+    vec![Edit::Press {
+        cell: berm(lowest),
+        floor: floor_units(lowest.y),
+        pressure: commit.peak_pressure,
+        berms: [berm(lowest - side), berm(lowest + side)],
+        right: right_share,
+    }]
+}
+
 /// The edits of `commit`'s rut, each cell pressed to `floor_at` its centre (at the patch centre's height), in cell
 /// order.
 fn edits(commit: &PatchCommit, floor_at: impl Fn(DVec3) -> i64) -> Vec<Edit> {
-    let right = DVec3::new(commit.right[0], 0.0, commit.right[2]).normalize_or_zero();
     let berm = |p: DVec3| CellPos::under(Meters::new(p.x), Meters::new(p.z));
-    let share = ((commit.lateral_berm_bias.clamp(-1.0, 1.0) + 1.0) * 0.5 * 65_535.0).clamp(0.0, 65_535.0);
-    let right_share = floor_u64(share).and_then(|n| u16::try_from(n).ok()).unwrap_or(u16::MAX);
-    let side = right * (0.5 * (commit.width.value() + CELL.value()));
+    let (side, right_share) = berms_of(commit);
     cells_under((commit.centre, commit.forward, commit.right), (commit.length, commit.width))
         .into_iter()
         .map(|u| Edit::Press {

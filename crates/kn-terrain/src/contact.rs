@@ -25,6 +25,6 @@ pub use memory::{
     remembered, remembered_each, remembered_on, standing, virgin, virgin_of, within_capacity,
 };
 pub use roll::rolled_edits;
-pub use rut::{floor_units, plane_height, plane_rut_edits, rim_rut_edits, rut_edits, rut_floor, rut_height};
+pub use rut::{floor_units, one_rut_edit, plane_height, plane_rut_edits, rim_rut_edits, rut_edits, rut_floor, rut_height};
 pub use sample::{SURFACE_TEMPERATURE, is_rock, sample, soil_left};
 pub use springing::{Springing, compaction_springing};

@@ -38496,3 +38496,16 @@ The game sets mimalloc (`apps/kinetic`) and the five bench examples set nothing,
 machine, 240 steps on four threads: G-collapse 9.47 ms a step on the system's and 8.60 on mimalloc, at eight times the size 125.58 and 104.84, H-pile 7.02 and 6.72,
 F-everything 4.20 and 3.89, J-town 0.24 and 0.22. The benches set it too now, so **figures from these examples before this commit do not compare with later ones**: take
 the baseline again. The collapse session's work, which built and had not been through the whole gate.
+
+## 1652. A vehicle nobody is near leaves a simple track (`kn-terrain` `contact/rut.rs`, `kn-couple-terrain` `shoe/press.rs`, scene T2) (2026-12-30)
+
+The user's choice of 2026-12-25: far vehicles may leave simpler tracks in mud, and every other trick that nobody notices while playing. The main build's design, first built
+when it was merged and **neither measured nor held against full tracks yet**.
+
+A wheel writes a cut for every cell under it each step, about a dozen, with what it kneads, treads in and leans on. One told to (`Shoe::detail`, `TrackDetail::Simple`)
+writes the one cell under its lowest point, with that cell's berms and remembered pressure. Its own support, shear and resistance come from the ground's answer as before,
+so it sinks and drives the same. The level decides what is cut from then on: a rut already there is never drawn again, so nothing changes form as a vehicle comes near.
+Scene T2 stands its watcher at a fixed point: full ruts within 35 m, simple ones again past 40.
+
+**What it leaves out**: the bearing faces beside a far wheel, and the soil it kneads. To do: time T2 with full tracks beside it, test that a far vehicle goes as far and sinks as deep, and
+size the ring.

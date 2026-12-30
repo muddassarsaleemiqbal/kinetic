@@ -38,8 +38,8 @@
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyId, Burden, ExternalKind, ExternalRowId, JointError, Pose, RowSide, World};
 use kn_terrain::{
-    Ahead, Commit, Edit, compaction_ahead, firm_beside, founded, ground_ahead, plane_rut_edits, remembered_on,
-    rim_rut_edits, rolled_edits, rut_floor, sample, snow_ahead,
+    Ahead, Commit, Edit, compaction_ahead, firm_beside, founded, ground_ahead, one_rut_edit, plane_rut_edits,
+    remembered_on, rim_rut_edits, rolled_edits, rut_floor, sample, snow_ahead,
 };
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery, PatchSample};
 use kn_terrain_soil::Bekker;
@@ -52,6 +52,32 @@ use super::soil::{Face, Patch, bedrock, carried_load, climb, datum_of, level, se
 
 /// A support row's gap when it has nothing under it: far past any step's motion.
 const IDLE: f64 = 1e6;
+
+/// How much of its track a contact leaves in the ground (`docs/decisions.md` §1652).
+///
+/// A contact always stands on the ground the same way: its support, shear and resistance come from what the ground
+/// answered ([`Shoe::foresee`]), whichever level this is. What the level changes is the track left behind: at
+/// [`Self::Full`] every cell under the contact is cut to the rim or the plane over it, its soil pushed to the berms
+/// and its own pressure remembered, and the contact's kneading, tread-in and bearing faces go with it; at
+/// [`Self::Simple`] one cell is cut, under the contact's lowest point, with the same berms and the same remembered
+/// pressure. A rut already cut is never redrawn, so a vehicle coming near keeps the tracks it laid far off and lays
+/// full ones from then on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum TrackDetail {
+    /// Every cell the contact covers, with everything else it leaves behind.
+    #[default]
+    Full,
+    /// One cell under its lowest point, for a contact nobody is near enough to look at.
+    Simple,
+}
+
+impl TrackDetail {
+    /// Whether it is the full track.
+    #[must_use]
+    pub const fn is_full(self) -> bool {
+        matches!(self, Self::Full)
+    }
+}
 
 /// A shoe or a rigid wheel on a body.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -98,6 +124,9 @@ pub struct Shoe {
     /// The floor of the furrow it runs in, m, where it runs in one.
     #[serde(default)]
     floor: Option<f64>,
+    /// How much of its track it leaves in the ground.
+    #[serde(default)]
+    detail: TrackDetail,
     /// What its rows hold for the coming step, where it has looked ahead ([`Self::foresee`]) and not put it in the world yet: never at the end of a
     /// step, so no save has it.
     #[serde(skip)]
@@ -205,8 +234,22 @@ impl Shoe {
             owed: 0.0,
             sub: 0,
             floor: None,
+            detail: TrackDetail::Full,
             foreseen: None,
         })
+    }
+
+    /// How much of its track it leaves in the ground from the next commit on: the owner sets it each step from how
+    /// near the contact is to whoever is watching. What is already cut stays as it is, so nothing changes under a
+    /// track already laid.
+    pub const fn detail(&mut self, detail: TrackDetail) {
+        self.detail = detail;
+    }
+
+    /// How much of its track it leaves.
+    #[must_use]
+    pub const fn track(&self) -> TrackDetail {
+        self.detail
     }
 
     /// Shakes it from the next step so that its blows press `times` its load (1 for none): it sinks until the soil carries the blows, and
@@ -616,7 +659,11 @@ impl Shoe {
         let level = [patch.centre.x, low.y, patch.centre.z].map(Meters::new);
         let size = (Meters::new(patch.length), Meters::new(self.width));
         let blow = Newtons::new(force.value() * self.pounds);
-        let mut rolled = rolled_edits(ground, (level, forward.to_array(), right.to_array()), size, blow);
+        let mut rolled = if self.detail.is_full() {
+            rolled_edits(ground, (level, forward.to_array(), right.to_array()), size, blow)
+        } else {
+            Vec::new()
+        };
         self.owed += 1.0 / self.pounds;
         if self.owed >= 1.0 {
             self.owed -= 1.0;
@@ -655,15 +702,21 @@ impl Shoe {
         // A wheel cuts each cell to its rim over it, and each cell remembers the pressure at its own floor, through the
         // law of the soil left there.
         let normal = self.lie.normal().to_array();
-        let edits = if self.wheel {
-            rim_rut_edits(&commit, (at - DVec3::Y * self.length, Meters::new(self.length)))
-        } else {
-            plane_rut_edits(&commit, normal)
+        let edits = match (self.detail, self.wheel) {
+            (TrackDetail::Simple, _) => one_rut_edit(&commit, low),
+            (TrackDetail::Full, true) => {
+                rim_rut_edits(&commit, (at - DVec3::Y * self.length, Meters::new(self.length)))
+            }
+            (TrackDetail::Full, false) => plane_rut_edits(&commit, normal),
         };
         let on = DVec3::new(low.x, datum, low.z);
         let mut edits = remembered_on(ground, edits, (on, normal), width, Pascals::new(most));
-        // And what it bears down with, for the faces near it, and the loose soil and fill it rolls.
-        edits.extend(Edit::bears(patch.centre.to_array().map(Meters::new), force.value(), patch.length * self.width));
+        // And what it bears down with, for the faces near it, and the loose soil and fill it rolls: both are the
+        // ground's answer to a contact being there, which a simple track leaves out with the rest.
+        if self.detail.is_full() {
+            edits
+                .extend(Edit::bears(patch.centre.to_array().map(Meters::new), force.value(), patch.length * self.width));
+        }
         edits.extend(rolled);
         number(edits)
     }

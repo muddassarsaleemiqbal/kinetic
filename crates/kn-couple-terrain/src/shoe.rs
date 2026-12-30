@@ -14,4 +14,4 @@ mod soil;
 #[cfg(test)]
 mod tests;
 
-pub use press::Shoe;
+pub use press::{Shoe, TrackDetail};
