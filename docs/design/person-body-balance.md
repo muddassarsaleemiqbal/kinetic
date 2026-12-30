@@ -407,6 +407,9 @@ seamless levels of detail with conserved state across transitions (`docs/fidelit
 | **LOD2 — Kinematic Crowd** | Townspeople & distant site crews `80–300 m` (target **1,000** simultaneously in view!) | Point-mass agent on sidewalk/site nav-graph with Helbing–Molnár (1995) social-force collision avoidance, terrain height clamp, speed capped by local slope & weather (`rain/snow/wind`), GPU instanced vertex-baked walk cycles | `30 Hz` (every 8th 240 Hz step) | `~3 µs/tick` (`~0.15 ms/frame` for 1,000 across 10 cores!) | `128 B` | Position, velocity, heading, gait phase $\phi$, destination spline; hysteresis band `±5 m` prevents boundary thrashing |
 | **LOD3 — Statistical Citizen** | World background `> 300 m` (up to **10,000** across 128 km map) | Analytical advancement $s(t) = s_0 + v_{\text{sched}} \Delta t$ along daily town/work route graph | `1 Hz` (amortised 167/frame) | `~0.15 µs/tick` (`< 0.03 ms/frame` total!) | `64 B` | Exact deterministic route position $s$, schedule ID, anthropometric seed |
 
+A worker or a rider in LOD1 is `kn-couple-person` `afar.rs`: legs that push on what they stand on, stairs, mud and decks included, the figure that is seen of them and the third of a
+second a change is drawn over (decisions §1622). In a scene as it is played the nearest 12 are LOD0, twice the count above.
+
 **Social-force crowd avoidance (LOD2/LOD1, Helbing & Molnár 1995, *Phys. Rev. E* 51(5):4282–4286):**
 Each agent accelerates toward its spline waypoint $\mathbf{e}_i^0$ with relaxation time $\tau = 0.5\text{ s}$ while
 receiving short-range exponential repulsion from nearby people ($r < 1.5\text{ m}$), moving vehicles (hard yield / step

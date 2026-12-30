@@ -49,6 +49,7 @@
 mod benches;
 mod look;
 mod panel;
+mod people;
 mod plugin;
 mod sim;
 mod view;

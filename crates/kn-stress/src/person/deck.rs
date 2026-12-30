@@ -6,6 +6,9 @@
 //! (`F = c (v_want − v)`, implicit), as PER-03's tests build it. The worker joins the deck's island (two-way): the
 //! one-way staggered coupling of `person.md` §5 is not built yet.
 
+mod sight;
+
+use kn_couple_person::afar::Afar;
 use kn_couple_person::{Orders, Person, Posture};
 use kn_math::{DQuat, DVec3, det};
 use kn_person::body::{Build, Layout, Segment};
@@ -235,8 +238,10 @@ impl Deck {
 /// A worker standing on a deck.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Rider {
-    /// The body.
+    /// The body; none of it in the world while they are seen from afar.
     pub person: Person,
+    /// Them as one body, while nobody is near.
+    afar: Option<Afar>,
     /// The deck.
     pub deck: Deck,
     facing: DVec3,
@@ -285,7 +290,7 @@ impl Rider {
             matches!(deck.motion, Motion::Truck | Motion::TruckCalm | Motion::Sway) && facing.dot(DVec3::X).abs() > 0.9;
         let at = person.ankles(world).ok_or(SiteError)?;
         let rail = if along { Some(Rail::new(world, (deck.body, top), (at, facing), group)?) } else { None };
-        Ok(Self { person, deck, facing, spot, wide, group, standing, fallen: None, rail, falls: 0 })
+        Ok(Self { person, afar: None, deck, facing, spot, wide, group, standing, fallen: None, rail, falls: 0 })
     }
 
     /// Sets the drives for the next step.
@@ -297,6 +302,9 @@ impl Rider {
     /// The posture they balance in, their hands on the rail where there is one, and what it sets their drives to, from
     /// the world as the last step left it ([`super::walker::Walker::look`]).
     pub(crate) fn look(&mut self, world: &World) -> Look {
+        if self.afar.is_some() {
+            return Look::Holds(Posture::default().into());
+        }
         let mut posture = self.person.balance_posture(world, self.facing);
         if let Some(rail) = self.rail.as_ref().filter(|_| self.fallen.is_none())
             && rail.reach(world, &mut self.person, (self.facing, self.deck.top(world)), &mut posture)
@@ -308,6 +316,9 @@ impl Rider {
 
     /// Does what they looked to do.
     pub(crate) fn act(&mut self, world: &mut World, look: Look) {
+        if self.afar.is_some() {
+            return self.stand_afar(world);
+        }
         let mut posture = match look {
             Look::Holds(orders) => return self.person.follow(world, orders),
             Look::Takes(posture) => posture,
@@ -331,6 +342,9 @@ impl Rider {
     ///
     /// A replacement the world refuses.
     pub fn advance(&mut self, world: &mut World) -> Result<(), SiteError> {
+        if self.afar.is_some() {
+            return Ok(());
+        }
         let pelvis = self.person.pelvis(world).unwrap_or(DVec3::ZERO);
         let down = pelvis.y - self.deck.top(world) < FALLEN * self.standing || !pelvis.is_finite();
         self.fallen = match self.fallen {

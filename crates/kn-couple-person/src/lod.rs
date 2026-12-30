@@ -134,7 +134,7 @@ impl Embodied {
         let flat = DVec3::new(h.velocity.x, 0.0, h.velocity.z);
         let body = match lod {
             Lod::Reduced => Body::Reduced(Reduced::spawn(world, build, h.position, flat, group)?),
-            Lod::Full => Body::Full(Box::new(spawn_full(world, build, h, flat, ground, group)?)),
+            Lod::Full => Body::Full(Box::new(spawn_full(world, Layout::standing(build), h, flat, ground, group)?)),
             _ => return Err(SpawnError::Body),
         };
         Ok(Self { id, body, heading: h.heading, goes: flat, phase: h.phase, stature: build.stature().value() })
@@ -225,9 +225,9 @@ impl Embodied {
 
 /// A full body handed over as `h`: spawned in quiet stance facing the heading, moved whole so its centre of mass
 /// stands over the hand-off's ground point, and set moving at `velocity`.
-fn spawn_full(
+pub(crate) fn spawn_full(
     world: &mut World,
-    build: Build,
+    layout: Layout,
     h: &Handoff,
     velocity: DVec3,
     ground: &impl Ground,
@@ -235,7 +235,7 @@ fn spawn_full(
 ) -> Result<Person, SpawnError> {
     let turn = DQuat::from_rotation_y(-h.heading);
     let up = normal(ground, h.position.x, h.position.z);
-    let person = Person::spawn(world, Layout::standing(build), Pose::new(h.position, turn), up, group)?;
+    let person = Person::spawn(world, layout, Pose::new(h.position, turn), up, group)?;
     let (c, _) = person.centre_of_mass(world);
     let to = DVec3::new(h.position.x, ground.height(h.position.x, h.position.z), h.position.z);
     let from = DVec3::new(c.x, ground.height(c.x, c.z), c.z);

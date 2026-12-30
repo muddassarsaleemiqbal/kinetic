@@ -2,10 +2,11 @@
 //! its world's own save, and the people, their tasks, the near bodies and the crowd, all plain data written whole.
 
 use kn_person::PersonId;
+use kn_person::crowd::LodPolicy;
 use kn_physics::World;
 
 use super::heated::Heated;
-use super::{Party, Site};
+use super::{Observer, Party, Site};
 use crate::person::live::{Live, Saved};
 use crate::person::slopes::Sloper;
 use crate::person::tools::Tools;
@@ -41,7 +42,7 @@ impl Party {
             self.changed,
             self.steps,
         );
-        let rest = (self.gale, self.storm, tools, &self.slopers, &self.athletes);
+        let rest = ((self.gale, self.policy), self.storm, tools, &self.slopers, &self.athletes);
         write(&(&self.people, tasks, kept, heated, live, rest), "the people")
     }
 
@@ -51,11 +52,14 @@ impl Party {
     ///
     /// Bytes that are not a party's save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        type Parts =
-            (Option<Vec<u8>>, Option<Saved>, (Gale, bool, Option<Vec<u8>>, Vec<(Sloper, PersonId)>, Option<Athletes>));
+        type Parts = (
+            Option<Vec<u8>>,
+            Option<Saved>,
+            ((Gale, Option<(LodPolicy, Observer)>), bool, Option<Vec<u8>>, Vec<(Sloper, PersonId)>, Option<Athletes>),
+        );
         let (people, tasks, kept, heated, (live, doorman, shafts), rest) = read(bytes, "the people")?;
-        let (heated, live, (gale, storm, tools, slopers, athletes)): Parts = (heated, live, rest);
-        (self.gale, self.storm, self.slopers, self.athletes) = (gale, storm, slopers, athletes);
+        let (heated, live, ((gale, policy), storm, tools, slopers, athletes)): Parts = (heated, live, rest);
+        (self.gale, self.policy, self.storm, self.slopers, self.athletes) = (gale, policy, storm, slopers, athletes);
         self.tools = tools.as_deref().map(Tools::load).transpose()?;
         self.shafts = shafts;
         self.live = live.as_ref().map(Live::load).transpose()?;

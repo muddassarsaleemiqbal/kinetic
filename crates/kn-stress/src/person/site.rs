@@ -5,10 +5,12 @@
 
 mod heated;
 mod keep;
+mod sight;
 mod told;
 mod who;
 
 pub use keep::round_trip;
+pub use sight::{PLAYED, Seen};
 
 use std::time::Instant;
 
@@ -79,7 +81,7 @@ pub struct Tally {
     pub falls: u32,
     /// People with a full body, the operators of cabs left out.
     pub full: usize,
-    /// Crowd people in the reduced body.
+    /// People in one body: the crowd's, and workers and riders seen from afar.
     pub reduced: usize,
     /// Operators seated in cabs, as one block or whole.
     pub seated: usize,
@@ -141,6 +143,8 @@ pub struct Party {
     pinned: Option<Pinned>,
     near: Near,
     observer: Observer,
+    /// By what the walkers and the riders far from whom are one body each; none where all are whole.
+    policy: Option<(LodPolicy, Observer)>,
     changes: Vec<Transition>,
     changed: usize,
     steps: u64,
@@ -216,6 +220,7 @@ impl Party {
             pinned: None,
             near: Near::new(),
             observer: Observer::At(DVec3::ZERO),
+            policy: None,
             changes: Vec::new(),
             changed: 0,
             steps: 0,
@@ -302,6 +307,7 @@ impl Party {
 
     /// Before the world's 240 Hz step: every controller sets its person's, deck's or cab's drives.
     pub fn before(&mut self, world: &mut World) {
+        self.look_round(world);
         let t = crate::time_of(self.steps, crate::DT_COUPLED);
         for d in &self.decks {
             d.drive(world, t);

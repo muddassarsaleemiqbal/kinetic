@@ -121,7 +121,7 @@ pub(crate) struct LabRes(pub(crate) Lab);
 
 /// The scene after `kind`, round from the last to the first.
 pub(crate) fn after(kind: PersonKind) -> PersonKind {
-    let all = PersonKind::ALL;
+    let all = PersonKind::EVERY;
     let at = all.iter().position(|&k| k == kind).map_or(0, |i| i + 1);
     all.get(at).or_else(|| all.first()).copied().unwrap_or(kind)
 }

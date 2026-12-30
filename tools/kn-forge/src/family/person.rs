@@ -16,8 +16,8 @@ fn hours(name: &str, scale: u32, want: &kn_stress::soak::Soak) -> Option<kn_stre
 /// The person family.
 pub const FAMILY: Family = Family {
     name: "person",
-    about: "the person's scenes P1-P5: a site, moving platforms, a crowd, cabs, everything",
-    scenes: || PersonKind::ALL.iter().map(|k| k.name()).collect(),
+    about: "the person's scenes P1-P5: a site, moving platforms, a crowd, cabs, everything; three as played",
+    scenes: || PersonKind::EVERY.iter().map(|k| k.name()).collect(),
     find: |s| PersonKind::by_name(s).map(PersonKind::name),
     // A person frame costs tens to hundreds of ms on the agents' machine before the speed phase: a short run by
     // default, after the workers have set off.

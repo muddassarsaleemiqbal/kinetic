@@ -31,11 +31,39 @@ pub enum PersonKind {
     Cabs,
     /// P5: everything at once: site workers, riders, operators and waders with the crowd.
     Everything,
+    /// P1 as it is played, someone standing in its middle: only the nearest are whole ([`super::PLAYED`]).
+    SitePlayed,
+    /// P2 as it is played, someone standing among its decks.
+    PlatformsPlayed,
+    /// P5 as it is played, someone standing among its workers.
+    EverythingPlayed,
 }
 
 impl PersonKind {
     /// Every scene, in the design's order.
     pub const ALL: [Self; 5] = [Self::Site, Self::Platforms, Self::Crowd, Self::Cabs, Self::Everything];
+    /// The scenes with every worker whole, and those as they are played.
+    pub const EVERY: [Self; 8] = [
+        Self::Site,
+        Self::Platforms,
+        Self::Crowd,
+        Self::Cabs,
+        Self::Everything,
+        Self::SitePlayed,
+        Self::PlatformsPlayed,
+        Self::EverythingPlayed,
+    ];
+
+    /// The scene of which this is the one as it is played, or itself.
+    #[must_use]
+    pub const fn whole(self) -> Self {
+        match self {
+            Self::SitePlayed => Self::Site,
+            Self::PlatformsPlayed => Self::Platforms,
+            Self::EverythingPlayed => Self::Everything,
+            other => other,
+        }
+    }
 
     /// Its short name.
     #[must_use]
@@ -46,6 +74,9 @@ impl PersonKind {
             Self::Crowd => "P3-crowd",
             Self::Cabs => "P4-cabs",
             Self::Everything => "P5-everything",
+            Self::SitePlayed => "P1-played",
+            Self::PlatformsPlayed => "P2-played",
+            Self::EverythingPlayed => "P5-played",
         }
     }
 
@@ -53,7 +84,7 @@ impl PersonKind {
     #[must_use]
     pub fn by_name(name: &str) -> Option<Self> {
         let lower = name.to_ascii_lowercase();
-        Self::ALL.into_iter().find(|k| {
+        Self::EVERY.into_iter().find(|k| {
             let n = k.name().to_ascii_lowercase();
             n == lower || n.split('-').any(|part| part == lower)
         })
@@ -62,8 +93,8 @@ impl PersonKind {
     /// Its budget (`person.md` §5.2's table).
     #[must_use]
     pub const fn budget(self) -> PersonBudget {
-        match self {
-            Self::Site => PersonBudget {
+        match self.whole() {
+            Self::Site | Self::SitePlayed => PersonBudget {
                 average: 1.4,
                 worst: 2.4,
                 total: [5.2, 8.5],
@@ -71,7 +102,7 @@ impl PersonKind {
                 ratio: 8.6,
                 memory: 12.0,
             },
-            Self::Platforms => PersonBudget {
+            Self::Platforms | Self::PlatformsPlayed => PersonBudget {
                 average: 0.5,
                 worst: 1.0,
                 total: [3.5, 6.5],
@@ -95,7 +126,7 @@ impl PersonKind {
                 ratio: 8.7,
                 memory: 11.0,
             },
-            Self::Everything => PersonBudget {
+            Self::Everything | Self::EverythingPlayed => PersonBudget {
                 average: 2.0,
                 worst: 3.5,
                 total: [8.0, 12.0],
@@ -121,7 +152,7 @@ mod tests {
     /// A scene is found by its whole name, its number and its word.
     #[test]
     fn names() {
-        for k in PersonKind::ALL {
+        for k in PersonKind::EVERY {
             assert_eq!(PersonKind::by_name(k.name()), Some(k));
         }
         assert_eq!(PersonKind::by_name("p3"), Some(PersonKind::Crowd));

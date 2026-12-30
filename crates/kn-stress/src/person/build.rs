@@ -7,7 +7,7 @@ use super::deck::{Deck, Motion, Rider};
 use kn_physics::{BodyDesc, Material, Pose, Shape};
 
 use super::lane::{HALF_WIDTH, Lane, LaneKind};
-use super::site::Observer;
+use super::site::{Observer, PLAYED};
 use super::town;
 use super::tram::Tram;
 use super::{PersonKind, Site, SiteError, Walker};
@@ -45,9 +45,9 @@ impl PersonKind {
     pub fn build(self, scale: u32) -> Result<Site, SiteError> {
         let k = scale.max(1);
         let mut site = Site::new();
-        match self {
-            Self::Site => walkers(&mut site, &SITE_LANES, 100 * k, 0.0)?,
-            Self::Platforms => {
+        match self.whole() {
+            Self::Site | Self::SitePlayed => walkers(&mut site, &SITE_LANES, 100 * k, 0.0)?,
+            Self::Platforms | Self::PlatformsPlayed => {
                 riders(&mut site, k, 0.0, Motion::Truck)?;
                 site.storm();
             }
@@ -64,7 +64,7 @@ impl PersonKind {
                 let tram = Tram::new(site.world_mut(), STREET)?;
                 site.add_tram(tram);
             }
-            Self::Everything => {
+            Self::Everything | Self::EverythingPlayed => {
                 // The crowd's town 1 km off the site, its levels reckoned from the town's centre.
                 let town = DVec3::new(0.0, 0.0, -1_000.0);
                 site.set_crowd(town::crowd(town, k, 0, town::DISTANT), Observer::At(town));
@@ -74,6 +74,15 @@ impl PersonKind {
                 site.storm();
                 cabs(&mut site, 20 * k, 600.0)?;
             }
+        }
+        if self != self.whole() {
+            // From the middle of the workers, a little way up their lanes, or of the decks.
+            let middle = match self {
+                Self::PlatformsPlayed => 10.0 * DECK_PITCH * f64::from(k),
+                Self::SitePlayed => 50.0 * PITCH * f64::from(k),
+                _ => 25.0 * PITCH * f64::from(k),
+            };
+            site.see_by(PLAYED, Observer::At(DVec3::new(5.0, 0.0, middle)));
         }
         Ok(site)
     }

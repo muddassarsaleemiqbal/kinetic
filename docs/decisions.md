@@ -38426,3 +38426,35 @@ figure, and it has one machine, so nothing reads it wrongly today.
 
 As it stands on main the code is §1660's: the machines' whole parts before and after the world's step go side by side there, their treads with them, in the
 same order (merged 2026-12-30).
+
+## 1622. People seen from afar are one body on legs (2026-12-26, speed, scenes P1, P2 and P5 as they are played)
+
+A hundred workers of fifteen segments each are 368 million instructions a frame, and nobody can tell from thirty metres whether an ankle carries a
+moment. The user's word (December 25) is that any trick is right that nobody notices while playing. So a site has its nearest twelve whole, within 25 m of
+who watches, 5 m of leeway either way (`site/sight.rs` `PLAYED`: twice the design's six, `person-body-balance.md` §5), and the others each one body (`kn-couple-person`
+`afar.rs`).
+
+**What one is.** All they weigh and carry, one capsule at their own centre of mass whose lower end stands 0.45 m over the ground, over the highest step that
+is walked up, so that no stair or kerb meets it, and a person, a machine or a wall does. Two legs that no solver sees bear it: a spring and a damper
+to its standing height above the ground under it, that never pull, taken implicitly on the mass alone, and the reduced body's walk (§1388) with no more
+force than the boots grip. What it stands on is pushed back: a deck bears its weight, its stride, and what it takes to go along as the deck gathers speed.
+About 1,300 instructions a step beside the 0.9 million of a full one, and one free body for the solver.
+
+**What is seen** is a figure of fifteen segments that walks as people do, its joints' curves after Winter (2009, appendix A), its centre of mass where the body
+is and its lower foot on the ground. A change to a full body or back is drawn over 0.35 s (`afar/fade.rs`): each segment goes from where it was seen to where it
+is, beginning and ending without a jerk. This is drawing alone. No more than one goes and one comes at a look, thirty looks a second.
+
+**Who is whole at once.** Whoever is pushed by more than 0.35 m/s, half of what a person takes with one step (PER-02). And whoever does what one body cannot, falls,
+climbs, swims, holds on at an edge, walks on ice or is pinned, does not become one until it is over.
+
+**What it leaves out**, all of it beyond the twelve nearest: they do not stumble or slip and fall by themselves, wind does not lean on them, boots leave no prints
+in mud or snow, and a carried crate is part of their weight and not a body one could knock from their hands.
+
+**Kept beside it:** P1-site, P2-platforms and P5-everything stay as they were, everybody whole; P1-played, P2-played and P5-played are the same scenes seen by
+somebody in the middle. A gate row that is passed as played says so, with the full figure beside it.
+
+**Measured.** A first look only: P1 as it is played 7.3 ms a frame beside 18.8 whole, 60 M instructions beside 368 M. P2 and P5 are not timed yet.
+
+**Tests.** `afar/tests.rs`: up a flight of stairs at 0.8 m/s with the centre within 0.12 m of its height, and whole again where they were, moving as they moved; a deck
+on ice bears one who walks, and what the two have together stays; they ride a deck that sways; a push of a step's size is told; the figure's feet are on the ground. `site/sight.rs`: 24 s of the site with somebody walking across its lanes:
+59 changes, the centres within 0.023 m, a frame's walk, the limbs within 0.48 m, and what is drawn within 0.003 m. Saved and read back the three go on bit for bit; one thread and ten give the same hash.

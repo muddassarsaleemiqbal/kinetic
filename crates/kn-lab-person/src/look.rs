@@ -12,6 +12,7 @@ use kn_shell::{Cast, Moment, Paint, Placed, Stage};
 use kn_stress::person::{ICE, LaneKind, Print, Site, ToolPart, TramPart};
 use std::collections::{HashMap, HashSet};
 
+use crate::people::People;
 use crate::sim::{LabRes, Overlay};
 
 /// A boot's print, long and wide, m.
@@ -23,6 +24,8 @@ const STREET: f64 = 14.0;
 /// A scene wider than this, m, is seen where most of its bodies stand, that far round.
 const SPREAD: f64 = 80.0;
 const CROWD: f64 = 10.0;
+/// A beat, s.
+const BEAT: f64 = 1.0 / 60.0;
 
 /// A material's paint; a person's clothed limbs and boots (rubber's density) in a work jacket's orange, and mud, snow and ice as they look, by how heavy they are.
 fn paint(material: &Material) -> Paint {
@@ -90,13 +93,21 @@ const fn colour(part: ToolPart) -> [u8; 3] {
 
 /// Draws the scene's bodies where the solver has them: those put in since (a fallen worker's replacement, a crowd
 /// person promoted) too, and none it no longer holds.
-pub(crate) fn show(lab: Res<LabRes>, mut cast: Cast<Thing>) {
+pub(crate) fn show(lab: Res<LabRes>, mut people: ResMut<People>, mut cast: Cast<Thing>) {
     let site = &lab.0.site;
     let world = site.world();
     let sit = seated(site);
     // What boots come to rest on in soft ground lies inside the ground that is seen.
     let under = site.walkers().filter_map(|w| w.mire()).map(|m| m.rest());
-    let own: Vec<BodyId> = site.cabs().flat_map(|c| bodies_of(&c.operator)).chain(under).collect();
+    let afar = people.see(site, BEAT);
+    let hidden = afar.iter().flat_map(|d| d.bodies.iter().copied());
+    let own: HashSet<BodyId> = site.cabs().flat_map(|c| bodies_of(&c.operator)).chain(under).chain(hidden).collect();
+    let afar = afar.into_iter().flat_map(|d| {
+        Segment::ALL.into_iter().zip(d.segments).map(move |(s, (shape, pose))| {
+            let worn = paint(if s.is_foot() { &BOOT } else { &CLOTHED });
+            (Thing::Afar(d.number, s.index()), Placed::of(&pose), (shape, worn))
+        })
+    });
     let rest = world.bodies().filter(|b| !own.contains(b)).filter_map(|b| {
         Some((Thing::Body(b), Placed::of(&world.pose(b)?), (world.shape(b)?, paint(&world.material(b)?))))
     });
@@ -119,7 +130,9 @@ pub(crate) fn show(lab: Res<LabRes>, mut cast: Cast<Thing>) {
             (Thing::Tram(i, n), Placed::of(&pose), (shape, paint))
         })
     });
-    cast.show(rest.chain(sit).chain(parts).chain(trams), |(shape, paint), wardrobe| Some(wardrobe.plain(shape, paint)));
+    cast.show(rest.chain(sit).chain(afar).chain(parts).chain(trams), |(shape, paint), wardrobe| {
+        Some(wardrobe.plain(shape, paint))
+    });
 }
 
 /// What the lab draws.
@@ -129,6 +142,8 @@ pub(crate) enum Thing {
     Body(BodyId),
     /// A segment of the operator of the cab of that number, whether they are a block or whole just now.
     Seated(usize, usize),
+    /// A segment of whoever is one body there, seen from afar, or was just now, of that number.
+    Afar(usize, usize),
     /// A part of the tools that is no body, and which of its kind.
     Part(ToolPart, usize),
     /// A part of the tram of that number that is no body, and which.

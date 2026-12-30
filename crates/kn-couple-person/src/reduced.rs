@@ -102,7 +102,39 @@ impl Reduced {
         let layout = Layout::standing(build);
         let (mass, centre, inertia) = whole(&layout);
         let height = centre.y;
-        let half = (height - RADIUS).max(0.1);
+        let at = ground_point + DVec3::Y * height;
+        let velocity = DVec3::new(velocity.x, 0.0, velocity.z);
+        Self::upright(world, (mass, inertia), (height, 0.0), (at, velocity), group)
+    }
+
+    /// Puts someone of `layout` in `world` who stands on legs ([`crate::afar`]): `mass` with what they carry, its centre at `at` and moving at
+    /// `velocity`.
+    ///
+    /// # Errors
+    ///
+    /// A body the world refuses.
+    pub(crate) fn on_legs(
+        world: &mut World,
+        layout: &Layout,
+        (mass, at, velocity): (kn_units::Kilograms, DVec3, DVec3),
+        group: u32,
+    ) -> Result<Self, SpawnError> {
+        let (own, centre, inertia) = whole(layout);
+        // What they carry is held close: it turns with them as so much more of them.
+        let more = if own > 0.0 { mass.value() / own } else { 1.0 };
+        let body = (mass.value(), inertia.map(|i| i * more));
+        Self::upright(world, body, (centre.y, crate::afar::CLEAR), (at, velocity), group)
+    }
+
+    /// A body of that `mass` and inertia, upright, its centre `height` over the ground and its capsule ending `clear` over it.
+    fn upright(
+        world: &mut World,
+        (mass, inertia): (f64, [f64; 3]),
+        (height, clear): (f64, f64),
+        (at, velocity): (DVec3, DVec3),
+        group: u32,
+    ) -> Result<Self, SpawnError> {
+        let half = (height - clear - RADIUS).max(0.1);
         let shape = Shape::Capsule { half_length: Meters::new(half), radius: Meters::new(RADIUS) };
         // The capsule lies along its own x: stood up about z.
         let upright = DQuat::from_rotation_z(core::f64::consts::FRAC_PI_2);
@@ -113,32 +145,43 @@ impl Reduced {
             inertia: [iy, ix, iz].map(KilogramMetersSquared::new),
             volume: CubicMeters::new(shape.volume().value()),
         };
-        let at = ground_point + DVec3::Y * height;
         let desc = BodyDesc::dynamic(shape, SLIDING, Pose::new(at, upright)).with_mass(props);
         let body = world.add_body(&desc).map_err(|_| SpawnError::Body)?;
         world.set_push_out(body, Some(crate::soles::PUSHED));
         world.set_group(body, group);
-        let flat = DVec3::new(velocity.x, 0.0, velocity.z);
-        world.teleport(body, Pose::new(at, upright), flat, DVec3::ZERO).map_err(|_| SpawnError::Body)?;
+        world.teleport(body, Pose::new(at, upright), velocity, DVec3::ZERO).map_err(|_| SpawnError::Body)?;
         Ok(Self { body, mass, inertia: DVec3::new(ix, iy, iz), height })
     }
 
     /// Drives the walk toward `velocity` (horizontal) for the next step of `world`, and holds it upright.
     pub fn walk(&self, world: &mut World, velocity: DVec3) {
-        let (Some((v, spin)), Some(pose)) = (world.velocity(self.body), world.pose(self.body)) else { return };
-        let want = DVec3::new(velocity.x, 0.0, velocity.z);
-        let mut force = (want - DVec3::new(v.x, 0.0, v.z)) * (self.mass / TAU);
-        let most = GRIP * self.mass * kn_person_balance::lipm::G;
+        let (Some((v, _)), Some(pose)) = (world.velocity(self.body), world.pose(self.body)) else { return };
+        let force = self.stride(v, velocity, GRIP * self.mass * kn_person_balance::lipm::G);
+        self.hold_upright(world);
+        world.apply_force(self.body, force, pose.position);
+    }
+
+    /// Its mass, with what they carry, kg.
+    pub(crate) const fn mass(&self) -> f64 {
+        self.mass
+    }
+
+    /// The walk's force on it, level, toward the velocity `want` from `v`, no more than `most`.
+    pub(crate) fn stride(&self, v: DVec3, want: DVec3, most: f64) -> DVec3 {
+        let force = (want - v).with_y(0.0) * (self.mass / TAU);
         let size = force.length();
-        if size > most {
-            force *= most / size;
-        }
+        if size > most { force * (most / size) } else { force }
+    }
+
+    /// Holds it upright for the next step of `world`.
+    pub(crate) fn hold_upright(&self, world: &mut World) {
+        let (Some((_, spin)), Some(pose)) = (world.velocity(self.body), world.pose(self.body)) else { return };
         let moment = self.balance(pose.rotation, spin, world.settings().step.value());
         // The moment as a couple: two forces across an arm of a metre square to it.
         let arm = moment.any_orthogonal_vector().normalize_or(DVec3::X);
         let couple = moment.cross(arm);
         for (end, push) in [(0.5, couple), (-0.5, -couple)] {
-            world.apply_force(self.body, 0.5 * force + push, pose.position + end * arm);
+            world.apply_force(self.body, push, pose.position + end * arm);
         }
     }
 

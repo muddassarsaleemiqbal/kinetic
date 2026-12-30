@@ -42,6 +42,7 @@
 //!
 //! The balance laws are `kn-person-balance`'s; this crate senses the bodies, asks the laws, and sets the rows.
 
+pub mod afar;
 pub mod airbag;
 mod along;
 pub mod belt;

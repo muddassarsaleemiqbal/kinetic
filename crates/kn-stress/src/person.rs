@@ -56,7 +56,7 @@ pub use lane::{Lane, LaneKind};
 pub use live::{Guarded, Live, Shocked};
 pub use pusher::{ICE, Pusher};
 pub use shaft::{Cover, Reached, Shafts};
-pub use site::{Observer, Party, STEPS_PER_FRAME, Site, SiteSplit, Tally, round_trip};
+pub use site::{Observer, PLAYED, Party, STEPS_PER_FRAME, Seen, Site, SiteSplit, Tally, round_trip};
 pub use slopes::{OnSlope, Slope, Sloper};
 pub use tools::{
     Clamping, Doused, Douser, Filled, Filler, Filling, Jacked, Jacking, Jumped, Jumper, Tightened, Tightening,

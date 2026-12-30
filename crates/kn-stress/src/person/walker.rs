@@ -3,6 +3,9 @@
 //! worker who falls gets up and walks on; one who does not is replaced by a fresh one at the start. One who
 //! starts in a trench climbs out first, and again if the first try drops them back in.
 
+mod sight;
+
+use kn_couple_person::afar::Afar;
 use kn_couple_person::hands::Grasp;
 use kn_couple_person::mantle::Edge;
 use kn_couple_person::{Orders, Person, Posture};
@@ -66,8 +69,10 @@ struct Carried {
 /// A worker on a lane.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Walker {
-    /// The body.
+    /// The body; none of it in the world while they are seen from afar.
     pub person: Person,
+    /// Them as one body, while nobody is near.
+    afar: Option<Afar>,
     /// The lane.
     pub lane: Lane,
     group: u32,
@@ -132,6 +137,7 @@ impl Walker {
         let mire = Mire::new(world, &person, &lane)?;
         let mut out = Self {
             person,
+            afar: None,
             lane,
             group,
             phase: Phase::Waiting(WAIT + wait),
@@ -228,7 +234,7 @@ impl Walker {
 
     /// What is soft under them takes their boots' load of the last step.
     pub(crate) fn press_down(&mut self, world: &mut World) {
-        if let Some(mire) = &mut self.mire {
+        if let Some(mire) = self.mire.as_mut().filter(|_| self.afar.is_none()) {
             mire.prepare(world, &self.person);
         }
     }
@@ -236,6 +242,9 @@ impl Walker {
     /// The posture they go for and what it sets their drives to, from the world as the last step left it: nothing in it is
     /// touched, so that everyone looks at once (decisions §1369, §1380).
     pub(crate) fn look(&mut self, world: &World) -> Orders {
+        if self.afar.is_some() {
+            return Posture::default().into();
+        }
         let mut posture: Posture = match self.phase {
             Phase::Waiting(_) | Phase::Out(_) | Phase::Fallen(_) => self.person.balance_posture(world, DVec3::X),
             Phase::Climbing(_) => self.climbing_posture(world),
@@ -262,6 +271,9 @@ impl Walker {
 
     /// Sets the drives for `posture`, in what water their lane has.
     pub(crate) fn act(&mut self, world: &mut World, orders: Orders) {
+        if self.afar.is_some() {
+            return self.go_afar(world);
+        }
         if let Some(water) = self.lane.water() {
             let _ = self.person.wet(world, &water);
         }
@@ -308,6 +320,10 @@ impl Walker {
     ///
     /// A replacement the world refuses.
     pub fn advance(&mut self, world: &mut World) -> Result<(), SiteError> {
+        if self.afar.is_some() {
+            self.advance_afar(world);
+            return Ok(());
+        }
         let pelvis = self.person.pelvis(world).unwrap_or(DVec3::ZERO);
         let down = pelvis.y - self.lane.height_at(pelvis.x) < FALLEN * self.standing || !pelvis.is_finite();
         // Climbing they crawl and lie, and get up by themselves; a swimmer lies in the water.
