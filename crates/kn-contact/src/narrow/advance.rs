@@ -28,6 +28,7 @@ use parry3d_f64::query::{DefaultQueryDispatcher, QueryDispatcher};
 use parry3d_f64::shape::Shape as PShape;
 
 use super::MARGIN;
+use super::passing::{Need, overlap, passes};
 use crate::Now;
 
 /// The most advances taken before a pair is kept undecided.
@@ -103,7 +104,52 @@ fn comes(sides: [(&Now, Pose, &dyn PShape); 2], path: Path, dt: f64) -> bool {
     true
 }
 
-/// Whether the pair comes within the margin within `dt` along either extrapolation of its bodies' motion.
-pub(super) fn comes_within_margin(sides: [(&Now, Pose, &dyn PShape); 2], dt: f64) -> bool {
-    comes(sides, Path::Free, dt) || comes(sides, Path::Screw, dt)
+/// How many parts of the search's time the boxes round the shapes are looked at in.
+const PARTS: u32 = 4;
+
+/// What the boxes round the shapes tell of [`comes`] without a search for the distance: they don't if in every part of the time the boxes pass one another by
+/// ([`passes`]), and they do if the shapes are those boxes (`true` of `boxes`) and stand in one another at the end of a part. `None` where neither is so.
+fn told([(na, pa, ha), (nb, pb, hb)]: [(&Now, Pose, DVec3); 2], boxes: bool, path: Path, dt: f64) -> Option<bool> {
+    let part = dt / f64::from(PARTS);
+    let at = |k: u32| {
+        let t = part * f64::from(k);
+        (pose_at(na, pa, path, t), pose_at(nb, pb, path, t))
+    };
+    // Round a screw's axis its velocity turns with it.
+    let going = |n: &Now, k: u32| match path {
+        Path::Free => *n,
+        Path::Screw => Now { v: turn(n.w, part * f64::from(k)) * n.v, ..*n },
+    };
+    let mut pass = true;
+    for k in 0..PARTS {
+        let (a, b) = at(k);
+        let relative = a.inverse().compose(&b);
+        pass = pass && passes((ha, hb), relative, &Need::nearing((&going(na, k), a), &going(nb, k), part));
+        if !pass {
+            if !boxes {
+                return None;
+            }
+            let (a, b) = at(k + 1);
+            if overlap((ha, hb), a.inverse().compose(&b)) {
+                return Some(true);
+            }
+        }
+    }
+    pass.then_some(false)
+}
+
+/// Whether the pair comes within the margin within `dt` along either extrapolation of its bodies' motion; each body's half extents with it, and whether both are plain
+/// boxes of them.
+pub(super) fn comes_within_margin(
+    sides: [(&Now, Pose, &dyn PShape); 2],
+    (halves, boxes): ([DVec3; 2], bool),
+    dt: f64,
+) -> bool {
+    let [(na, pa, _), (nb, pb, _)] = sides;
+    let [ha, hb] = halves;
+    let told = [Path::Free, Path::Screw].map(|path| (path, told([(na, pa, ha), (nb, pb, hb)], boxes, path, dt)));
+    if told.iter().any(|(_, told)| *told == Some(true)) {
+        return true;
+    }
+    told.into_iter().any(|(path, told)| told.is_none() && comes(sides, path, dt))
 }

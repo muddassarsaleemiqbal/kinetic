@@ -55,7 +55,7 @@ pub(super) fn parting((a, b): (&Shape, &Shape), relative: Pose, n: DVec3) -> Opt
 }
 
 /// How round an edge is taken to be where it lies along another, by the shapes' size: a millimetre on a metre.
-const ROUNDED: f64 = 1e-3;
+pub(super) const ROUNDED: f64 = 1e-3;
 /// How far into each other two edges may be, by their rounding, and still press between their faces: a hundredth of the shapes' size.
 const SAGS: f64 = 10.0;
 
@@ -235,6 +235,11 @@ pub(super) struct Corner {
     pub dist: f64,
     /// What it is made of: a's edge that cut it (0 for none), and b's corner or edge.
     pub features: (u32, u32),
+}
+
+impl Corner {
+    /// None yet.
+    pub(super) const NONE: Self = Self { at: (DVec3::ZERO, DVec3::ZERO), dist: 0.0, features: (0, 0) };
 }
 
 /// A corner of the outline as it is cut: its place in the plane, on b's face in a's axes, what made it, and the edge that leaves it.

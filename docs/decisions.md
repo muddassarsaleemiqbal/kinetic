@@ -37068,7 +37068,7 @@ let still, welded pieces in, which is not tried.
 **Rejected.** *One pushing pass:* every tower stands, but a pile of 6,000 blocks sinks 51 mm and not 27. *Friction before the normals:* the slope creeps metres. *No stopping pass at all:* as steady, but a body pushed out of an overlap keeps that speed. *The mean force in 64 bits beside each point:* 32 bytes more a point made finding contacts a fifth slower on G-collapse; in 32 bits it costs nothing to be seen. *Three bodies and not four:* a woken stack of three moved 0.13 mm. *Counting contacts and not bodies:* one ball on a dented sheet touches it in twenty places. *Every loose body, however few:* a sliding plate's friction and a
 block's slide are to 0.5 % exact in the packed solver, which costs next to nothing there.
 
-**Limits.** A heap that gains its fourth body changes solver, and its contacts give a sixteenth of what they gave: it rises by some tenths of a millimetre. Two heaps that collide where nothing weighs gain at most 1.3e-5 of their energy in a step. The parked crane's loads on waking read 0.23 % off, with crates beside it or without (its test
+**Limits.** A heap that gains its fourth body changes solver, and its contacts give a sixteenth of what they gave: it rises by some tenths of a millimetre. Two heaps that collide where nothing weighs gain at most 3.4e-5 of their energy in a step. The parked crane's loads on waking read 0.23 % off, with crates beside it or without (its test
 allowed 0.1 %, which it met only while the crates split its steps too; the design asks for 1 %). Every world with a heap has a new hash.
 
 ## 1612. Two bodies that the boxes round them show won't meet are not searched, and what each body is gridded in fits its size (`kn-contact` `narrow/passing.rs`, `broad.rs`; gate row F4) (2026-12-27)
@@ -37115,6 +37115,28 @@ strayed or not.
 The cloud machine is not the same from day to day: the new build read 32 ms on December 27, and §1611's 179 on the 25th. Only the row above is a comparison, so what this bought is a factor of four, not the five and a half that the commit's title says.
 
 The cubes stand 19 mm into one another at the end (32 at 60 steps), root mean square, and Box3D's 52.
+
+## 1615. Two sharp boxes find where they touch in one go of their own, and a graze is told from the boxes alone (`kn-contact` `narrow/boxes.rs`, `narrow/advance.rs`; gate row F4) (2026-12-29)
+
+**Context.** Half of what was left of the cubes' frame was working out where two that are near do touch: the general search, then `Whole::met`, which puts right what that search leaves open for any shape (its normal, the face its points share, the corners it lost), and for a fast pair whose points are beyond the margin up to 64 searches for the distance along its way.
+
+**Decision.**
+1. Two sharp boxes, whole and undented, find the way that parts them and cut the one's face to the other's outline at once, or take the point where two edges cross. A face is taken over an edge that parts them better by less than a thousandth of the smaller box. The points of a patch of four go across it and not round it.
+2. Two edges along one another keep §1580's way, and a corner past a corner the general search.
+3. A fast pair's way is looked at in four parts: where the boxes round the shapes pass one another by in each (§1612), or two boxes stand in one another at the end of one, no distance is searched for.
+
+| 4 threads, one hour, 240 steps a second | Before | Now | Box3D |
+|---|---|---|---|
+| 5,120 tumbling cubes, 300 frames, ms a frame | 40.9 | 30.9 | 2.6 |
+| how deep they stand in one another | 19 mm | 4.6 mm | 52 mm |
+| pyramid's error after 60 frames, and 90 | 27.1, 40.1 mm | 26.1, 36.0 mm | 43 mm at 60 |
+| Kinetic's pile, its error | 0.170 mm | 0.141 mm | |
+
+All 192 card towers of §1611 stand, and gate row R3's seven cases read as they did.
+
+**Why across.** The solver takes a patch's points in turn. Round it, the pyramid stood 31.9 mm off and the pile 0.193; across it, as above.
+
+**Limits.** Every world where boxes touch has a new hash. Two heaps that collide where nothing weighs gain 3.4e-5 of their energy in a step at most, not 1.3e-5.
 
 ## 1565. The broad phase's box keeps growing on all six sides, because a tighter one loses a trailer's swing (`kn-contact`) (2026-12-25)
 

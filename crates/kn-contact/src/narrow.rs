@@ -194,8 +194,29 @@ impl Narrow<'_> {
         // Fast, and only near by its speed: what its bodies' paths don't bring within the margin has no points (below).
         let fast = speed * dt > MARGIN && na.push == 0.0 && nb.push == 0.0;
         let need = if fast { passing::Need::nearing((&na, pa), &nb, dt) } else { passing::Need::Any(reach) };
-        if passing::passes((ea.shape.local_half_extents(), eb.shape.local_half_extents()), relative, &need) {
+        let halves = [ea, eb].map(|e| e.shape.local_half_extents());
+        if passing::passes(halves.into(), relative, &need) {
             return None;
+        }
+        let friction = kn_body::friction((&ea.material, &ea.film), (&eb.material, &eb.film));
+        let mut taken = 0_u64;
+        let boxes = plain([ea, eb]);
+        let sides = [(&na, pa, ea.collider.as_ref()), (&nb, pb, eb.collider.as_ref())];
+        if boxes && let Some(m) = boxes::meet((&ea.shape, &eb.shape), relative, reach) {
+            let nearest = m.nearest();
+            if nearest > MARGIN
+                && nearest.is_finite()
+                && fast
+                && !advance::comes_within_margin(sides, (halves, true), dt)
+            {
+                return Some(Found { relative, reach: nearest });
+            }
+            let facing = Facing::of((Side::whole(ea), Side::whole(eb)), relative, pa, m.normal, friction);
+            for c in m.points() {
+                let warm = old.and_then(|(o, _)| kept(o, c.features, c.at.0, &mut taken));
+                points.push(facing.point(c.at, c.features, warm));
+            }
+            return Some(Found { relative, reach });
         }
         let pos12 = PPose::from_parts(relative.position, relative.rotation);
         manifolds.clear();
@@ -206,16 +227,11 @@ impl Narrow<'_> {
         // within the margin over the search's time (`advance.rs`, #74). Else it has no points, and, found only out to
         // its nearest, it is searched again next time.
         let nearest = manifolds.iter().flat_map(|m| m.points.iter()).fold(f64::INFINITY, |d, p| d.min(p.dist));
-        if nearest > MARGIN
-            && nearest.is_finite()
-            && fast
-            && !advance::comes_within_margin([(&na, pa, shape_a), (&nb, pb, shape_b)], dt)
+        if nearest > MARGIN && nearest.is_finite() && fast && !advance::comes_within_margin(sides, (halves, boxes), dt)
         {
             return Some(Found { relative, reach: nearest });
         }
-        let friction = kn_body::friction((&ea.material, &ea.film), (&eb.material, &eb.film));
         let old = old.map(|(points, _)| points);
-        let mut taken = 0_u64;
         if [ea, eb].iter().any(|e| e.skin.is_some() || e.parts.is_some()) {
             let faces = if ea.skin.is_some() || eb.skin.is_some() {
                 skin::faces(manifolds, (ea, eb), relative)
@@ -237,6 +253,11 @@ impl Narrow<'_> {
         }
         Some(Found { relative, reach })
     }
+}
+
+/// Whether both bodies are sharp boxes, whole and undented.
+fn plain(sides: [&BodyEntry; 2]) -> bool {
+    sides.iter().all(|e| matches!(e.shape, Shape::Box { .. }) && e.skin.is_none() && e.parts.is_none())
 }
 
 /// Two bodies of one plain shape each, as their manifold is read.
@@ -602,6 +623,7 @@ fn kept<'a>(
 
 mod active;
 mod advance;
+mod boxes;
 mod laid;
 mod parts;
 mod passing;

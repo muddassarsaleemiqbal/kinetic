@@ -83,5 +83,22 @@ pub(super) fn passes((a, b): (DVec3, DVec3), relative: Pose, need: &Need) -> boo
     })
 }
 
+/// Whether two boxes of half extents `a` and `b`, `relative` to it, stand in one another: along none of the fifteen directions are they apart.
+pub(super) fn overlap((a, b): (DVec3, DVec3), relative: Pose) -> bool {
+    let turn = DMat3::from_quat(relative.rotation);
+    let t = relative.position;
+    let (of_a, of_b) = ([DVec3::X, DVec3::Y, DVec3::Z], [turn.x_axis, turn.y_axis, turn.z_axis]);
+    let b = [of_b[0] * b.x, of_b[1] * b.y, of_b[2] * b.z];
+    let apart = |n: DVec3| {
+        t.dot(n).abs() - a.dot(n.abs()) - b[0].dot(n).abs() - b[1].dot(n).abs() - b[2].dot(n).abs() > -INSIDE
+    };
+    let faces = || of_a.iter().chain(&of_b).any(|&n| apart(n));
+    let edges = || of_a.iter().any(|&u| of_b.iter().any(|&v| u.cross(v).length_squared() > ALIKE && apart(u.cross(v))));
+    !faces() && !edges()
+}
+
+/// How deep two boxes have to stand in one another to be told so whatever the rounding, m.
+const INSIDE: f64 = 1e-6;
+
 #[cfg(test)]
 mod tests;

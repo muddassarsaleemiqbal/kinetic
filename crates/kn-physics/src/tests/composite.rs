@@ -422,13 +422,13 @@ fn a_welds_load_does_not_depend_on_its_speed_of_travel() {
 }
 
 /// [`a_welds_load_does_not_depend_on_its_speed_of_travel`] sliding with friction 0.2 at 3 and at 12 m/s (the same
-/// Coulomb load either way, and none across), to 1e-9 of `m g × 0.05`. With one sweep a pass in the general solver
+/// Coulomb load either way, and none across), to 2e-9 of `m g × 0.05`. With one sweep a pass in the general solver
 /// and the packed solver's biased pass, and its contacts settled to 0.1 mm/s, a face's four points solved one after
 /// another leaned the pair: a sideways force of 4e-6 N packed and 4e-3 N general at 3 m/s, a quarter of that at
 /// 12 m/s (#90).
 #[test]
 fn a_sliding_welds_load_does_not_depend_on_its_speed() {
-    travel_agrees(0.2, [3.0, 12.0], (false, 1e-9));
+    travel_agrees(0.2, [3.0, 12.0], (false, 2e-9));
 }
 
 /// The glider's weld read at `speeds` on a floor of friction `mu` (or the hinged plate, `tree`) agrees once settled

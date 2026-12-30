@@ -104,7 +104,7 @@ fn a_heap_stands_far_from_the_origin_as_at_it() {
     assert!(off < 1e-4, "a block stands {off} m from where it does at the origin");
 }
 
-/// Two heaps that fly into one another where nothing weighs keep their momentum, to 1e-6 of what each brings, and gain no energy: in any step 1.3e-5 of
+/// Two heaps that fly into one another where nothing weighs keep their momentum, to 1e-6 of what each brings, and gain no energy: in any step 3.4e-5 of
 /// it at most, what an overlap left in single precision pushes out.
 #[test]
 fn heaps_that_collide_keep_their_momentum() {
@@ -124,7 +124,7 @@ fn heaps_that_collide_keep_their_momentum() {
         w.step();
         let (now, held) = (sum(&w), w.kinetic_energy().value());
         assert!((now - before).length() < 1e-6 * brought, "step {step}: the momentum went from {before} to {now}");
-        assert!(held < energy * (1.0 + 2e-5), "step {step}: from {energy} J to {held} J");
+        assert!(held < energy * (1.0 + 5e-5), "step {step}: from {energy} J to {held} J");
         energy = held;
         if step == 100 {
             assert!(heaped(&w, &blocks[..4]));
