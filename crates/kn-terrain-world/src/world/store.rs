@@ -27,6 +27,10 @@ pub struct World {
     pub(crate) loose: Directory<BlockKey, LooseBlock>,
     /// The blocks to relax on the next pass, in key order.
     pub(crate) active: Vec<BlockKey>,
+    /// The patches something has touched since the terrain last took this list: anything that changes a patch's soil,
+    /// water, frost or snow adds it, and the terrain takes it to know whose weather must be read again
+    /// (`docs/decisions.md` §1651). A piece lent to a thread keeps its own, which [`Self::take_back`] takes over.
+    pub(crate) weather_stirred: Vec<PatchKey>,
     /// What has been stirred in the ground since its faces were last checked for caving, by patch.
     pub(crate) unstable: Directory<PatchKey, Stir>,
     /// Soil in the air, in number order.
@@ -66,6 +70,7 @@ impl World {
             patches: Directory::new(),
             loose: Directory::new(),
             active: Vec::new(),
+            weather_stirred: Vec::new(),
             unstable: Directory::new(),
             parcels: Vec::new(),
             next_parcel: 0,
@@ -207,6 +212,9 @@ impl World {
     /// The patch `key`, to change its cell state (moisture, frost), where it is made. A bank change goes through
     /// [`Self::set_bank`], which wakes what it touches.
     pub fn patch_mut(&mut self, key: PatchKey) -> Option<&mut FinePatch> {
+        if self.patches.contains(key) {
+            self.weather_stir(key);
+        }
         self.patches.get_mut(key)
     }
 
@@ -493,6 +501,7 @@ impl World {
         if self.patches.contains(key) {
             return;
         }
+        self.weather_stirred.push(key);
         if !self.stowed.is_empty() {
             self.fetch(key);
         }
@@ -521,6 +530,30 @@ impl World {
                 self.wake(BlockKey::at(x, z));
             }
         }
+    }
+
+    /// Has patch `key`'s weather read again on its next turn: it is added to [`Self::weather_stirred`], which the
+    /// terrain takes (`docs/decisions.md` §1651).
+    pub(crate) fn weather_stir(&mut self, key: PatchKey) {
+        self.weather_stirred.push(key);
+    }
+
+    /// The patches waiting for a caving check, which is to say those something has lately moved soil on or beside.
+    pub fn unstable_patches(&self) -> impl Iterator<Item = PatchKey> + '_ {
+        self.unstable.keys()
+    }
+
+    /// The patches holding a block of loose soil that is still moving.
+    pub fn active_patches(&self) -> impl Iterator<Item = PatchKey> + '_ {
+        self.active.iter().map(|key| PatchKey::of(key.origin()))
+    }
+
+    /// The patches stirred since this was last called, in ascending order and each once.
+    pub fn take_weather_stirred(&mut self) -> Vec<PatchKey> {
+        let mut out = core::mem::take(&mut self.weather_stirred);
+        out.sort_unstable();
+        out.dedup();
+        out
     }
 
     /// Wakes the loose soil of block `key` for the next pass.

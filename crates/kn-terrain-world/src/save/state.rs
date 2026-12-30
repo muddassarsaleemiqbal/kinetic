@@ -25,6 +25,8 @@ struct Saved {
     regions: Vec<(RegionKey, Vec<u8>)>,
     active: Vec<BlockKey>,
     unstable: Directory<PatchKey, Stir>,
+    /// The patches stirred since the terrain last took them (`docs/decisions.md` §1651).
+    weather_stirred: Vec<PatchKey>,
     parcels: Vec<Parcel>,
     next_parcel: u64,
     overflow: Ledger,
@@ -59,6 +61,7 @@ impl World {
             regions,
             active: self.active.clone(),
             unstable: self.unstable.clone(),
+            weather_stirred: self.weather_stirred.clone(),
             parcels: self.parcels.clone(),
             next_parcel: self.next_parcel,
             overflow: self.overflow,
@@ -105,6 +108,9 @@ impl World {
                 patch.flood_mm = decode(runs, PATCH_AREA).ok_or(SaveError::Patch)?;
             }
         }
+        // Last of all, for the reading above stirs what it touches (`docs/decisions.md` §1651).
+        world.weather_stirred = saved.weather_stirred;
+
         Ok(world)
     }
 }

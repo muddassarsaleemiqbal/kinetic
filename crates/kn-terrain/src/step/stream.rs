@@ -208,7 +208,8 @@ impl Terrain {
         if due.is_empty() {
             return 0;
         }
-        let slumped = weather_over(&mut self.world, &weather, dt, &due);
+        // A region catching up on missed weather marks nothing still: its patches were stirred when it came back.
+        let slumped = weather_over(&mut self.world, &weather, dt, &due, &mut Vec::new());
         self.slump(&slumped);
         due.len()
     }

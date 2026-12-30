@@ -55,7 +55,7 @@ impl Plot {
     }
 
     /// Its patches.
-    fn patches(self) -> impl Iterator<Item = PatchKey> {
+    pub fn patches(self) -> impl Iterator<Item = PatchKey> {
         let ([west, north], [east, south]) = (self.west_north, self.east_south);
         (north..=south).flat_map(move |z| (west..=east).map(move |x| PatchKey::at(x, z)))
     }
@@ -126,6 +126,8 @@ impl World {
             .collect();
         self.active.sort_unstable();
         self.active.dedup();
+        self.weather_stirred.sort_unstable();
+        self.weather_stirred.dedup();
         Some(out)
     }
 
@@ -138,6 +140,7 @@ impl World {
             put(self.loose.get_or_insert_with(key, LooseBlock::hole), block);
         }
         self.active.append(&mut world.active);
+        self.weather_stirred.append(&mut world.weather_stirred);
         for (key, stir) in world.unstable.into_values() {
             if let Some(all) = self.unstable.get_or_insert_with(key, Stir::default) {
                 all.join(&stir);

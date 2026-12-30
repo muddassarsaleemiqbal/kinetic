@@ -2,12 +2,12 @@
 
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{
-    Bearing, Caster, CellPos, FinePatch, MacroMap, ParcelId, PatchKey, Roof, SaveError, Shore, World, advance_parcels,
-    bear_pass, cave_pass, relax_pass,
+    Bearing, Caster, CellPos, FinePatch, MacroMap, ParcelId, PatchKey, Plot, Roof, SaveError, Shore, World,
+    advance_parcels, bear_pass, cave_pass, relax_pass,
 };
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, Seconds};
 
-use super::apart::by_body;
+use super::apart::{by_body, round};
 use super::stream::Behind;
 use crate::weather::{Weather, weather_over, weather_tick};
 
@@ -251,7 +251,7 @@ impl Commit {
 }
 
 /// A terrain save: the step count, the world's save, the cut soil, the weather ticks run and their remembered weather.
-type Saved = (u64, Vec<u8>, Vec<(u32, Ledger)>, u64, Vec<Spell>, u64);
+type Saved = (u64, Vec<u8>, Vec<(u32, Ledger)>, u64, Vec<Spell>, u64, Option<Weather>, Vec<PatchKey>, Vec<PatchKey>);
 
 /// What one step did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -273,6 +273,14 @@ pub struct Terrain {
     pub(super) cut: Vec<(u32, Ledger)>,
     /// Weather ticks run so far.
     pub(super) ticks: u64,
+    /// The weather of the last turn, to tell whether a patch that changed nothing may be left out of the next
+    /// (`docs/decisions.md` §1651).
+    pub(super) weather_was: Option<Weather>,
+    /// The patches whose last turn of weather changed nothing and that nothing has touched since: their next turns are
+    /// left out, which spares reading a thousand cells of a field that stands as the air leaves it (§1651). Ascending.
+    pub(super) weather_still: Vec<PatchKey>,
+    /// The patches touched since the last turn of weather, gathered as the step goes (§1651). Ascending.
+    pub(super) weather_stirred: Vec<PatchKey>,
     /// The weather of the last ticks, oldest first, back to the earliest a region put away has missed (streaming's
     /// catch-up, `terrain.md` §2.5); empty while no region is away.
     pub(super) history: Vec<Spell>,
@@ -287,7 +295,18 @@ impl Terrain {
     #[must_use]
     pub fn new(ground: MacroMap) -> Self {
         let (cut, history, behind) = (Vec::new(), Vec::new(), Vec::new());
-        Self { world: World::new(ground), step: 0, cut, ticks: 0, history, behind, thawed: 0 }
+        Self {
+            world: World::new(ground),
+            step: 0,
+            cut,
+            ticks: 0,
+            weather_was: None,
+            weather_still: Vec::new(),
+            weather_stirred: Vec::new(),
+            history,
+            behind,
+            thawed: 0,
+        }
     }
 
     /// The world.
@@ -356,6 +375,11 @@ impl Terrain {
         dt: Seconds,
     ) -> StepReport {
         told.append(&mut by_body(rest));
+        // Every patch these edits name has its weather read again on its next turn, taken a body at a time as the
+        // change pass itself takes them, for a reach an edit at a time costs more than the reading it spares
+        // (`docs/decisions.md` §1651).
+        let named = told.iter().filter_map(|list| list.iter().filter_map(|c| c.edit.names()).reduce(round));
+        self.weather_stirred.extend(named.flat_map(|[first, last]| Plot::reached(first, last).patches()));
         // What bears on the ground is asked for in the steps that check its faces, so a contact gives its load in every step.
         let bears = |c: &Commit| match c.edit {
             Edit::Bear { cell, load, breadth } => Some((c.turn(), Bearing { cell, load, breadth })),
@@ -380,14 +404,46 @@ impl Terrain {
             let turn = self.step % WEATHER_EVERY / RELAX_EVERY;
             // A patch's tick stands for every step since its last one.
             let tick = Seconds::new(dt.value() * 240.0);
+            // What has touched a patch since the last turn has its weather read again, and so does any other weather.
+            // While the sun casts a shade, a change of ground anywhere reads them all again, for a hill's shade falls
+            // past its own patch's edges (`docs/decisions.md` §1651).
+            let mut stirred = self.world.take_weather_stirred();
+            stirred.append(&mut self.weather_stirred);
+            stirred.sort_unstable();
+            stirred.dedup();
+            if self.weather_was != Some(*weather) || (weather.shades.light.is_some() && !stirred.is_empty()) {
+                self.weather_still.clear();
+            } else {
+                self.weather_still.retain(|key| stirred.binary_search(key).is_err());
+            }
+            self.weather_was = Some(*weather);
             let mut keys = self.world.patch_keys();
-            keys.retain(|&key| turn_of(key) == turn && !self.is_behind(key));
-            let slumped = weather_over(&mut self.world, weather, tick, &keys);
+            keys.retain(|&key| {
+                turn_of(key) == turn && !self.is_behind(key) && self.weather_still.binary_search(&key).is_err()
+            });
+            let mut still = Vec::new();
+            let slumped = weather_over(&mut self.world, weather, tick, &keys, &mut still);
+            for key in still {
+                if let Err(at) = self.weather_still.binary_search(&key) {
+                    self.weather_still.insert(at, key);
+                }
+            }
             self.slump(&slumped);
             self.remember((*weather, tick, Some(turn)));
             self.world.bake_each(&keys);
         }
         self.catch_on();
+        // Soil that is moving, and faces that wait for a caving check, are patches whose weather must be read again;
+        // both lists are the same whether the step ran on one thread or on four (`docs/decisions.md` §1651).
+        // Soil that is moving, and faces that wait for a caving check, are patches whose weather must be read again;
+        // both lists are the same whether the step ran on one thread or on four, and both are only added to in the
+        // steps that settle and cave (`docs/decisions.md` §1651).
+        if checks {
+            self.weather_stirred.extend(self.world.unstable_patches());
+            self.weather_stirred.extend(self.world.active_patches());
+            self.weather_stirred.sort_unstable();
+            self.weather_stirred.dedup();
+        }
         self.step = self.step.wrapping_add(1);
         report
     }
@@ -432,8 +488,18 @@ impl Terrain {
             whole.forget();
             return whole.save();
         }
-        kn_save::to_bytes(&(self.step, self.world.save()?, &self.cut, self.ticks, &self.history, self.thawed))
-            .map_err(SaveError::Form)
+        kn_save::to_bytes(&(
+            self.step,
+            self.world.save()?,
+            &self.cut,
+            self.ticks,
+            &self.history,
+            self.thawed,
+            self.weather_was,
+            &self.weather_still,
+            &self.weather_stirred,
+        ))
+        .map_err(SaveError::Form)
     }
 
     /// The terrain saved in `bytes`, over `ground`.
@@ -441,7 +507,19 @@ impl Terrain {
     /// # Errors
     /// Where the bytes are not a terrain save.
     pub fn restore(ground: MacroMap, bytes: &[u8]) -> Result<Self, SaveError> {
-        let (step, world, cut, ticks, history, thawed): Saved = kn_save::from_bytes(bytes).map_err(SaveError::Form)?;
-        Ok(Self { world: World::restore(ground, &world)?, step, cut, ticks, history, behind: Vec::new(), thawed })
+        let (step, world, cut, ticks, history, thawed, weather_was, weather_still, weather_stirred): Saved =
+            kn_save::from_bytes(bytes).map_err(SaveError::Form)?;
+        Ok(Self {
+            world: World::restore(ground, &world)?,
+            step,
+            cut,
+            ticks,
+            weather_was,
+            weather_still,
+            weather_stirred,
+            history,
+            behind: Vec::new(),
+            thawed,
+        })
     }
 }

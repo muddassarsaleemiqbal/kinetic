@@ -26,7 +26,7 @@ const READ: usize = 50;
 
 impl Edit {
     /// The first and the last cell, east and south, of those it names; none for what only the air holds.
-    fn names(&self) -> Option<[CellPos; 2]> {
+    pub(super) fn names(&self) -> Option<[CellPos; 2]> {
         let more: &[CellPos] = match self {
             _ if !self.on_ground() => return None,
             Self::Shift { to, .. } | Self::Dig { to, .. } | Self::Clear { to, .. } => &[*to],
@@ -43,7 +43,7 @@ impl Edit {
 }
 
 /// The first and the last cell of two rectangles taken together.
-fn round([first, last]: [CellPos; 2], [from, to]: [CellPos; 2]) -> [CellPos; 2] {
+pub(super) fn round([first, last]: [CellPos; 2], [from, to]: [CellPos; 2]) -> [CellPos; 2] {
     [CellPos::new(first.x.min(from.x), first.z.min(from.z)), CellPos::new(last.x.max(to.x), last.z.max(to.z))]
 }
 

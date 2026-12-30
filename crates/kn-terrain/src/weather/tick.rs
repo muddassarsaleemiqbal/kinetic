@@ -105,7 +105,7 @@ pub(crate) fn nanometres(rate: MetersPerSecond, dt: Seconds) -> u32 {
 /// Runs the weather over every made patch, in patch order, for a tick of `dt`; what [`weather_over`] gives back.
 pub(crate) fn weather_tick(world: &mut World, weather: &Weather, dt: Seconds) -> Vec<(PatchKey, f64)> {
     let keys = world.patch_keys();
-    weather_over(world, weather, dt, &keys)
+    weather_over(world, weather, dt, &keys, &mut Vec::new())
 }
 
 /// Runs the weather over the patches `keys`, in their order, for a tick of `dt`. Each cell's tick reads only that
@@ -118,6 +118,7 @@ pub(crate) fn weather_over(
     weather: &Weather,
     dt: Seconds,
     keys: &[PatchKey],
+    still: &mut Vec<PatchKey>,
 ) -> Vec<(PatchKey, f64)> {
     let base = nanometres(weather.rain, dt);
     let under =
@@ -133,6 +134,14 @@ pub(crate) fn weather_over(
             .map(|&key| ticked(seen, weather, key, (falls, under)))
             .collect();
         let (mut laid, shapes): (Vec<_>, Vec<_>) = each.into_iter().unzip();
+        // A patch whose turn changed nothing, and that nothing slumped, is told to the caller, which leaves it out of
+        // its next turns until something stirs it (`docs/decisions.md` §1651).
+        still.extend(
+            laid.iter()
+                .zip(&shapes)
+                .filter(|((_, cells), shape)| cells.is_empty() && shape.is_none())
+                .map(|((key, _), _)| *key),
+        );
         slumped.extend(keys.iter().copied().zip(shapes).filter_map(|(key, shape)| Some((key, shape?))));
         laid.sort_unstable_by_key(|(key, _)| *key);
         world.lay_grounds(&laid);

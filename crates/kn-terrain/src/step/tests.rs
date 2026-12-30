@@ -389,3 +389,40 @@ fn a_wait_does_what_the_seconds_would_have() {
         assert!((a - b).abs() < 0.01 && (stands - stood).abs() < 1e-4, "{kind:?}: {a} {b}, {stands} {stood}");
     }
 }
+
+/// Ground that stands as the air leaves it is not read again every turn: once a patch's turn has changed nothing, its
+/// next turns are left out until something stirs it (`docs/decisions.md` §1651). Here a bare patch of loam under a
+/// steady drying wind settles within a few of its own turns, and each of the three things that can stir it does.
+#[test]
+fn a_patch_the_weather_cannot_change_is_left_out_until_something_stirs_it() {
+    let dry = Weather { evaporation: MetersPerSecond::new(1e-7), ..Weather::default() };
+    let cell = CellPos::new(4, 4);
+    let key = PatchKey::of(cell);
+    let mut terrain = Terrain::new(ground(SoilKind::Loam));
+    terrain.world.make(key);
+    // Five seconds: every patch takes a turn a second, so five turns each.
+    for _ in 0..1_200 {
+        let _ = terrain.step(Vec::new(), &dry, DT);
+    }
+    assert!(terrain.weather_still.contains(&key), "the patch should have settled: {:?}", terrain.weather_still);
+
+    // Rain is another weather, so every patch is read again.
+    let wet = Weather { rain: MetersPerSecond::new(1e-5), ..dry };
+    let _ = terrain.step(Vec::new(), &wet, DT);
+    for _ in 0..4 {
+        let _ = terrain.step(Vec::new(), &wet, DT);
+    }
+    assert!(!terrain.weather_still.contains(&key), "rain should have stirred it");
+
+    // Rain keeps wetting the ground, so a patch under it is never still; dry again, it settles once more, and then a
+    // cut in it stirs it on its own.
+    for _ in 0..2_400 {
+        let _ = terrain.step(Vec::new(), &dry, DT);
+    }
+    assert!(terrain.weather_still.contains(&key), "it should have settled again once the rain stopped");
+    let cut = Commit { body: 1, sub: 0, edit: Edit::Cut { cell, units: 5_000 } };
+    for step in 0..8 {
+        let _ = terrain.step(if step == 0 { vec![cut.clone()] } else { Vec::new() }, &dry, DT);
+    }
+    assert!(!terrain.weather_still.contains(&key), "a cut should have stirred it");
+}
