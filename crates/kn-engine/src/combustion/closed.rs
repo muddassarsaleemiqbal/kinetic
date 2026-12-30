@@ -62,7 +62,7 @@ fn put(v: &mut [f64], i: usize, x: f64) {
 }
 
 /// What the cylinder works in: its speed, walls, crankcase and rings.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Surroundings {
     /// Crank speed, rad/s.
     pub omega: f64,
@@ -83,7 +83,7 @@ pub struct Surroundings {
 }
 
 /// A valve open a little into the exhaust in the closed part of a cycle.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Vent {
     /// Its effective area wide open, m².
     pub area: f64,
@@ -105,7 +105,7 @@ impl Vent {
 }
 
 /// How the charge burns.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Burn {
     /// No fuel, or no spark: the cycle is motored.
     None,

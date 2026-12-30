@@ -4,6 +4,7 @@ use core::f64::consts::PI;
 
 use kn_math::det;
 
+use super::alike::Alike;
 use super::cam_drive::CamBelt;
 use super::condition::{Condition, closing, grip};
 use super::cylinder::{Cylinder, Event};
@@ -88,6 +89,9 @@ pub struct Engine {
     #[serde(default)]
     pub recirculator: Option<Recirculator>,
     pub(super) cylinders: Vec<Cylinder>,
+    /// The cylinder that the others take after, where one is worked out for all ([`Engine::work_alike`]).
+    #[serde(default)]
+    pub(super) alike: Option<Alike>,
     /// The pistons' inertia and the block's balance.
     pub balance: Balance,
     /// The governor's speed sensor.
@@ -199,6 +203,7 @@ impl Engine {
             fuel_rate: 0.0,
             time: 0.0,
             last_theta: theta,
+            alike: None,
             decide,
             decide_angle,
             table,
@@ -211,7 +216,7 @@ impl Engine {
             let mut cyl = Cylinder::new(start + shift * engine.table.period, t_block);
             let mass = p * engine.table.volume.first().copied().unwrap_or(0.0) / (R * t);
             cyl.trap(&engine.table, mass, t, decide, &env, true);
-            cyl.fuel(&engine.table, g.cycle, Burn::None, (0.0, 0.0, 0.0), &env, p, p);
+            cyl.fuel(&engine.table, g.cycle, Burn::None, (0.0, 0.0, 0.0), &env, [p, p], false);
             engine.cylinders.push(cyl);
         }
         Ok(engine)
@@ -495,9 +500,13 @@ impl Engine {
     fn events(&mut self, i: &Inputs, ahead: f64) -> bool {
         let mut cylinders = core::mem::take(&mut self.cylinders);
         let mut knock = false;
-        for (k, c) in cylinders.iter_mut().enumerate() {
-            c.commit(&self.table, i.theta);
+        let all = cylinders.as_mut_slice();
+        for k in 0..all.len() {
+            if let Some(c) = all.get_mut(k) {
+                c.commit(&self.table, i.theta);
+            }
             for _ in 0..4 {
+                let Some(c) = all.get_mut(k) else { break };
                 match c.due(&self.table, ahead, self.decide_angle) {
                     Some(Event::Trap) => {
                         c.rests = self.goes_to_rest(k);
@@ -519,12 +528,21 @@ impl Engine {
                         // manifold's density is the residual gas's and the ports' heating, so it sets the temperature.
                         let v = self.table.volume.first().copied().unwrap_or(0.0);
                         let t = (self.air.p_intake * v / (mass.max(1e-12) * R)).max(self.air.t_intake) - cools;
+                        if self.alike.as_ref().is_some_and(|a| a.trap((k, all), (mass, t), self.decide, &env)) {
+                            continue;
+                        }
+                        let Some(c) = all.get_mut(k) else { break };
                         c.trap(&self.table, mass, t, self.decide, &env, false);
+                        if let Some(a) = &mut self.alike {
+                            a.trapped((k, c), (mass, t), env);
+                        }
                     }
                     Some(Event::Fuel) => {
-                        let f = self.fuel(c, i, k);
+                        let f = self.fuel(all, i, k);
                         knock |= f.knock;
-                        self.book(&f, c);
+                        if let Some(c) = all.get_mut(k) {
+                            self.book(&f, c);
+                        }
                     }
                     None => break,
                 }
@@ -532,6 +550,13 @@ impl Engine {
         }
         self.cylinders = cylinders;
         knock
+    }
+
+    /// Whether one cylinder's cycle is worked out for all of them from now on, as in an engine nobody stands by, or each one's own.
+    pub fn work_alike(&mut self, alike: bool) {
+        if alike != self.alike.is_some() {
+            self.alike = alike.then(Alike::default);
+        }
     }
 
     /// The crank's angle at its last step, rad.

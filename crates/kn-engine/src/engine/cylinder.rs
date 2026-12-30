@@ -126,7 +126,7 @@ impl Cylinder {
     }
 
     /// Burns `burn` with `fuel` kg (of which `available` J is released at most) on to EVO, then fills the gas exchange
-    /// at the manifolds' pressures; returns the cycle's books.
+    /// at the manifolds' pressures; returns the cycle's books. One `copied` from another cylinder has burnt already ([`super::alike`]).
     #[expect(clippy::too_many_arguments, reason = "the fuel decision's whole input")]
     pub fn fuel(
         &mut self,
@@ -135,14 +135,16 @@ impl Cylinder {
         burn: Burn,
         fuel: (f64, f64, f64),
         env: &Surroundings,
-        p_exhaust: f64,
-        p_intake: f64,
+        [p_exhaust, p_intake]: [f64; 2],
+        copied: bool,
     ) -> Finished {
         let (mass, chemical, available) = fuel;
         let n = self.built;
         let Some(trace) = self.traces.slots.iter_mut().find(|t| t.cycle == n) else { return Finished::default() };
         let mut c = self.closed;
-        c.advance(table, EVO, burn, available, env, &mut trace.p, &mut trace.work);
+        if !copied {
+            c.advance(table, EVO, burn, available, env, &mut trace.p, &mut trace.work);
+        }
         exchange(table, cycle, p_exhaust, p_intake, &mut trace.p, &mut trace.work);
         let work = trace.total();
         self.closed = c;

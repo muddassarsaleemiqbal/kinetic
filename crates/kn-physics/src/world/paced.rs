@@ -211,28 +211,28 @@ impl World {
         self.tree_of(b).and_then(|t| self.trees.get(t)).is_some_and(|t| !t.asleep)
     }
 
-    /// Each body's box and speed; none for what nothing may touch.
-    fn swept(&self) -> Vec<Option<Swept>> {
+    /// The box and speed of each body that something may touch.
+    fn swept(&self) -> Vec<(usize, Swept)> {
         let one = |i: usize| {
             let e = self.bodies.get(i).filter(|_| !self.untouched(i))?;
             let bounds = self.round(i)?;
             let (v, w) = self.velocity_of(i);
             let speed = v.length() + w.length() * e.shape.local_half_extents().length();
-            Some((bounds, speed))
+            Some((i, (bounds, speed)))
         };
-        (0..self.bodies.len()).map(one).collect()
+        (0..self.bodies.len()).filter_map(one).collect()
     }
 
     /// Whether anything that is on none of the machines `on` is near enough to one of them to meet it within two steps of `every` of the
     /// world's.
-    fn near(&self, on: &[usize], tree: &[Option<usize>], boxes: &[Option<Swept>], every: u32) -> bool {
+    fn near(&self, on: &[usize], tree: &[Option<usize>], boxes: &[(usize, Swept)], every: u32) -> bool {
         let time = 2.0 * f64::from(every) * self.settings.step.value();
         let own = |i: usize| {
             self.tree_of(i).and_then(|t| tree.get(t).copied().flatten()).is_some_and(|m| on.binary_search(&m).is_ok())
         };
         let mut all: Option<Swept> = None;
         let mut group = None;
-        for (i, &([low, high], speed)) in boxes.iter().enumerate().filter_map(|(i, b)| Some((i, b.as_ref()?))) {
+        for &(i, ([low, high], speed)) in boxes {
             if own(i) {
                 let ([l, h], s) = all.unwrap_or(([low, high], speed));
                 all = Some(([l.min(low), h.max(high)], kn_math::det::max(s, speed)));
@@ -243,7 +243,7 @@ impl World {
         }
         let Some(([low, high], speed)) = all else { return false };
         let group = group.unwrap_or(0);
-        boxes.iter().enumerate().filter_map(|(i, b)| Some((i, b.as_ref()?))).any(|(i, &([l, h], s))| {
+        boxes.iter().any(|&(i, ([l, h], s))| {
             let reach = DVec3::splat((speed + s) * time + ROOM);
             let meets = (low - reach).cmple(h).all() && (l - reach).cmple(high).all();
             // What a joint of its own hangs it on never touches it.

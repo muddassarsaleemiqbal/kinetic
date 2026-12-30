@@ -156,6 +156,11 @@ impl Unit {
         &self.engine
     }
 
+    /// See [`Engine::work_alike`].
+    pub fn work_alike(&mut self, alike: bool) {
+        self.engine.work_alike(alike);
+    }
+
     /// The box.
     #[must_use]
     pub fn gearbox<'a>(&self, line: &'a Driveline) -> Option<&'a Powershift> {

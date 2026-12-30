@@ -71,6 +71,7 @@ pub struct Stand {
     pub line: Driveline,
     link: Option<DrivelineLink>,
     joints: Vec<JointId>,
+    bodies: Vec<BodyId>,
     housing: BodyId,
     /// How many of its shafts stand in bays of their own.
     apart: usize,
@@ -83,6 +84,8 @@ pub struct Bay {
     /// The driveline.
     pub line: Driveline,
     link: DrivelineLink,
+    /// Its shafts' bodies.
+    bodies: Vec<BodyId>,
 }
 
 impl Bay {
@@ -90,6 +93,17 @@ impl Bay {
     #[must_use]
     pub fn motion(&self, shaft: Shaft) -> (f64, f64) {
         self.link.motion(shaft)
+    }
+
+    /// Has it stepped once in `every` steps of the world's, those that `phase` picks ([`World::set_pace`]).
+    pub fn pace(&self, world: &mut World, every: u32, phase: u32) {
+        world.set_pace(&self.bodies, every, phase);
+    }
+
+    /// How many of the world's steps the coming one stands for, for it: 0 where it sits it out.
+    #[must_use]
+    pub fn due(&self, world: &World) -> u32 {
+        self.bodies.first().map_or(1, |&b| world.due(b))
     }
 
     /// Its parts work out the coming step of `dt` seconds.
@@ -138,7 +152,15 @@ impl Stand {
         let mut world = World::new(settings);
         let housing = BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(DVec3::ZERO));
         let housing = world.add_body(&housing).ok()?;
-        Some(Self { world, line: Driveline::new(), link: None, joints: Vec::new(), housing, apart: 0 })
+        Some(Self {
+            world,
+            line: Driveline::new(),
+            link: None,
+            joints: Vec::new(),
+            bodies: Vec::new(),
+            housing,
+            apart: 0,
+        })
     }
 
     /// A shaft of `inertia` kg·m² about its axis, turning at `rate` rad/s. `None` if the world will not take it.
@@ -159,6 +181,7 @@ impl Stand {
         joint.anchor_parent = at;
         let j = self.world.add_joint(self.housing, body, &joint).ok()?;
         self.joints.push(j);
+        self.bodies.push(body);
         Some(self.line.shaft())
     }
 
@@ -170,7 +193,7 @@ impl Stand {
         self.apart += joints.len();
         let mut link = DrivelineLink::new(&mut self.world, &mut line, &joints).ok()?;
         link.sense(&self.world);
-        Some(Bay { line, link })
+        Some(Bay { line, link, bodies: core::mem::take(&mut self.bodies) })
     }
 
     /// One step: links the driveline first if it is not yet, or syncs rows made since.

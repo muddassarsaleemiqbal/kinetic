@@ -9,7 +9,7 @@ use super::*;
 /// governor's droop line, 2,000 to 2,376 rpm, with room for the step's dip), and nothing turns at a non-finite rate.
 #[test]
 fn m1_engines_hold_their_governors_through_the_load_steps() {
-    let mut f = Fleet::new(Mix::Engines, 10).unwrap();
+    let mut f = Fleet::new(Mix::Engines, 10, Tiers::Whole).unwrap();
     let mut least = f64::INFINITY;
     let mut most = 0.0_f64;
     for _ in 0..360 {
@@ -24,13 +24,41 @@ fn m1_engines_hold_their_governors_through_the_load_steps() {
     assert!(least > 1900.0 && most < 2400.0, "{least} to {most}");
 }
 
+/// Twelve engines worked out once a frame, one cylinder for all of each one's, beside the same twelve in full for 10 s of load steps: each burns the same
+/// fuel within 1 %, and its crank is within 1 % of its speed for 95 frames of 100, and within 4 % in those where one is taking up a load step.
+#[test]
+fn an_engine_nobody_stands_by_burns_and_turns_as_its_whole_twin() {
+    let mut far = Fleet::new(Mix::Engines, 12, Tiers::Reduced).unwrap();
+    let mut whole = Fleet::new(Mix::Engines, 12, Tiers::Whole).unwrap();
+    far.leave();
+    let mut apart = Vec::new();
+    for _ in 0..600 {
+        far.frame();
+        whole.frame();
+        if far.reading().time > 0.5 {
+            for (a, b) in far.cranks().zip(whole.cranks()) {
+                apart.push((a / b - 1.0).abs());
+            }
+        }
+    }
+    let fuel = |f: &Fleet| f.books().map(|b| (b.fuel, b.shaft)).collect::<Vec<_>>();
+    let (a, b) = (fuel(&far), fuel(&whole));
+    apart.sort_unstable_by(f64::total_cmp);
+    let [middle, most, worst] = [apart.len() / 2, apart.len() * 19 / 20, apart.len() - 1].map(|i| 100.0 * apart[i]);
+    println!("cranks {middle:.3} % apart, most within {most:.2}, worst {worst:.2}; {a:.4?} kg and J, whole {b:.4?}");
+    assert!(most < 1.0 && worst < 4.0, "{most} and {worst} %");
+    for ((f, w), (g, v)) in a.into_iter().zip(b) {
+        assert!((f / g - 1.0).abs() < 0.01 && (w / v - 1.0).abs() < 0.01, "{f} of {g} kg, {w} of {v} J");
+    }
+}
+
 /// M4 at four units (two tractors, two loaders) for 8 s: the tractors step their groups under load, up and down, and
 /// every crank stays turning between 1,700 and 2,600 rpm (a step down at light load drives the crank past its
 /// governor's no-load speed by up to the groups' 15 % ratio step until the governor and friction take it back:
 /// engine braking).
 #[test]
 fn m4_tractors_shift_under_load_and_loaders_run_through_converters() {
-    let mut f = Fleet::new(Mix::Machines, 4).unwrap();
+    let mut f = Fleet::new(Mix::Machines, 4, Tiers::Whole).unwrap();
     let mut least = f64::INFINITY;
     let mut most = 0.0_f64;
     for _ in 0..480 {
@@ -127,7 +155,7 @@ fn m5_the_yard_runs_its_packs_rigs_and_wagons() {
 #[test]
 fn machines_go_on_bit_for_bit_from_a_save() {
     let build: [fn() -> Option<MachineScene>; 4] = [
-        || Some(MachineScene::Fleet(Box::new(Fleet::new(Mix::Machines, 2)?))),
+        || Some(MachineScene::Fleet(Box::new(Fleet::new(Mix::Machines, 2, Tiers::Reduced)?))),
         || Some(MachineScene::Ground(Box::new(Ground::new(1, 1)?))),
         || Some(MachineScene::Gensets(Box::new(Gensets::new(2)?))),
         || Some(MachineScene::Yard(Box::new(Yard::new(1, 1, 2)?))),

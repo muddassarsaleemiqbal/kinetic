@@ -30,6 +30,7 @@ use ground::Ground;
 use yard::Yard;
 
 use crate::Hasher;
+use crate::lod::Tiers;
 use crate::machines::farm::{Farm, Sharing};
 use crate::save::{RoundTrip, Whole, agreement, go_on, part};
 
@@ -104,7 +105,7 @@ impl MachineKind {
     pub fn build(self, scale: usize) -> Option<MachineScene> {
         let k = scale.max(1);
         Some(match self {
-            Self::Engines => MachineScene::Fleet(Box::new(Fleet::new(Mix::Engines, 1000 * k)?)),
+            Self::Engines => MachineScene::Fleet(Box::new(Fleet::new(Mix::Engines, 1000 * k, Tiers::asked())?)),
             Self::Machines => MachineScene::Ground(Box::new(Ground::new(10 * k, 10 * k)?)),
             Self::Gensets => MachineScene::Gensets(Box::new(Gensets::new(20 * k)?)),
             Self::Yard => MachineScene::Yard(Box::new(Yard::new(100 * k, 100 * k, 20 * k)?)),

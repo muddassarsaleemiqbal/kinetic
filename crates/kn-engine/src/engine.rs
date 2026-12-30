@@ -7,6 +7,7 @@
 //! and integrates the cycle on to EVO and through its gas exchange, and the crank-angle kernel then reads the work
 //! table at the true angle.
 
+mod alike;
 #[cfg(test)]
 mod blown;
 mod boost;

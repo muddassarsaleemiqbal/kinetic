@@ -1,12 +1,18 @@
 //! Scenes M1 and M4 on stands: engines and their drivelines (`unit`) on one stand, taking staggered load steps; in M4
 //! the tractors also step their powershifts under load and the loaders run through converters.
+//!
+//! The engines are in rows, and an engineer walks up and down the middle one. One within [`NEAR`] of them is stepped 240 times a
+//! second; the others once a frame, each on its own tick of the four ([`kn_physics::World::set_pace`], `docs/design/lod.md` §2, tier 1), so that each still
+//! turns in every frame drawn, with one cylinder's cycle worked out for all of its cylinders ([`kn_engine::engine::Engine::work_alike`]).
 
 use std::time::Instant;
 
+use kn_engine::engine::Books;
 use kn_physics::Notebook;
 use rayon::prelude::*;
 
 use super::Split;
+use crate::lod::Tiers;
 use crate::machines::stand::{Bay, Stand};
 use crate::machines::unit::{Unit, UnitSpec};
 use crate::save::part;
@@ -22,6 +28,14 @@ const PERIOD: f64 = 2.0;
 
 /// The engines worth a thread's while: a step of one is some 40,000 instructions.
 const ENGINES: usize = 4;
+
+/// From one engine to the next, m, and how fast the engineer walks between them, m/s.
+const PITCH: f64 = 4.0;
+const WALK: f64 = 1.4;
+/// An engine the engineer comes this near to is stepped on every tick, m, until they are farther than the second number.
+const NEAR: (f64, f64) = (12.0, 15.0);
+/// How many ticks a far one's step takes: a frame's.
+const FAR: u32 = 4;
 
 /// What a fleet holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,11 +59,41 @@ pub struct FleetReading {
     pub finite: bool,
 }
 
+/// An engine with the driveline it stands on.
+struct Own {
+    unit: Unit,
+    bay: Bay,
+    /// Whether the engineer is near.
+    near: bool,
+    /// How many of the world's steps the one under way stands for, for it: 0 where it sits it out.
+    due: u32,
+}
+
+/// An engine's save: itself, its driveline, and whether the engineer is near.
+type Kept = (Unit, Vec<u8>, bool);
+
+impl Own {
+    /// Its engine burns and its driveline's parts work for the step due, if one is.
+    fn work(&mut self) {
+        if self.due == 0 {
+            return;
+        }
+        let (h, bay) = (f64::from(self.due) * DT, &mut self.bay);
+        let (crank, output) = self.unit.ends();
+        let out = self.unit.fire(bay.motion(crank), h);
+        let rates = [crank, output].map(|s| bay.motion(s).1);
+        self.unit.pull(&mut bay.line, rates, &out, h);
+        bay.solve(h);
+    }
+}
+
 /// Engines and drivelines on one stand.
 pub struct Fleet {
     stand: Stand,
-    /// Each with the driveline it stands on.
-    units: Vec<(Unit, Bay)>,
+    units: Vec<Own>,
+    tiers: Tiers,
+    /// Whether the engineer has left.
+    home: bool,
     mix: Mix,
     /// Each unit's load step's phase in the period, s.
     phases: Vec<f64>,
@@ -65,9 +109,9 @@ fn share(k: usize, n: usize) -> f64 {
 }
 
 impl Fleet {
-    /// `count` units of `mix` on one stand. `None` if a unit cannot be built.
+    /// `count` units of `mix` on one stand, simplified as `tiers` has it. `None` if a unit cannot be built.
     #[must_use]
-    pub fn new(mix: Mix, count: usize) -> Option<Self> {
+    pub fn new(mix: Mix, count: usize, tiers: Tiers) -> Option<Self> {
         let mut stand = Stand::new(DT)?;
         // Each engine with its driveline by itself, solved whole (decision §1461).
         stand.world.set_machine_solver(true);
@@ -77,15 +121,26 @@ impl Fleet {
                 Mix::Machines if k % 2 == 1 => UnitSpec::loader(0.3 * FULL * LOADER_RATIO),
                 _ => UnitSpec::tractor(0.3 * FULL * TRACTOR_RATIO),
             };
-            units.push((Unit::new(&mut stand, spec)?, stand.apart()?));
+            units.push(Own { unit: Unit::new(&mut stand, spec)?, bay: stand.apart()?, near: true, due: 1 });
         }
         let phases = (0..count).map(|k| share(k, count)).collect();
-        Some(Self { stand, units, mix, phases, time: 0.0, shifts: 0, reading: FleetReading::default() })
+        let reading = FleetReading::default();
+        Some(Self { stand, units, tiers, home: false, mix, phases, time: 0.0, shifts: 0, reading })
     }
 
     /// How fast each unit's crank turns, rad/s, for drawing.
     pub fn cranks(&self) -> impl Iterator<Item = f64> {
-        self.units.iter().map(|(unit, bay)| bay.motion(unit.ends().0).1)
+        self.units.iter().map(|o| o.bay.motion(o.unit.ends().0).1)
+    }
+
+    /// Each engine's books.
+    pub fn books(&self) -> impl Iterator<Item = &Books> {
+        self.units.iter().map(|o| &o.unit.engine().books)
+    }
+
+    /// The engineer goes home: every engine is far from now on.
+    pub fn leave(&mut self) {
+        self.home = true;
     }
 
     /// The last reading.
@@ -101,7 +156,7 @@ impl Fleet {
             let k = libm::floor((t1 - at) / PERIOD);
             k >= 0.0 && t0 - at < k * PERIOD
         };
-        for (k, ((unit, bay), &phase)) in self.units.iter_mut().zip(&self.phases).enumerate() {
+        for (k, (Own { unit, bay, .. }, &phase)) in self.units.iter_mut().zip(&self.phases).enumerate() {
             let tractor = !(self.mix == Mix::Machines && k % 2 == 1);
             let ratio = if tractor { TRACTOR_RATIO } else { LOADER_RATIO };
             let at = 1.0 + phase;
@@ -118,34 +173,59 @@ impl Fleet {
         }
     }
 
+    /// Which engines the engineer is near now, and which are stepped.
+    fn walk(&mut self) {
+        let side = libm::ceil(libm::sqrt(share(self.units.len(), 1)));
+        let (long, middle) = (side * PITCH, 0.5 * side * PITCH);
+        let gone = libm::fmod(WALK * self.time, 2.0 * long);
+        let along = gone.min(2.0 * long - gone);
+        let world = &mut self.stand.world;
+        for (k, own) in self.units.iter_mut().enumerate() {
+            let row = libm::floor(share(k, 1) / side);
+            let (x, z) = ((share(k, 1) - row * side) * PITCH - along, row * PITCH - middle);
+            let reach = if own.near { NEAR.1 } else { NEAR.0 };
+            let near = self.tiers == Tiers::Whole || !self.home && x * x + z * z < reach * reach;
+            if near != own.near {
+                own.near = near;
+                own.bay.pace(world, if near { 1 } else { FAR }, u32::try_from(k).unwrap_or(0));
+                own.unit.work_alike(!near);
+            }
+            own.due = own.bay.due(world);
+        }
+    }
+
     /// One 240 Hz step; the engines' share of its time and its whole, s.
     pub fn step(&mut self) -> (f64, f64) {
         let start = Instant::now();
         self.events();
+        self.walk();
         // Each engine burns and each driveline's parts work by themselves; what they give goes in the world in their order.
-        self.units.par_iter_mut().with_min_len(ENGINES).for_each(|(unit, bay)| {
-            let (crank, output) = unit.ends();
-            let out = unit.fire(bay.motion(crank), DT);
-            let rates = [crank, output].map(|s| bay.motion(s).1);
-            unit.pull(&mut bay.line, rates, &out, DT);
-            bay.solve(DT);
-        });
+        self.units.par_iter_mut().with_min_len(ENGINES).for_each(Own::work);
         let driven = Instant::now();
         let world = &mut self.stand.world;
-        let seen = &*world;
-        let put = |(_, bay): &mut (Unit, Bay)| {
-            let mut notes = Notebook::new(seen);
-            bay.put(&mut notes);
-            notes.close()
-        };
-        let notes = self.units.par_iter_mut().with_min_len(ENGINES).map(put).collect();
-        world.take_all(notes);
+        for due in 1..=FAR {
+            let units = &mut self.units;
+            if units.iter().any(|o| o.due == due) {
+                world.over(due, |world| {
+                    let seen = &*world;
+                    let put = |own: &mut Own| {
+                        let mut notes = Notebook::new(seen);
+                        own.bay.put(&mut notes);
+                        notes.close()
+                    };
+                    let on = units.par_iter_mut().with_min_len(ENGINES).filter(|o| o.due == due);
+                    let notes = on.map(put).collect();
+                    world.take_all(notes);
+                });
+            }
+        }
         world.step();
-        self.units.par_iter_mut().with_min_len(ENGINES).for_each(|(_, bay)| bay.after(world));
+        let stepped = self.units.par_iter_mut().with_min_len(ENGINES).filter(|o| o.due > 0);
+        stepped.for_each(|own| own.bay.after(world));
         self.time += DT;
         let end = Instant::now();
         let mut r = FleetReading { time: self.time, rpm: (f64::INFINITY, 0.0), shifts: self.shifts, finite: true };
-        for (unit, bay) in &self.units {
+        for Own { unit, bay, .. } in &self.units {
             let (crank, output) = unit.ends();
             let (w, o) = (bay.motion(crank).1, bay.motion(output).1);
             r.finite &= w.is_finite() && o.is_finite();
@@ -173,8 +253,11 @@ impl Fleet {
     ///
     /// A part that cannot be written.
     pub fn save(&self) -> Result<Vec<u8>, String> {
-        let units: Vec<_> = self.units.iter().map(|(u, b)| Ok((u, b.save()?))).collect::<Result<_, String>>()?;
-        part::write(&(self.stand.save()?, units, (self.time, self.shifts), self.reading), "the fleet")
+        let mut units = Vec::with_capacity(self.units.len());
+        for o in &self.units {
+            units.push((&o.unit, o.bay.save()?, o.near));
+        }
+        part::write(&(self.stand.save()?, units, (self.time, self.shifts, self.home), self.reading), "the fleet")
     }
 
     /// Reads [`Self::save`]'s bytes back into a fleet of the same mix and size.
@@ -183,13 +266,13 @@ impl Fleet {
     ///
     /// Bytes that are not such a save; what was read before the error is then kept, and it is not to be stepped.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (stand, units, at, reading): (Vec<u8>, Vec<(Unit, Vec<u8>)>, _, _) = part::read(bytes, "the fleet")?;
+        let (stand, units, at, reading): (Vec<u8>, Vec<Kept>, _, _) = part::read(bytes, "the fleet")?;
         self.stand.load(&stand)?;
-        for ((unit, bay), (was, line)) in self.units.iter_mut().zip(units) {
-            *unit = was;
-            bay.load(&line)?;
+        for (own, (was, line, near)) in self.units.iter_mut().zip(units) {
+            (own.unit, own.near) = (was, near);
+            own.bay.load(&line)?;
         }
-        ((self.time, self.shifts), self.reading) = (at, reading);
+        ((self.time, self.shifts, self.home), self.reading) = (at, reading);
         Ok(())
     }
 }

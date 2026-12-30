@@ -35,8 +35,9 @@ const LIQUID: f64 = 2100.0;
 const BOILING: f64 = 545.0;
 
 impl Engine {
-    /// The fuel decision for cylinder `c`, the layout's `k`th: the charge's fuel and burn, then the cycle's integration.
-    pub(super) fn fuel(&mut self, c: &mut Cylinder, i: &Inputs, k: usize) -> Finished {
+    /// The fuel decision for the layout's `k`th cylinder of `all`: the charge's fuel and burn, then the cycle's integration.
+    pub(super) fn fuel(&mut self, all: &mut [Cylinder], i: &Inputs, k: usize) -> Finished {
+        let Some(c) = all.get(k) else { return Finished::default() };
         let mut lighting = self.lighting.take();
         let s = &self.spec;
         // The dry air in the charge: water vapour displaces its own share of the pressure and burns nothing.
@@ -102,7 +103,13 @@ impl Engine {
         let cycle = s.geometry.cycle;
         // A resting cylinder's valves stay shut: it breathes against the crankcase alone.
         let (out, back) = if c.rests { (i.p_ambient, i.p_ambient) } else { (self.air.p_exhaust, self.air.p_intake) };
-        let mut f = c.fuel(&self.table, cycle, burn, (mass, chemical, available), &env, out, back);
+        let copied = self.alike.as_ref().is_some_and(|a| a.burn((k, all), &(burn, available), &env));
+        let Some(c) = all.get_mut(k) else { return Finished::default() };
+        let from = c.closed;
+        let mut f = c.fuel(&self.table, cycle, burn, (mass, chemical, available), &env, [out, back], copied);
+        if let Some(a) = self.alike.as_mut().filter(|_| !copied) {
+            a.burnt((k, c), from, (burn, available), env);
+        }
         f.leaked = c.condition.shares(s.leak * s.geometry.bore);
         if let Some(l) = &mut lighting {
             let lasted = self.table.period / i.omega.max(CRANKING);

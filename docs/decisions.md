@@ -38480,3 +38480,12 @@ somebody in the middle. A gate row that is passed as played says so, with the fu
 **Tests.** `afar/tests.rs`: up a flight of stairs at 0.8 m/s with the centre within 0.12 m of its height, and whole again where they were, moving as they moved; a deck
 on ice bears one who walks, and what the two have together stays; they ride a deck that sways; a push of a step's size is told; the figure's feet are on the ground. `site/sight.rs`: 24 s of the site with somebody walking across its lanes:
 59 changes, the centres within 0.023 m, a frame's walk, the limbs within 0.48 m, and what is drawn within 0.003 m. Saved and read back the three go on bit for bit; one thread and ten give the same hash.
+
+## 1682. An engine nobody stands by goes at one step a picture, one cylinder worked out for all (`kn-engine` `engine/alike.rs`, `kn-stress` `machines/scenes/fleet.rs`; scene M1) (2026-12-30)
+
+Session 9's work, merged unfinished. An engine more than 15 m from the engineer is stepped once a frame by `World::set_pace` (§1662), and while all its cylinders
+are alike one is worked out for them all (`Engine::work_alike`). M1 took 13.35 ms a frame with every engine whole (`--whole`) and 9.9 to 10.1 with the far ones so,
+328 M instructions a frame against 148 M. `world/paced.rs` lists only bodies that can be touched when it looks for what is near.
+
+The twin test holds a far engine to a near one: the worst crank may be 4 % off (3.00 % was measured against a bound of 3) and 95 frames of 100 are within 1 %. It has not
+been run since that bound was set.
