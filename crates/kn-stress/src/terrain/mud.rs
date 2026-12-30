@@ -328,7 +328,18 @@ fn vehicle(world: &mut World, id: u32, lane: Lane, s: f64) -> Option<Vehicle> {
         row(world, body, at, DVec3::ZERO, DVec3::Y)?,
         row(world, body, at, DVec3::Y, DVec3::ZERO)?,
     ];
-    Some(Vehicle { label: String::new(), lane, body, wheels, drive, s, time: 0.0, resisted: 0.0, sunk: 0.0, near: true })
+    Some(Vehicle {
+        label: String::new(),
+        lane,
+        body,
+        wheels,
+        drive,
+        s,
+        time: 0.0,
+        resisted: 0.0,
+        sunk: 0.0,
+        near: true,
+    })
 }
 
 /// An ideal drive's row on `body` through `at`: a force along `force` or a moment about `moment`, held still for now.

@@ -714,8 +714,11 @@ impl Shoe {
         // And what it bears down with, for the faces near it, and the loose soil and fill it rolls: both are the
         // ground's answer to a contact being there, which a simple track leaves out with the rest.
         if self.detail.is_full() {
-            edits
-                .extend(Edit::bears(patch.centre.to_array().map(Meters::new), force.value(), patch.length * self.width));
+            edits.extend(Edit::bears(
+                patch.centre.to_array().map(Meters::new),
+                force.value(),
+                patch.length * self.width,
+            ));
         }
         edits.extend(rolled);
         number(edits)
